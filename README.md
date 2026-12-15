@@ -72,20 +72,9 @@ HiveLAN 的思路很简单：
 
 然后在指挥中枢里对 agent 说一句"派一个 Codex 工人到 B 机上做 xxx"就行了。
 
-## 愿景：访客工人模式（规划中）
+## 姊妹项目：MonkeyAK
 
-> 想象一个主播开播做游戏。每天，观众们把自己的闲置电脑和 agent 接进来，**随时随地都能加入**他的项目：
-> 有人的 agent 认领一个关卡，有人的做角色，有人的做音效。几千台电脑同时在干活，屏幕上上万个 agent 的终端在滚动，
-> 弹幕刷着"我的电脑在做第三关！"。几小时后，大家一起交出一个能玩的游戏。
-
-现在的 HiveLAN 只用来串联**你自己的电脑**。第二阶段的**访客工人模式**想更进一步：**把成千上万台电脑、上万个 agent 的火力集中起来，交到项目发起人手里**；怎么组织这些火力（拆任务、审核、合并），留给发起人和后来者去发挥。
-
-- 访客电脑**主动去任务服务器领活**，不开任何端口；
-- agent 在**一次性沙盒**里干活，碰不到访客的文件和账号，干完即销毁；
-- 访客也碰不到发起人的电脑，交回的结果由发起人决定用不用；
-- 默认用 DeepSeek 这类**开源模型**（API 或本地显卡）；商业 AI 订阅需发起人先和各家沟通。
-
-这是**抛砖引玉**：完整设计见 [docs/06-路线图.md](docs/06-路线图.md#第二阶段访客工人模式抛砖引玉尚未实现)，还没实现，非常欢迎技术爱好者一起来挑毛病、改设计、认领一块来做。
+想更进一步，让**成千上万名陌生人**把闲置电脑和 agent 贡献给一个项目（比如主播和观众一起做游戏）？那是另一个纯属好玩的实验项目 **MonkeyAK**（"给原始人一把 AK47"）：访客主动领活、不开端口，agent 关在一次性沙盒里。HiveLAN 只管你自己的电脑。
 
 ## 文档
 
@@ -96,7 +85,7 @@ HiveLAN 的思路很简单：
 | [docs/03-派活与指挥.md](docs/03-派活与指挥.md) | 跨机器派活的命令、指挥中枢的用法 |
 | [docs/04-排障.md](docs/04-排障.md) | 真实踩过的坑：MTU、来源地址、隧道半断、钥匙串…… |
 | [docs/05-安全.md](docs/05-安全.md) | 推荐的安全规则 |
-| [docs/06-路线图.md](docs/06-路线图.md) | 本地大模型、自动化安装、更多机器；第二阶段：访客工人模式 |
+| [docs/06-路线图.md](docs/06-路线图.md) | 本地大模型、自动化安装、更多机器 |
 | [templates/](templates/) | 给指挥 agent 和工人 agent 的规矩模板 |
 | [scripts/](scripts/) | 常驻隧道、MTU 修复的安装脚本 |
 | [plugins/ssh-file-viewer/](plugins/ssh-file-viewer/) | Orca 插件：在侧边栏只读浏览服务器上的文件、表格、PDF、图片 |
@@ -113,4 +102,4 @@ HiveLAN 不是 Orca 的分支，也不是官方项目；它是一套**基于 Orc
 
 ## English summary
 
-HiveLAN turns spare computers into an agent cluster. Your main laptop runs only the [Orca](https://github.com/stablyai/orca) UI (or is switched off); every spare machine runs an Orca backend and does the actual work (builds, tests, browsers, data). Machines are joined by a Tailscale tailnet, authenticated with per-machine SSH keys restricted by source address, and paired so that an agent on one machine can dispatch work to an agent on another. A phone running Orca can supervise everything. A GPU server holds data and runs compute commands but never runs agents. Planned next: a **guest worker mode**, where anyone can volunteer a spare machine and their own agent to a public project (say, a streamer building a game live with their audience) - guests pull tasks from a coordinator without opening any port, agents run in throwaway sandboxes with open models, and the project owner decides what to do with the results. HiveLAN gathers the firepower; organizing it is left to the owner and to whoever wants to build on top. Docs are currently in Chinese; English translation is on the roadmap.
+HiveLAN turns spare computers into an agent cluster. Your main laptop runs only the [Orca](https://github.com/stablyai/orca) UI (or is switched off); every spare machine runs an Orca backend and does the actual work (builds, tests, browsers, data). Machines are joined by a Tailscale tailnet, authenticated with per-machine SSH keys restricted by source address, and paired so that an agent on one machine can dispatch work to an agent on another. A phone running Orca can supervise everything. A GPU server holds data and runs compute commands but never runs agents. A sister just-for-fun project, MonkeyAK, explores letting thousands of strangers volunteer machines and agents to one project. Docs are currently in Chinese; English translation is on the roadmap.
