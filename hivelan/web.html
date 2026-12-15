@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HiveLAN · 我的电脑们</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --text:#1d2129; --sub:#6b7280; --line:#e5e7eb; --ok:#16a34a; --warn:#d97706; --bad:#dc2626; --acc:#2563eb; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#16181d; --card:#1f2229; --text:#e8eaed; --sub:#9aa0a6; --line:#2f333b; --acc:#60a5fa; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.6 -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 980px; margin: 0 auto; padding: 24px 16px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--sub); font-size: 13px; }
+  .banner { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--acc); border-radius: 10px; padding: 16px 18px; margin: 18px 0; }
+  .banner h2 { margin: 0 0 6px; font-size: 17px; }
+  .btn { display:inline-block; background: var(--acc); color:#fff; border:0; border-radius: 8px; padding: 8px 16px; font-size: 15px; cursor:pointer; text-decoration:none; }
+  .btn.ghost { background: transparent; color: var(--acc); border: 1px solid var(--line); padding: 4px 10px; font-size: 13px; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-top: 12px; }
+  .card { background: var(--card); border:1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .card h3 { margin:0; font-size: 16px; display:flex; align-items:center; gap:8px; }
+  .dot { width:10px; height:10px; border-radius:50%; background: var(--sub); flex:none; }
+  .dot.ok { background: var(--ok); } .dot.busy { background: var(--warn); } .dot.off { background: var(--bad); }
+  .tag { font-size: 12px; color: var(--sub); border:1px solid var(--line); border-radius: 6px; padding: 0 6px; font-weight: normal; }
+  .row { display:flex; justify-content:space-between; font-size: 13px; color: var(--sub); margin-top: 6px; }
+  .bar { height:6px; background: var(--line); border-radius: 3px; overflow:hidden; margin-top: 3px; }
+  .bar > i { display:block; height:100%; background: var(--ok); }
+  .agents { margin-top: 8px; display:flex; flex-wrap:wrap; gap:6px; font-size: 13px; }
+  .agents span { border-radius: 6px; padding: 1px 8px; background: var(--bg); }
+  section { margin-top: 28px; }
+  section > h2 { font-size: 17px; margin: 0; }
+  form { background: var(--card); border:1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-top: 12px; display:grid; gap: 10px; }
+  textarea, select, input { width:100%; font: inherit; color: inherit; background: var(--bg); border:1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  textarea { min-height: 80px; resize: vertical; }
+  .two { display:grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .job { background: var(--card); border:1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-top: 8px; }
+  .job .head { display:flex; justify-content:space-between; gap:8px; font-size: 13px; color: var(--sub); }
+  .job .prompt { margin: 4px 0; }
+  .st-running, .st-queued { color: var(--warn); } .st-done { color: var(--ok); } .st-failed, .st-canceled { color: var(--bad); }
+  pre { white-space: pre-wrap; word-break: break-word; background: var(--bg); border-radius: 8px; padding: 10px; font-size: 12.5px; max-height: 360px; overflow:auto; margin: 6px 0 0; }
+  details summary { cursor:pointer; color: var(--acc); font-size: 13px; }
+  .err { color: var(--bad); font-size: 13px; }
+  footer { margin-top: 40px; color: var(--sub); font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🐝 我的电脑们</h1>
+  <div class="sub" id="who">正在连接…</div>
+
+  <div class="banner" id="login" hidden>
+    <h2>第一步：登录账号</h2>
+    <p>用谷歌、微软、苹果或 GitHub 账号登录。<b>以后每台电脑都登录同一个账号</b>，它们就会自动认识彼此。</p>
+    <a class="btn" id="loginBtn" target="_blank" rel="noopener">去登录</a>
+    <p class="sub">登录页面由 Tailscale 提供（负责让你的电脑安全地互相连上）。登录后回到这里，页面会自动刷新。</p>
+  </div>
+
+  <div class="banner" id="alone" hidden>
+    <h2>再加一台电脑</h2>
+    <p>在另一台电脑上安装 HiveLAN，并登录<b>同一个账号</b>。几秒钟后它就会出现在下面。</p>
+  </div>
+
+  <div class="grid" id="computers"></div>
+
+  <section>
+    <h2>派一个活</h2>
+    <div class="sub">平常直接跟你的 Claude Code / Codex 说"放到别的电脑上做"就行；这里是手动派活。</div>
+    <form id="f">
+      <textarea id="prompt" placeholder="要做什么？例如：写一个 Python 脚本，统计 1 到 100 万里有多少个质数，运行它并告诉我结果。" required></textarea>
+      <div class="two">
+        <label>派给哪台<select id="computer"><option value="auto">自动挑最闲的</option></select></label>
+        <label>用哪个 agent<select id="agent"><option value="auto">自动</option><option>codex</option><option>claude</option></select></label>
+      </div>
+      <details><summary>高级：在某个代码仓库里做</summary>
+        <div class="two" style="margin-top:8px">
+          <label>git 仓库地址（可选）<input id="repo" placeholder="https://github.com/…"></label>
+          <label>或那台电脑上的文件夹（可选）<input id="dir" placeholder="~/projects/xxx"></label>
+        </div>
+      </details>
+      <div><button class="btn" type="submit">派出去</button> <span class="err" id="ferr"></span></div>
+    </form>
+  </section>
+
+  <section>
+    <h2>最近的活</h2>
+    <div id="jobs"><div class="sub">还没有活。</div></div>
+  </section>
+
+  <footer>HiveLAN <span id="ver"></span> · 只有登录同一个账号的电脑能互相派活 · 本页只在这台电脑上能打开</footer>
+</main>
+<script>
+const TOKEN = "__TOKEN__";
+const api = (p, opt={}) => fetch(p, {...opt, headers: {"X-HiveLAN-Token": TOKEN, "Content-Type": "application/json"}})
+  .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.statusText); return j; });
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const short = n => n.replace(/^hivelan-/, "");
+const ST = {queued:"排队中", running:"进行中", done:"完成", failed:"失败", canceled:"已取消"};
+
+function card(c) {
+  const i = c.info;
+  if (!i) return `<div class="card"><h3><span class="dot off"></span>${esc(short(c.name))}</h3><div class="row">${esc(c.error || "不在线")}</div></div>`;
+  const cpu = Math.min(100, Math.round(i.load1 / Math.max(1, i.cpus) * 100));
+  const busy = i.running > 0 || cpu > 70 || i.mem_used_pct > 85;
+  const dot = !c.online ? "off" : busy ? "busy" : "ok";
+  const state = !c.online ? (c.error || "不在线") : i.running ? `正在干 ${i.running} 个活` : busy ? "有点忙" : "空闲";
+  const ag = i.agents.map(a => {
+    let t = !a.installed ? "没装" : !a.allowed ? "不外借" : a.logged_in === "no" ? "没登录" : "✓";
+    return `<span title="${a.installed ? "" : "这台电脑没装 " + a.name}">${a.name} ${t}</span>`;
+  }).join("");
+  const bar = (p, w) => `<div class="bar"><i style="width:${p}%;background:${p > w ? "var(--warn)" : "var(--ok)"}"></i></div>`;
+  return `<div class="card">
+    <h3><span class="dot ${dot}"></span>${esc(short(c.name))} ${c.self ? '<span class="tag">这台</span>' : ""}</h3>
+    <div class="row"><span>${esc(state)}</span><span>${esc(i.os)}${c.self ? "" : " · " + c.latency_ms + " 毫秒"}</span></div>
+    <div class="row"><span>CPU ${cpu}%</span><span>${i.cpus} 核</span></div>${bar(cpu, 70)}
+    <div class="row"><span>内存 ${Math.round(i.mem_used_pct)}%</span><span>${i.mem_total_gb} GB</span></div>${bar(i.mem_used_pct, 85)}
+    <div class="agents">${ag}</div></div>`;
+}
+
+let computersCache = [];
+async function refresh() {
+  try {
+    const s = await api("/api/status");
+    $("ver").textContent = s.version;
+    $("login").hidden = s.logged_in || !s.auth_url;
+    if (s.auth_url) $("loginBtn").href = s.auth_url;
+    $("who").textContent = s.logged_in ? `已登录：${s.account} · 这台电脑叫「${short(s.name)}」` : "还没登录";
+    $("alone").hidden = !s.logged_in || s.computers.length > 1;
+    $("computers").innerHTML = s.computers.map(card).join("");
+    const names = s.computers.map(c => c.name).join();
+    if (names !== computersCache.join()) {
+      computersCache = s.computers.map(c => c.name);
+      $("computer").innerHTML = '<option value="auto">自动挑最闲的</option>' +
+        s.computers.map(c => `<option value="${esc(c.name)}">${esc(short(c.name))}${c.self ? "（这台）" : ""}</option>`).join("");
+    }
+  } catch (e) { $("who").textContent = "连不上 hivelan 后台：" + e.message; }
+}
+
+const openJobs = new Set();
+async function refreshJobs() {
+  try {
+    const js = await api("/api/jobs");
+    if (!js.length) return;
+    const parts = await Promise.all(js.map(async j => {
+      let detail = "";
+      const key = j.computer + "/" + j.id;
+      if (openJobs.has(key)) {
+        try {
+          const d = await api(`/api/jobs/${encodeURIComponent(j.computer)}/${encodeURIComponent(j.id)}`);
+          detail = (d.result ? `<b>结果</b><pre>${esc(d.result)}</pre>` : "") + (d.changes ? `<b>改动的文件</b><pre>${esc(d.changes)}</pre>` : "") +
+                   `<b>日志（最后几十行）</b><pre>${esc(d.log_tail || "（空）")}</pre><div class="sub">工作文件夹：${esc(d.work_dir)}</div>`;
+        } catch (e) { detail = `<div class="err">${esc(e.message)}</div>`; }
+      }
+      const cancel = (j.status === "running" || j.status === "queued") ? ` <button class="btn ghost" onclick="cancelJob('${esc(j.computer)}','${esc(j.id)}')">取消</button>` : "";
+      return `<div class="job"><div class="head"><span>${esc(short(j.computer))} · ${esc(j.request.agent)} · ${new Date(j.created).toLocaleString()}</span>
+        <span class="st-${j.status}">${ST[j.status] || j.status}${j.error ? "：" + esc(j.error) : ""}${cancel}</span></div>
+        <div class="prompt">${esc(j.request.prompt)}</div>
+        ${j.result && !openJobs.has(key) ? `<div class="sub">${esc(j.result)}</div>` : ""}
+        <details ${openJobs.has(key) ? "open" : ""} ontoggle="toggleJob(this,'${esc(key)}')"><summary>详情</summary>${detail}</details></div>`;
+    }));
+    $("jobs").innerHTML = parts.join("");
+  } catch (e) {}
+}
+function toggleJob(el, key) { const was = openJobs.has(key); el.open ? openJobs.add(key) : openJobs.delete(key); if (was !== el.open) refreshJobs(); }
+async function cancelJob(c, id) { await api(`/api/jobs/${encodeURIComponent(c)}/${encodeURIComponent(id)}/cancel`, {method: "POST"}).catch(() => {}); refreshJobs(); }
+
+$("f").onsubmit = async e => {
+  e.preventDefault(); $("ferr").textContent = "";
+  try {
+    await api("/api/dispatch", {method: "POST", body: JSON.stringify({computer: $("computer").value, agent: $("agent").value,
+      prompt: $("prompt").value, repo: $("repo").value.trim(), dir: $("dir").value.trim()})});
+    $("prompt").value = ""; refreshJobs();
+  } catch (err) { $("ferr").textContent = err.message; }
+};
+refresh(); refreshJobs();
+setInterval(refresh, 3000); setInterval(refreshJobs, 4000);
+</script>
+</body>
+</html>
