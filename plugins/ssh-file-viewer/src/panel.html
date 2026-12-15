@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="./panel.css" />
+    <link rel="stylesheet" id="hl-theme" href="../vendor/hl-light.css" />
+  </head>
+  <body>
+    <header id="bar">
+      <button id="btn-up" title="上一级">↑</button>
+      <button id="btn-home" title="回到默认目录">⌂</button>
+      <input id="path" spellcheck="false" autocomplete="off" />
+      <button id="btn-refresh" title="刷新">⟳</button>
+    </header>
+    <section id="list-view">
+      <input id="filter" placeholder="筛选文件名…" spellcheck="false" autocomplete="off" />
+      <div id="status"></div>
+      <ul id="entries"></ul>
+    </section>
+    <section id="file-view" hidden>
+      <div id="file-head">
+        <button id="btn-back" title="返回目录">← 返回</button>
+        <span id="file-name"></span>
+        <span id="file-meta"></span>
+      </div>
+      <div id="file-body"></div>
+    </section>
+    <script type="module" src="./panel.js"></script>
+  </body>
+</html>
