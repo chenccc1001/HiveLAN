@@ -72,6 +72,21 @@ HiveLAN 的思路很简单：
 
 然后在指挥中枢里对 agent 说一句"派一个 Codex 工人到 B 机上做 xxx"就行了。
 
+## 愿景：访客工人模式（规划中）
+
+> 想象一个主播开播做游戏。每天，观众们把自己的闲置电脑和 agent 接进来，**随时随地都能加入**他的项目：
+> 有人的 agent 认领一个关卡，有人的做角色，有人的做音效。几千台电脑同时在干活，屏幕上上万个 agent 的终端在滚动，
+> 弹幕刷着"我的电脑在做第三关！"。几小时后，大家一起交出一个能玩的游戏。
+
+现在的 HiveLAN 只用来串联**你自己的电脑**。第二阶段的**访客工人模式**要让别人的电脑也能自愿加入，并且双方互不信任也安全：
+
+- **访客只开一个端口**，只能接"任务"，没有命令行、没有文件访问；
+- agent 在**一次性沙盒**里干活，碰不到访客的文件和账号，干完即销毁；
+- 只交回一份**代码改动**，经过测试和审核才合并，篡改的结果混不进项目；
+- 每个访客用**自己的** agent 账号，自愿贡献，不共享账号。
+
+完整设计见 [docs/06-路线图.md](docs/06-路线图.md#第二阶段访客工人模式设计稿尚未实现)。还没实现，欢迎一起讨论和参与。
+
 ## 文档
 
 | 文件 | 内容 |
@@ -98,4 +113,4 @@ HiveLAN 不是 Orca 的分支，也不是官方项目；它是一套**基于 Orc
 
 ## English summary
 
-HiveLAN turns spare computers into an agent cluster. Your main laptop runs only the [Orca](https://github.com/stablyai/orca) UI (or is switched off); every spare machine runs an Orca backend and does the actual work (builds, tests, browsers, data). Machines are joined by a Tailscale tailnet, authenticated with per-machine SSH keys restricted by source address, and paired so that an agent on one machine can dispatch work to an agent on another. A phone running Orca can supervise everything. A GPU server holds data and runs compute commands but never runs agents. Docs are currently in Chinese; English translation is on the roadmap.
+HiveLAN turns spare computers into an agent cluster. Your main laptop runs only the [Orca](https://github.com/stablyai/orca) UI (or is switched off); every spare machine runs an Orca backend and does the actual work (builds, tests, browsers, data). Machines are joined by a Tailscale tailnet, authenticated with per-machine SSH keys restricted by source address, and paired so that an agent on one machine can dispatch work to an agent on another. A phone running Orca can supervise everything. A GPU server holds data and runs compute commands but never runs agents. Planned next: a **guest worker mode**, where anyone can volunteer a spare machine and their own agent to a public project (say, a streamer building a game live with their audience) - guests expose a single task-only port, agents run in throwaway sandboxes, and only reviewed patches get merged. Docs are currently in Chinese; English translation is on the roadmap.
