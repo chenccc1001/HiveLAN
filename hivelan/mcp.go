@@ -1,7 +1,7 @@
 package main
 
 // hivelan mcp：给 Claude Code / Codex 用的 MCP 工具（标准输入输出，JSON-RPC）。
-// 它只是转发到本机的 hivelan 后台，所以先要 hivelan up。
+// 它只是转发到本机的 HiveLAN 后台，所以先要 hivelan up。
 
 import (
 	"bufio"
@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -20,44 +21,57 @@ type rpcReq struct {
 	Params  json.RawMessage `json:"params,omitempty"`
 }
 
+const maxWait = 30 // 单次等待上限（秒）：要短于 agent 客户端的工具超时（Codex 默认 60 秒）
+
 var mcpTools = []map[string]any{
 	{
 		"name":        "hivelan_computers",
-		"description": "List the user's own computers connected through HiveLAN: online or not, how busy (CPU, memory, running jobs), and which coding agents (codex, claude) each can run. Call this before dispatching if you need to choose a computer.",
+		"description": "List the user's own computers connected through HiveLAN: online or not, whether each one allows this computer to send it work, which agents (codex, claude) are ready there, registered projects, and how busy it is.",
 		"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
+		"annotations": map[string]any{"title": "List my computers", "readOnlyHint": true, "openWorldHint": false},
 	},
 	{
 		"name": "hivelan_dispatch",
-		"description": "Send a task to a coding agent on another of the user's computers (or pick the least busy automatically). The remote agent works in a fresh folder unless 'repo' (git URL it will clone) or 'dir' (existing folder on that computer) is given. " +
-			"The remote agent cannot see this conversation or local files: write a complete, self-contained prompt. Returns a job id; then call hivelan_job to wait for the result.",
+		"description": "Run a task with a coding agent on ANOTHER of the user's computers. Use it when the user asks to run something elsewhere, to offload heavy or long work, or to get an independent second opinion.\n" +
+			"- The remote agent sees nothing from this conversation or this computer. Write a complete, self-contained prompt.\n" +
+			"- Where it works: a fresh empty folder by default; 'repo' (+ optional 'commit') to clone a git repository at an exact version; or 'project' for a folder the other computer has registered. Uncommitted local changes are NOT sent: commit and push first if they matter, and say so to the user.\n" +
+			"- mode='review' asks for an independent read-only judgment. In review mode pass only the original question and materials. NEVER include your own conclusion, expected answer or opinion in the prompt, or the review is no longer independent.\n" +
+			"- computer='auto' (default) picks the least busy OTHER computer and never silently falls back to this one.\n" +
+			"Returns a job id immediately. Then call hivelan_job until the status is done/failed/canceled.",
 		"inputSchema": map[string]any{"type": "object", "required": []string{"prompt"}, "properties": map[string]any{
-			"prompt":   map[string]any{"type": "string", "description": "Complete instructions for the remote agent."},
-			"computer": map[string]any{"type": "string", "description": "Computer name from hivelan_computers, or 'auto' (default) for the least busy other computer."},
-			"agent":    map[string]any{"type": "string", "enum": []string{"auto", "codex", "claude"}, "description": "Which agent to run there. Default auto."},
-			"repo":     map[string]any{"type": "string", "description": "Optional git URL to clone into the job folder first."},
-			"dir":      map[string]any{"type": "string", "description": "Optional existing folder on that computer to work in."},
+			"prompt":               map[string]any{"type": "string", "description": "Complete instructions (task mode) or the original question and materials (review mode)."},
+			"mode":                 map[string]any{"type": "string", "enum": []string{"task", "review"}, "description": "task (default) or review (independent, read-only)."},
+			"computer":             map[string]any{"type": "string", "description": "'auto' (default: least busy other computer), 'local', or a name/id from hivelan_computers."},
+			"agent":                map[string]any{"type": "string", "enum": []string{"auto", "codex", "claude"}, "description": "Default auto."},
+			"repo":                 map[string]any{"type": "string", "description": "Optional git URL to clone first (the other computer must be able to access it)."},
+			"commit":               map[string]any{"type": "string", "description": "Optional commit to check out (requires repo). Use the exact commit you want tested."},
+			"project":              map[string]any{"type": "string", "description": "Optional name of a project registered on the other computer (see hivelan_computers)."},
+			"request_id":           map[string]any{"type": "string", "description": "Optional idempotency key. Re-sending the same request_id never runs the task twice; reuse it when retrying after an error."},
+			"allow_local_fallback": map[string]any{"type": "boolean", "description": "Only with computer='auto': run on this computer if no other computer can take it. Default false."},
 		}},
+		"annotations": map[string]any{"title": "Send a task to another computer", "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
 	},
 	{
 		"name":        "hivelan_job",
-		"description": "Get the status and result of a dispatched job. Set wait_seconds (up to 600) to block until the job finishes or the time runs out.",
+		"description": fmt.Sprintf("Get the status and result of a dispatched job. wait_seconds (0-%d, default 15) waits briefly for it to finish. If it is still running, call again with the same computer and id; do NOT dispatch the task again.", maxWait),
 		"inputSchema": map[string]any{"type": "object", "required": []string{"computer", "id"}, "properties": map[string]any{
 			"computer":     map[string]any{"type": "string"},
 			"id":           map[string]any{"type": "string"},
-			"wait_seconds": map[string]any{"type": "integer", "minimum": 0, "maximum": 600},
+			"wait_seconds": map[string]any{"type": "integer", "minimum": 0, "maximum": maxWait},
 		}},
+		"annotations": map[string]any{"title": "Check a job", "readOnlyHint": true, "openWorldHint": false},
 	},
 }
 
 func runMCP() error {
 	in := bufio.NewReaderSize(os.Stdin, 1<<20)
-	out := json.NewEncoder(os.Stdout)
+	enc := json.NewEncoder(os.Stdout)
 	for {
 		line, err := in.ReadBytes('\n')
 		if len(strings.TrimSpace(string(line))) > 0 {
 			var req rpcReq
 			if json.Unmarshal(line, &req) != nil {
-				_ = out.Encode(map[string]any{"jsonrpc": "2.0", "id": nil, "error": map[string]any{"code": -32700, "message": "parse error"}})
+				_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": nil, "error": map[string]any{"code": -32700, "message": "parse error"}})
 			} else if len(req.ID) > 0 { // 没有 id 的是通知，不回复
 				res, rerr := mcpHandle(req)
 				msg := map[string]any{"jsonrpc": "2.0", "id": req.ID}
@@ -66,7 +80,7 @@ func runMCP() error {
 				} else {
 					msg["result"] = res
 				}
-				_ = out.Encode(msg)
+				_ = enc.Encode(msg)
 			}
 		}
 		if err != nil {
@@ -89,7 +103,7 @@ func mcpHandle(req rpcReq) (any, map[string]any) {
 			"protocolVersion": p.ProtocolVersion,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "hivelan", "version": version},
-			"instructions":    "HiveLAN connects the user's own computers. Use it to run work on another computer: heavy builds, tests, long tasks, or parallel tasks. Dispatched agents see nothing from here, so give complete prompts.",
+			"instructions":    "HiveLAN connects the user's own computers. Dispatch only when the user asks for it or clearly benefits (heavy/long work elsewhere, independent review). Remote agents see nothing from here: give complete prompts. After dispatching, poll hivelan_job; never re-dispatch a running job.",
 		}, nil
 	case "ping":
 		return map[string]any{}, nil
@@ -112,6 +126,21 @@ func mcpHandle(req rpcReq) (any, map[string]any) {
 	return nil, map[string]any{"code": -32601, "message": "method not found: " + req.Method}
 }
 
+// insideJob：这个 MCP 是不是被"正在接活的 agent"启动的。是的话不允许再往外派活（防止层层转派）。
+func insideJob() bool {
+	if os.Getenv("HIVELAN_JOB") != "" {
+		return true
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return false
+	}
+	wd, _ := os.Getwd()
+	wd, _ = filepath.EvalSymlinks(wd)
+	jd, _ := filepath.EvalSymlinks(cfg.WorkDir)
+	return jd != "" && (wd == jd || strings.HasPrefix(wd, jd+string(os.PathSeparator)))
+}
+
 func mcpCall(name string, args json.RawMessage) (string, error) {
 	c, err := newLocalClient()
 	if err != nil {
@@ -120,14 +149,14 @@ func mcpCall(name string, args json.RawMessage) (string, error) {
 	switch name {
 	case "hivelan_computers":
 		var s struct {
-			LoggedIn  bool       `json:"logged_in"`
+			Net       NetStatus  `json:"net"`
 			Computers []Computer `json:"computers"`
 		}
 		if err := c.call("GET", "/api/status", nil, &s); err != nil {
 			return "", err
 		}
-		if !s.LoggedIn {
-			return "HiveLAN is not logged in yet. Ask the user to open http://127.0.0.1:7788 and log in.", nil
+		if s.Net.State != "running" {
+			return "HiveLAN is not connected yet (" + s.Net.State + "). Ask the user to run `hivelan open` and follow the page.", nil
 		}
 		var b strings.Builder
 		for _, x := range s.Computers {
@@ -136,12 +165,15 @@ func mcpCall(name string, args json.RawMessage) (string, error) {
 				b.WriteString(" (this computer)")
 			}
 			if !x.Online || x.Info == nil {
-				fmt.Fprintf(&b, ": offline %s\n", x.Error)
+				fmt.Fprintf(&b, ": offline. %s\n", x.Error)
 				continue
 			}
 			i := x.Info
-			fmt.Fprintf(&b, ": %s, %d CPUs, load %.1f, memory %.0f%% of %.0f GB, %d/%d jobs running; agents:",
-				i.OS, i.CPUs, i.Load1, i.MemUsedPct, i.MemTotalGB, i.Running, i.MaxJobs)
+			fmt.Fprintf(&b, ": %s, %d CPUs, load %.1f, memory %.0f%%, %d/%d jobs", i.OS, i.CPUs, i.Load1, i.MemUsedPct, i.Running, i.MaxJobs)
+			if len(i.Projects) > 0 {
+				fmt.Fprintf(&b, ", projects: %s", strings.Join(i.Projects, ", "))
+			}
+			b.WriteString("; agents:")
 			for _, a := range i.Agents {
 				st := "ready"
 				if ok, why := i.usable(a.Name); !ok {
@@ -153,57 +185,99 @@ func mcpCall(name string, args json.RawMessage) (string, error) {
 		}
 		return b.String(), nil
 	case "hivelan_dispatch":
+		if insideJob() {
+			return "", fmt.Errorf("this agent is itself running a HiveLAN job; dispatching further is not allowed")
+		}
 		var req DispatchRequest
 		if err := json.Unmarshal(args, &req); err != nil {
 			return "", err
 		}
+		if req.RequestID == "" {
+			req.RequestID = "mcp-" + randHex(8)
+		}
 		var j Job
 		if err := c.call("POST", "/api/dispatch", req, &j); err != nil {
-			return "", err
+			return "", fmt.Errorf("%v (request_id=%s; if you retry, reuse it)", err, req.RequestID)
 		}
-		return fmt.Sprintf("Dispatched. computer=%s id=%s agent=%s folder=%s\nCall hivelan_job with this computer and id (wait_seconds up to 600) to get the result.",
-			j.Computer, j.ID, j.Req.Agent, j.WorkDir), nil
+		where := map[string]string{"new": "a fresh empty folder", "repo": "a clone of " + j.Req.Repo, "project": "registered project " + j.Req.Project}[j.WorkKind]
+		if j.Head != "" {
+			where += " at " + j.Head
+		}
+		return fmt.Sprintf("Dispatched to %s (agent %s, mode %s), working in %s.\ncomputer=%s id=%s request_id=%s\nNow call hivelan_job with this computer and id.",
+			j.Computer, j.Req.Agent, j.Req.Mode, where, j.Computer, j.ID, j.Req.RequestID), nil
 	case "hivelan_job":
 		var p struct {
 			Computer string `json:"computer"`
 			ID       string `json:"id"`
-			Wait     int    `json:"wait_seconds"`
+			Wait     *int   `json:"wait_seconds"`
 		}
 		if err := json.Unmarshal(args, &p); err != nil {
 			return "", err
 		}
-		if p.Wait > 600 {
-			p.Wait = 600
+		wait := 15
+		if p.Wait != nil {
+			wait = *p.Wait
 		}
-		deadline := time.Now().Add(time.Duration(p.Wait) * time.Second)
+		if wait < 0 {
+			wait = 0
+		}
+		if wait > maxWait {
+			wait = maxWait
+		}
+		deadline := time.Now().Add(time.Duration(wait) * time.Second)
 		var j Job
 		for {
 			if err := c.call("GET", "/api/jobs/"+url.PathEscape(p.Computer)+"/"+url.PathEscape(p.ID), nil, &j); err != nil {
-				return "", err
+				return "", fmt.Errorf("%v. The job may still be running there; try hivelan_job again later instead of re-dispatching", err)
 			}
-			if j.Status != "running" && j.Status != "queued" || time.Now().After(deadline) {
+			if !j.active() || time.Now().After(deadline) {
 				break
 			}
-			time.Sleep(3 * time.Second)
+			time.Sleep(2 * time.Second)
 		}
-		var b strings.Builder
-		fmt.Fprintf(&b, "status: %s", j.Status)
-		if j.Error != "" {
-			fmt.Fprintf(&b, " (%s)", j.Error)
-		}
-		fmt.Fprintf(&b, "\ncomputer: %s\nfolder on that computer: %s\n", j.Computer, j.WorkDir)
-		if j.Status == "running" || j.Status == "queued" {
-			fmt.Fprintf(&b, "Still working. Recent log:\n%s\n", truncate(j.LogTail, 3000))
-			return b.String(), nil
-		}
-		if j.Changes != "" {
-			fmt.Fprintf(&b, "changed files:\n%s\n", j.Changes)
-		}
-		fmt.Fprintf(&b, "result:\n%s\n", j.Result)
-		if j.Status != "done" {
-			fmt.Fprintf(&b, "log tail:\n%s\n", truncate(j.LogTail, 3000))
-		}
-		return b.String(), nil
+		return formatJob(j), nil
 	}
 	return "", fmt.Errorf("unknown tool %s", name)
+}
+
+func formatJob(j Job) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "status: %s", j.Status)
+	if j.Error != "" {
+		fmt.Fprintf(&b, " (%s)", j.Error)
+	}
+	fmt.Fprintf(&b, "\ncomputer: %s\nagent: %s, mode: %s\nfolder on that computer: %s (%s)\n", j.Computer, j.Req.Agent, j.Req.Mode, j.WorkDir, j.WorkKind)
+	if j.Head != "" {
+		fmt.Fprintf(&b, "code version: %s\n", j.Head)
+	}
+	if j.Started != nil {
+		end := time.Now()
+		if j.Finished != nil {
+			end = *j.Finished
+		}
+		fmt.Fprintf(&b, "elapsed: %s\n", end.Sub(*j.Started).Round(time.Second))
+	}
+	if j.active() {
+		b.WriteString("Still working. Call hivelan_job again later (do not dispatch again).\n")
+		if tail := lastLines(j.LogTail, 8); tail != "" {
+			fmt.Fprintf(&b, "recent log:\n%s\n", truncate(tail, 1500))
+		}
+		return b.String()
+	}
+	if j.Changes != "" {
+		fmt.Fprintf(&b, "changed files (stay on that computer):\n%s\n", j.Changes)
+	}
+	fmt.Fprintf(&b, "result:\n%s\n", j.Result)
+	if j.Status != "done" {
+		fmt.Fprintf(&b, "log tail:\n%s\n", truncate(lastLines(j.LogTail, 20), 2500))
+	}
+	return b.String()
+}
+
+func lastLines(s string, n int) string {
+	ls := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	if len(ls) > n {
+		ls = ls[len(ls)-n:]
+	}
+	return strings.Join(ls, "\n")
 }

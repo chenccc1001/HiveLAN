@@ -1,11 +1,10 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"log"
-	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,19 +12,21 @@ import (
 	"time"
 )
 
-var version = "0.1.0-dev"
+var version = "0.2.0-dev"
 
 const usage = `HiveLAN：让你的几台电脑一起干活。
 
 常用：
   hivelan up              启动（开机自动运行），并打开网页
-  hivelan down            停止，并取消开机自动运行
+  hivelan open            打开网页
   hivelan status          看看有哪些电脑、忙不忙
+  hivelan allow <电脑名>   允许那台电脑来这台派活（也可以在网页上点）
   hivelan setup-agents    让 Claude Code / Codex 学会"派活到别的电脑"
   hivelan doctor          出问题时运行它，自动检查
+  hivelan down            停止，并取消开机自动运行
 
 其他：
-  hivelan dispatch [-computer 名字] [-agent codex|claude] "要做的事"
+  hivelan dispatch [-computer auto|local|名字] [-agent codex|claude] [-review] [-repo 地址 [-commit 版本]] [-project 名字] "要做的事"
   hivelan job <电脑名> <编号> [-wait 秒]
   hivelan run             在前台运行（调试用）
   hivelan mcp             MCP 工具（由 Claude Code / Codex 调用，不用手动运行）
@@ -41,13 +42,17 @@ func main() {
 	var err error
 	switch os.Args[1] {
 	case "run":
-		err = runDaemon(false)
+		err = runDaemon()
 	case "up":
 		err = cmdUp()
+	case "open":
+		err = cmdOpen()
 	case "down":
 		err = cmdDown()
 	case "status":
 		err = cmdStatus()
+	case "allow":
+		err = cmdAllow(os.Args[2:])
 	case "dispatch":
 		err = cmdDispatch(os.Args[2:])
 	case "job":
@@ -81,14 +86,25 @@ func plistPath() string {
 	return filepath.Join(h, "Library/LaunchAgents", launchLabel+".plist")
 }
 
-func daemonUp() bool {
+type statusResp struct {
+	Net       NetStatus       `json:"net"`
+	Name      string          `json:"name"`
+	Computers []Computer      `json:"computers"`
+	Pending   []Caller        `json:"pending"`
+	Trusted   []TrustedDevice `json:"trusted"`
+	Paused    bool            `json:"paused"`
+}
+
+func getStatus() (*statusResp, error) {
 	c, err := newLocalClient()
 	if err != nil {
-		return false
+		return nil, err
 	}
-	var s map[string]any
-	return c.call("GET", "/api/status", nil, &s) == nil
+	var s statusResp
+	return &s, c.call("GET", "/api/status", nil, &s)
 }
+
+func daemonUp() bool { _, err := getStatus(); return err == nil }
 
 func cmdUp() error {
 	exe, err := os.Executable()
@@ -96,8 +112,7 @@ func cmdUp() error {
 		return err
 	}
 	exe, _ = filepath.EvalSymlinks(exe)
-	cfg, err := loadConfig()
-	if err != nil {
+	if _, err := loadConfig(); err != nil {
 		return err
 	}
 	if !daemonUp() {
@@ -117,7 +132,7 @@ func cmdUp() error {
 		if err := os.MkdirAll(filepath.Dir(plistPath()), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(plistPath(), []byte(plist), 0o644); err != nil {
+		if err := writeFileAtomic(plistPath(), []byte(plist), 0o644); err != nil {
 			return err
 		}
 		uid := fmt.Sprint(os.Getuid())
@@ -135,24 +150,26 @@ func cmdUp() error {
 			return fmt.Errorf("没启动起来，看看日志：%s", logPath)
 		}
 	}
-	page := fmt.Sprintf("http://127.0.0.1:%d", cfg.WebPort)
-	fmt.Println("HiveLAN 在运行（开机会自动运行）。网页：" + page)
-	c, _ := newLocalClient()
-	var s struct {
-		LoggedIn bool   `json:"logged_in"`
-		AuthURL  string `json:"auth_url"`
+	fmt.Println("HiveLAN 在运行（开机会自动运行）。")
+	return cmdOpen()
+}
+
+// cmdOpen 要一张一次性票据，用它打开网页（票据 60 秒内有效、只能用一次）。
+func cmdOpen() error {
+	c, err := newLocalClient()
+	if err != nil {
+		return err
 	}
-	for i := 0; i < 20; i++ { // 首次启动时登录网址要等几秒才有
-		if c.call("GET", "/api/status", nil, &s) == nil && (s.LoggedIn || s.AuthURL != "") {
-			break
-		}
-		time.Sleep(500 * time.Millisecond)
+	var t struct{ Ticket string }
+	if err := c.call("POST", "/api/ticket", nil, &t); err != nil {
+		return err
 	}
-	if !s.LoggedIn && s.AuthURL != "" {
-		fmt.Println("\n还没登录。在网页上点「去登录」，或者直接打开这个网址：\n  " + s.AuthURL)
-		fmt.Println("（每台电脑都登录同一个账号，它们就会自动认识彼此）")
+	u := c.base + "/login?t=" + t.Ticket
+	if err := exec.Command("open", u).Run(); err != nil {
+		fmt.Println("请在浏览器里打开（60 秒内有效）：" + u)
+		return nil
 	}
-	_ = exec.Command("open", page).Start()
+	fmt.Println("已在浏览器里打开 HiveLAN 网页。")
 	return nil
 }
 
@@ -175,29 +192,26 @@ func cmdDown() error {
 // ---------- 命令行 ----------
 
 func cmdStatus() error {
-	c, err := newLocalClient()
+	s, err := getStatus()
 	if err != nil {
 		return err
 	}
-	var s struct {
-		LoggedIn  bool       `json:"logged_in"`
-		AuthURL   string     `json:"auth_url"`
-		Account   string     `json:"account"`
-		Computers []Computer `json:"computers"`
+	switch s.Net.State {
+	case "running":
+		fmt.Printf("已登录：%s\n\n", s.Net.Account)
+	case "needs_login":
+		fmt.Println("还没登录：运行 hivelan open，在网页上登录。")
+		fmt.Println()
+	case "error":
+		fmt.Println("网络出了问题：" + s.Net.Error + "\n")
+	default:
+		fmt.Print("正在连接…\n\n")
 	}
-	if err := c.call("GET", "/api/status", nil, &s); err != nil {
-		return err
-	}
-	if !s.LoggedIn {
-		fmt.Println("还没登录。打开这个网址登录：", s.AuthURL)
-		return nil
-	}
-	fmt.Printf("已登录：%s\n\n", s.Account)
 	for _, x := range s.Computers {
 		mark := "🟢"
 		if !x.Online {
 			mark = "🔴"
-		} else if x.Info != nil && x.Info.Running > 0 {
+		} else if x.Info != nil && (x.Info.Running > 0 || x.Info.Paused) {
 			mark = "🟠"
 		}
 		name := strings.TrimPrefix(x.Name, hostPrefix)
@@ -214,42 +228,99 @@ func cmdStatus() error {
 			st := "✓"
 			if ok, why := i.usable(a.Name); !ok {
 				st = "✗ " + why
+			} else if a.LoggedIn == "unknown" {
+				st = "（登录状态未验证）"
 			}
 			ag = append(ag, a.Name+" "+st)
 		}
-		fmt.Printf("%s %s  CPU %d%%  内存 %.0f%%  在干 %d 个活  |  %s\n", mark, name,
-			int(i.Load1/float64(max(1, i.CPUs))*100), i.MemUsedPct, i.Running, strings.Join(ag, "，"))
+		trust := ""
+		if !x.Self && !x.Trusted {
+			trust = "  [不能来这台派活：hivelan allow " + strings.TrimPrefix(x.Name, hostPrefix) + "]"
+		}
+		fmt.Printf("%s %s  负载 %d%%  内存 %.0f%%  在干 %d 个活  |  %s%s\n", mark, name,
+			int(i.Load1/float64(max(1, i.CPUs))*100), i.MemUsedPct, i.Running, strings.Join(ag, "，"), trust)
+	}
+	for _, p := range s.Pending {
+		fmt.Printf("\n⚠️  %s 想在这台电脑上派活。允许：hivelan allow %s\n", p.Name, strings.TrimPrefix(p.Name, hostPrefix))
 	}
 	return nil
 }
 
+func cmdAllow(args []string) error {
+	if len(args) != 1 {
+		return errors.New("用法：hivelan allow <电脑名>")
+	}
+	s, err := getStatus()
+	if err != nil {
+		return err
+	}
+	var peers []*PeerView
+	for _, x := range s.Computers {
+		if !x.Self {
+			peers = append(peers, &PeerView{ID: x.ID, Name: x.Name})
+		}
+	}
+	for _, p := range s.Pending {
+		peers = append(peers, &PeerView{ID: p.ID, Name: strings.ToLower(p.Name)})
+	}
+	p, err := findPeerIn(dedupe(peers), args[0])
+	if err != nil {
+		return err
+	}
+	c, _ := newLocalClient()
+	if err := c.call("POST", "/api/trust", map[string]any{"id": p.ID, "allow": true}, nil); err != nil {
+		return err
+	}
+	fmt.Printf("已允许 %s 来这台电脑派活。撤销：在网页上点「撤销」。\n", strings.TrimPrefix(p.Name, hostPrefix))
+	return nil
+}
+
+func dedupe(ps []*PeerView) []*PeerView {
+	seen := map[string]bool{}
+	var out []*PeerView
+	for _, p := range ps {
+		if !seen[p.ID] {
+			seen[p.ID] = true
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 func cmdDispatch(args []string) error {
 	fs := flag.NewFlagSet("dispatch", flag.ExitOnError)
-	computer := fs.String("computer", "auto", "电脑名，或 auto")
+	computer := fs.String("computer", "auto", "auto（另一台最闲的）/ local / 电脑名")
 	agent := fs.String("agent", "auto", "codex / claude / auto")
+	review := fs.Bool("review", false, "独立评审：对方只读")
 	repo := fs.String("repo", "", "先 clone 的 git 地址")
-	dir := fs.String("dir", "", "那台电脑上已有的文件夹")
+	commit := fs.String("commit", "", "配合 -repo：检出这个版本")
+	project := fs.String("project", "", "那台电脑登记过的项目名")
 	_ = fs.Parse(args)
 	prompt := strings.Join(fs.Args(), " ")
 	if prompt == "" {
-		return fmt.Errorf("要写清楚做什么：hivelan dispatch \"……\"")
+		return errors.New(`要写清楚做什么：hivelan dispatch "……"`)
 	}
 	c, err := newLocalClient()
 	if err != nil {
 		return err
 	}
+	mode := "task"
+	if *review {
+		mode = "review"
+	}
 	var j Job
-	req := DispatchRequest{Computer: *computer, JobRequest: JobRequest{Agent: *agent, Prompt: prompt, Repo: *repo, Dir: *dir}}
+	req := DispatchRequest{Computer: *computer, JobRequest: JobRequest{Agent: *agent, Prompt: prompt, Mode: mode,
+		Repo: *repo, Commit: *commit, Project: *project, RequestID: "cli-" + randHex(8)}}
 	if err := c.call("POST", "/api/dispatch", req, &j); err != nil {
 		return err
 	}
-	fmt.Printf("已派给 %s（%s），编号 %s\n查看结果：hivelan job %s %s -wait 600\n", j.Computer, j.Req.Agent, j.ID, j.Computer, j.ID)
+	fmt.Printf("已派给 %s（%s），编号 %s\n查看结果：hivelan job %s %s -wait 30\n", j.Computer, j.Req.Agent, j.ID, j.Computer, j.ID)
 	return nil
 }
 
 func cmdJob(args []string) error {
 	fs := flag.NewFlagSet("job", flag.ExitOnError)
-	wait := fs.Int("wait", 0, "最多等多少秒")
+	wait := fs.Int("wait", 0, "最多等多少秒（命令行不限）")
 	var pos []string
 	for len(args) > 0 { // 允许参数和 -wait 混着写
 		_ = fs.Parse(args)
@@ -260,10 +331,24 @@ func cmdJob(args []string) error {
 		}
 	}
 	if len(pos) != 2 {
-		return fmt.Errorf("用法：hivelan job <电脑名> <编号> [-wait 秒]")
+		return errors.New("用法：hivelan job <电脑名> <编号> [-wait 秒]")
 	}
-	raw, _ := mcpCall("hivelan_job", []byte(fmt.Sprintf(`{"computer":%q,"id":%q,"wait_seconds":%d}`, pos[0], pos[1], *wait)))
-	fmt.Print(raw)
+	c, err := newLocalClient()
+	if err != nil {
+		return err
+	}
+	deadline := time.Now().Add(time.Duration(*wait) * time.Second)
+	var j Job
+	for {
+		if err := c.call("GET", "/api/jobs/"+pos[0]+"/"+pos[1], nil, &j); err != nil {
+			return err
+		}
+		if !j.active() || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
+	fmt.Print(formatJob(j))
 	return nil
 }
 
@@ -302,6 +387,7 @@ func cmdSetupAgents() error {
 	}
 	if done > 0 {
 		fmt.Println("\n重新打开 Claude Code / Codex 后，就可以说：\"把这个活放到别的电脑上做\"。")
+		fmt.Println("第一次派活时，agent 可能会问你是否允许使用 hivelan 工具，选允许即可。")
 	}
 	return nil
 }
@@ -316,68 +402,69 @@ func cmdDoctor() error {
 			fmt.Println("❌ " + bad)
 		}
 	}
-	cfg, err := loadConfig()
-	if err != nil {
-		ok(false, "", "设置文件读不了："+err.Error())
-		return nil
-	}
-	up := daemonUp()
-	ok(up, "后台在运行", "后台没在运行 → 运行 hivelan up")
-	if !up {
-		return nil
-	}
-	c, _ := newLocalClient()
-	var s struct {
-		LoggedIn  bool       `json:"logged_in"`
-		AuthURL   string     `json:"auth_url"`
-		Account   string     `json:"account"`
-		Computers []Computer `json:"computers"`
-	}
-	if err := c.call("GET", "/api/status", nil, &s); err != nil {
+	info := func(s string) { fmt.Println("ℹ️  " + s) }
+	if _, err := loadConfig(); err != nil {
 		ok(false, "", err.Error())
 		return nil
 	}
-	ok(s.LoggedIn, "已登录："+s.Account, "还没登录 → 打开 "+s.AuthURL)
-	if !s.LoggedIn {
+	s, err := getStatus()
+	ok(err == nil, "后台在运行", "后台没在运行 → 运行 hivelan up")
+	if err != nil {
 		return nil
+	}
+	if s.Net.Proxy == "not_found" {
+		info("检测到代理软件的「假 IP」模式，但没找到能用的本机代理端口 → 试试关掉代理软件的「虚拟网卡 / 增强模式」")
+	} else if s.Net.Proxy != "" {
+		info("检测到代理软件，HiveLAN 已自动改走 " + s.Net.Proxy + " 连网")
+	}
+	switch s.Net.State {
+	case "running":
+		ok(true, "已登录："+s.Net.Account, "")
+	case "needs_login":
+		ok(false, "", "还没登录 → 运行 hivelan open，在网页上登录")
+	case "error":
+		ok(false, "", "网络出了问题："+s.Net.Error)
+	default:
+		ok(false, "", "还在连接 → 等十几秒再运行 hivelan doctor；一直这样的话，检查网络或代理软件")
+	}
+	if s.Paused {
+		info("这台电脑暂停接活中（网页上可以恢复）")
 	}
 	others := 0
 	for _, x := range s.Computers {
 		if x.Self {
 			for _, a := range x.Info.Agents {
-				if !a.Installed {
-					fmt.Printf("ℹ️  这台电脑没装 %s（装了才能接 %s 的活）\n", a.Name, a.Name)
-					continue
+				switch {
+				case !a.Installed:
+					info("这台电脑没装 " + a.Name + "（装了才能接 " + a.Name + " 的活）")
+				case !a.Allowed:
+					info("这台电脑没开放 " + a.Name + " 给别的电脑用（设置文件里的 agents）")
+				case a.LoggedIn == "no":
+					ok(false, "", "本机 "+a.Name+" 没登录 → 先在终端里运行 "+a.Name+" 登录一次")
+				case a.LoggedIn == "unknown":
+					info("本机 " + a.Name + " 的登录状态查不出来，第一次派活时就知道了")
+				default:
+					ok(true, "本机 "+a.Name+" 可以接活", "")
 				}
-				_, why := x.Info.usable(a.Name)
-				ok(why == "" || strings.Contains(why, "正忙"), "本机 "+a.Name+" 可以接活", "本机 "+a.Name+"："+why)
 			}
 			continue
 		}
 		others++
+		short := strings.TrimPrefix(x.Name, hostPrefix)
 		if x.Online && x.Info != nil {
-			ok(true, fmt.Sprintf("能连上 %s（%d 毫秒）", strings.TrimPrefix(x.Name, hostPrefix), x.LatencyMs), "")
-		} else {
-			ok(false, "", fmt.Sprintf("连不上 %s：%s → 那台电脑开机了吗？运行了 hivelan up 吗？", strings.TrimPrefix(x.Name, hostPrefix), x.Error))
-		}
-	}
-	if others == 0 {
-		fmt.Println("ℹ️  还没发现别的电脑：在另一台电脑上安装 HiveLAN，登录同一个账号（" + s.Account + "）")
-	}
-	for _, k := range []string{"HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"} {
-		if v := os.Getenv(k); v != "" {
-			u, _ := url.Parse(v)
-			host := v
-			if u != nil {
-				host = u.Host
+			ok(true, fmt.Sprintf("能连上 %s（%d 毫秒）", short, x.LatencyMs), "")
+			if !x.Info.TrustsYou {
+				info(short + " 还没允许这台电脑派活 → 去 " + short + " 的网页上点「允许」，或在那台运行 hivelan allow " + strings.TrimPrefix(s.Name, hostPrefix))
 			}
-			fmt.Printf("ℹ️  设置了代理 %s=%s：一般没影响；如果登录或连接异常，试试关掉代理软件的\"虚拟网卡/增强模式\"\n", k, host)
+		} else {
+			ok(false, "", fmt.Sprintf("连不上 %s：%s", short, x.Error))
 		}
 	}
-	resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/", cfg.WebPort))
-	if err == nil {
-		resp.Body.Close()
+	if s.Net.State == "running" && others == 0 {
+		info("还没发现别的电脑：在另一台电脑上安装 HiveLAN，登录同一个账号（" + s.Net.Account + "）")
 	}
-	ok(err == nil, fmt.Sprintf("网页正常：http://127.0.0.1:%d", cfg.WebPort), "网页打不开")
+	for _, p := range s.Pending {
+		info(p.Name + " 想来这台电脑派活 → hivelan allow " + strings.TrimPrefix(p.Name, hostPrefix))
+	}
 	return nil
 }

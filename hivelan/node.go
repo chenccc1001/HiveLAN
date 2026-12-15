@@ -1,11 +1,12 @@
 package main
 
 // 内嵌网络：用 tsnet 把 Tailscale 嵌进程序。用户只需要"登录账号"，不用装 Tailscale App、不用管理员权限。
-// 只有登录同一个账号的 hivelan 电脑才能互相访问（见 sameOwner）。
+// 内部一律用设备的稳定编号（StableNodeID）区分电脑，名字只用来显示。
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -14,13 +15,12 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"tailscale.com/client/local"
-	"tailscale.com/ipn/ipnstate"
-	"tailscale.com/tailcfg"
 	"tailscale.com/tsnet"
 )
 
@@ -31,24 +31,31 @@ const (
 
 type Node struct {
 	ts   *tsnet.Server
-	lc   *local.Client
 	name string // 本机在网络里的名字：hivelan-<电脑名>
-	Proxy string // 自动启用的本机代理（中国网络环境），没有则为空
 
 	mu       sync.Mutex
-	peers    map[string]*PeerView // key: 网络名
-	selfUser tailcfg.UserID
+	lc       *local.Client
+	state    string // starting / needs_login / running / error
+	stateErr string
+	authURL  string
+	account  string
+	selfUser int64
+	selfID   string
+	proxy    string               // 自动启用的本机代理（中国网络环境）
+	peers    map[string]*PeerView // key: 稳定编号
 }
 
 // PeerView 是从别的电脑拿到的最新情况。
 type PeerView struct {
-	Name     string    `json:"name"`
-	Addr     string    `json:"-"`
-	Online   bool      `json:"online"`
-	Info     *Info     `json:"info,omitempty"`
-	Error    string    `json:"error,omitempty"`
-	LatencyMs int64    `json:"latency_ms"`
-	Updated  time.Time `json:"updated"`
+	ID        string    `json:"id"`
+	Name      string    `json:"name"` // 显示名（重名时会加编号后缀）
+	Addr      string    `json:"-"`
+	Online    bool      `json:"online"`
+	Info      *Info     `json:"info,omitempty"`
+	Error     string    `json:"error,omitempty"`
+	LatencyMs int64     `json:"latency_ms"`
+	Updated   time.Time `json:"updated"`
+	Stale     bool      `json:"stale"` // 现在连不上，显示的是最后一次的情况
 }
 
 func stateDir() string {
@@ -61,14 +68,12 @@ func stateDir() string {
 
 func machineName() string {
 	n, _ := os.Hostname()
-	n = strings.TrimSuffix(n, ".local")
-	n = strings.ToLower(n)
+	n = strings.ToLower(strings.TrimSuffix(n, ".local"))
 	var b strings.Builder
 	for _, r := range n {
-		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
 			b.WriteRune(r)
-		default:
+		} else {
 			b.WriteRune('-')
 		}
 	}
@@ -87,62 +92,129 @@ func machineName() string {
 
 func NewNode(cfg *Config) *Node {
 	name := hostPrefix + cfg.Name
+	// 包大小：有的网络（实测：5G 路由器 + IPv6）大于约 1200 字节的包会被丢，表现为"小数据正常、大数据卡死"。
+	// 网络库默认 1280，这里默认调小到 1200（用户自己设了 TS_DEBUG_MTU 就不动）。
+	if os.Getenv("TS_DEBUG_MTU") == "" {
+		os.Setenv("TS_DEBUG_MTU", strconv.Itoa(cfg.MTU))
+	}
+	quiet := func(string, ...any) {}
 	ts := &tsnet.Server{
 		Dir:      filepath.Join(stateDir(), "net"),
 		Hostname: name,
-		Logf:     func(string, ...any) {}, // 网络库的日志太多，默认不打印
+		Logf:     quiet, // 网络库日志太多；登录网址等也不写进日志（UserLogf）
+		UserLogf: quiet,
 	}
 	if os.Getenv("HIVELAN_DEBUG") != "" {
-		ts.Logf = log.Printf
+		ts.Logf, ts.UserLogf = log.Printf, log.Printf
 	}
-	return &Node{ts: ts, name: name, peers: map[string]*PeerView{}}
+	return &Node{ts: ts, name: name, state: "starting", peers: map[string]*PeerView{}}
 }
 
-func (n *Node) Start() error {
-	n.Proxy = autoProxy()
+// Start 连网（在后台 goroutine 里调用，不阻塞网页）。
+func (n *Node) Start() {
+	p := autoProxy()
+	n.mu.Lock()
+	n.proxy = p
+	n.mu.Unlock()
 	if err := n.ts.Start(); err != nil {
-		return err
+		n.setErr("启动网络失败：" + err.Error())
+		return
 	}
 	lc, err := n.ts.LocalClient()
 	if err != nil {
-		return err
+		n.setErr(err.Error())
+		return
 	}
+	n.mu.Lock()
 	n.lc = lc
-	return nil
+	n.mu.Unlock()
 }
 
-// LoginState 返回：是否已登录、需要打开的登录网址、登录的账号名。
-func (n *Node) LoginState(ctx context.Context) (bool, string, string) {
-	st, err := n.lc.StatusWithoutPeers(ctx)
+func (n *Node) setErr(msg string) {
+	n.mu.Lock()
+	n.state, n.stateErr = "error", msg
+	n.mu.Unlock()
+	log.Print(msg)
+}
+
+func (n *Node) client() *local.Client {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.lc
+}
+
+// NetStatus 给网页和 doctor 看。
+type NetStatus struct {
+	State   string `json:"state"`
+	Error   string `json:"error,omitempty"`
+	AuthURL string `json:"auth_url,omitempty"`
+	Account string `json:"account,omitempty"`
+	Proxy   string `json:"proxy,omitempty"`
+	SelfID  string `json:"self_id,omitempty"`
+}
+
+func (n *Node) Status() NetStatus {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return NetStatus{State: n.state, Error: n.stateErr, AuthURL: n.authURL, Account: n.account, Proxy: n.proxy, SelfID: n.selfID}
+}
+
+func (n *Node) LoggedIn() bool { return n.Status().State == "running" }
+
+// poll 更新登录状态。登录丢失或本机变成"标签设备"时清空身份，派活立即失效。
+func (n *Node) poll(ctx context.Context) {
+	lc := n.client()
+	if lc == nil {
+		return
+	}
+	st, err := lc.StatusWithoutPeers(ctx)
 	if err != nil {
-		return false, "", ""
+		return
 	}
-	if st.BackendState == "Running" && st.Self != nil {
-		n.mu.Lock()
-		n.selfUser = st.Self.UserID
-		n.mu.Unlock()
-		login := ""
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	tagged := st.Self != nil && st.Self.Tags != nil && st.Self.Tags.Len() > 0
+	if st.BackendState == "Running" && st.Self != nil && !tagged {
+		n.state, n.stateErr, n.authURL = "running", "", ""
+		n.selfUser = int64(st.Self.UserID)
+		n.selfID = string(st.Self.ID)
 		if u, ok := st.User[st.Self.UserID]; ok {
-			login = u.LoginName
+			n.account = u.LoginName
 		}
-		return true, "", login
+		return
 	}
-	return false, st.AuthURL, ""
+	n.selfUser, n.selfID, n.account = 0, "", ""
+	if tagged {
+		n.state, n.stateErr = "error", "这台电脑在网络里被设成了标签设备，HiveLAN 不支持，请用普通账号登录"
+		return
+	}
+	n.state, n.authURL = "needs_login", st.AuthURL
 }
 
-// sameOwner：对方必须和本机登录的是同一个账号。
-func (n *Node) sameOwner(ctx context.Context, remoteAddr string) (string, bool) {
-	who, err := n.lc.WhoIs(ctx, remoteAddr)
-	if err != nil || who == nil || who.Node == nil {
-		return "", false
-	}
+// Caller 是经过核验的请求方。
+type Caller struct {
+	ID   string // 稳定编号
+	Name string
+}
+
+// identify：对方必须和本机是同一个账号的普通设备（不是标签设备、不是别人共享进来的设备）。
+func (n *Node) identify(ctx context.Context, remoteAddr string) (Caller, error) {
+	lc := n.client()
 	n.mu.Lock()
 	self := n.selfUser
 	n.mu.Unlock()
-	if self == 0 || who.Node.User != self || who.Node.IsTagged() {
-		return "", false
+	if lc == nil || self == 0 {
+		return Caller{}, errors.New("这台电脑还没登录")
 	}
-	return strings.Split(who.Node.ComputedName, ".")[0], true
+	who, err := lc.WhoIs(ctx, remoteAddr)
+	if err != nil || who == nil || who.Node == nil {
+		return Caller{}, errors.New("认不出对方")
+	}
+	nd := who.Node
+	if nd.IsTagged() || int64(nd.User) != self || nd.Sharer != 0 {
+		return Caller{}, errors.New("只接受同一个账号的电脑")
+	}
+	return Caller{ID: string(nd.StableID), Name: strings.Split(nd.ComputedName, ".")[0]}, nil
 }
 
 func (n *Node) ListenPeers() (net.Listener, error) {
@@ -151,50 +223,61 @@ func (n *Node) ListenPeers() (net.Listener, error) {
 
 // RefreshPeers 找出网络里所有同账号的 hivelan 电脑，并向每台要最新情况。
 func (n *Node) RefreshPeers(ctx context.Context) {
-	st, err := n.lc.Status(ctx)
+	lc := n.client()
+	if lc == nil || !n.LoggedIn() {
+		return
+	}
+	st, err := lc.Status(ctx)
 	if err != nil || st.Self == nil {
 		return
 	}
-	var found []*ipnstate.PeerStatus
-	for _, p := range st.Peer {
-		if !strings.HasPrefix(strings.ToLower(p.HostName), hostPrefix) || p.UserID != st.Self.UserID {
-			continue
-		}
-		if len(p.TailscaleIPs) == 0 {
-			continue
-		}
-		found = append(found, p)
+	type found struct {
+		id, host, addr string
+		online         bool
 	}
-	client := n.ts.HTTPClient()
-	client.Timeout = 6 * time.Second
+	var fs []found
+	count := map[string]int{n.name: 1} // 和本机重名也要区分
+	for _, p := range st.Peer {
+		host := strings.ToLower(p.HostName)
+		if !strings.HasPrefix(host, hostPrefix) || p.UserID != st.Self.UserID || len(p.TailscaleIPs) == 0 {
+			continue
+		}
+		if p.Tags != nil && p.Tags.Len() > 0 {
+			continue
+		}
+		fs = append(fs, found{string(p.ID), host, fmt.Sprintf("%s:%d", p.TailscaleIPs[0], peerPort), p.Online})
+		count[host]++
+	}
+	hc := n.PeerClient(6 * time.Second)
 	var wg sync.WaitGroup
 	seen := map[string]bool{}
-	for _, p := range found {
-		name := strings.ToLower(p.HostName)
-		seen[name] = true
-		addr := fmt.Sprintf("%s:%d", p.TailscaleIPs[0], peerPort)
-		online := p.Online
+	for _, f := range fs {
+		f := f
+		seen[f.id] = true
+		name := f.host
+		if count[f.host] > 1 {
+			name = f.host + "-" + shortID(f.id)
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			v := &PeerView{Name: name, Addr: addr, Online: online, Updated: time.Now()}
-			if online {
+			v := &PeerView{ID: f.id, Name: name, Addr: f.addr, Online: f.online, Updated: time.Now()}
+			if f.online {
 				t0 := time.Now()
 				var info Info
-				if err := getJSON(ctx, client, "http://"+addr+"/peer/info", &info); err != nil {
-					v.Error = "连不上：" + shortErr(err)
-					v.Online = false
+				if err := getJSON(ctx, hc, "http://"+f.addr+"/peer/info", &info); err != nil {
+					v.Error, v.Online = "连不上："+shortErr(err), false
 				} else {
-					v.Info = &info
-					v.LatencyMs = time.Since(t0).Milliseconds()
+					v.Info, v.LatencyMs = &info, time.Since(t0).Milliseconds()
 				}
+			} else {
+				v.Error = "不在线（关机了，或者没运行 HiveLAN）"
 			}
 			n.mu.Lock()
-			old := n.peers[name]
-			if v.Info == nil && old != nil && old.Info != nil {
-				v.Info = old.Info // 掉线时保留最后一次的情况
+			if old := n.peers[f.id]; v.Info == nil && old != nil && old.Info != nil {
+				v.Info, v.Stale, v.Updated = old.Info, true, old.Updated // 掉线时保留最后一次的情况
 			}
-			n.peers[name] = v
+			n.peers[f.id] = v
 			n.mu.Unlock()
 		}()
 	}
@@ -206,6 +289,13 @@ func (n *Node) RefreshPeers(ctx context.Context) {
 		}
 	}
 	n.mu.Unlock()
+}
+
+func shortID(id string) string {
+	if len(id) > 4 {
+		id = id[len(id)-4:]
+	}
+	return strings.ToLower(id)
 }
 
 func (n *Node) Peers() []*PeerView {
@@ -220,43 +310,65 @@ func (n *Node) Peers() []*PeerView {
 	return out
 }
 
-func (n *Node) Peer(name string) *PeerView {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	name = strings.ToLower(name)
-	if !strings.HasPrefix(name, hostPrefix) {
-		name = hostPrefix + name
-	}
-	if p, ok := n.peers[name]; ok {
-		c := *p
-		return &c
-	}
-	return nil
+// FindPeer 按稳定编号或显示名找电脑；名字有歧义时报错。
+func (n *Node) FindPeer(key string) (*PeerView, error) {
+	return findPeerIn(n.Peers(), key)
 }
 
+func findPeerIn(peers []*PeerView, key string) (*PeerView, error) {
+	k := strings.ToLower(strings.TrimSpace(key))
+	var hits []*PeerView
+	for _, p := range peers {
+		if strings.EqualFold(p.ID, k) || p.Name == k || p.Name == hostPrefix+k {
+			hits = append(hits, p)
+		}
+	}
+	switch len(hits) {
+	case 0:
+		return nil, fmt.Errorf("找不到电脑 %q", key)
+	case 1:
+		return hits[0], nil
+	}
+	return nil, fmt.Errorf("有好几台电脑都叫 %q，请用带编号的名字", key)
+}
+
+// PeerClient 访问别的电脑：不跟随重定向，避免被引到别处。
 func (n *Node) PeerClient(timeout time.Duration) *http.Client {
 	c := n.ts.HTTPClient()
 	c.Timeout = timeout
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return c
 }
 
 func getJSON(ctx context.Context, c *http.Client, url string, out any) error {
 	req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
+	req.Header.Set("X-HiveLAN-Peer", "1")
 	resp, err := c.Do(req)
 	if err != nil {
 		return err
 	}
+	return readJSON(resp, out)
+}
+
+func readJSON(resp *http.Response, out any) error {
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if resp.StatusCode != 200 {
-		return fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(body)))
+		var e struct{ Error string }
+		if json.Unmarshal(body, &e) == nil && e.Error != "" {
+			return errors.New(e.Error)
+		}
+		return fmt.Errorf("%s", resp.Status)
+	}
+	if out == nil {
+		return nil
 	}
 	return json.Unmarshal(body, out)
 }
 
 func shortErr(err error) string {
 	s := err.Error()
-	if strings.Contains(s, "deadline") || strings.Contains(s, "timeout") {
+	if strings.Contains(s, "deadline") || strings.Contains(s, "timeout") || strings.Contains(s, "Timeout") {
 		return "超时"
 	}
 	if len(s) > 120 {

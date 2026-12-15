@@ -1,27 +1,30 @@
 package main
 
-// 本机情况：忙不忙、内存、装了哪些 agent、登录没有、在跑哪些活。
+// 本机情况：忙不忙、内存、装了哪些 agent、登录没有、在跑哪些活、登记了哪些项目。
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 type AgentInfo struct {
 	Name      string `json:"name"`
 	Installed bool   `json:"installed"`
-	LoggedIn  string `json:"logged_in"` // yes / no / unknown
+	LoggedIn  string `json:"logged_in"` // yes / no / unknown（查不出来）
 	Allowed   bool   `json:"allowed"`   // 这台电脑的主人是否允许别的电脑用它
-	Path      string `json:"-"`
 }
 
 type Info struct {
+	ID          string      `json:"id"`
 	Name        string      `json:"name"`
 	Version     string      `json:"version"`
 	OS          string      `json:"os"`
@@ -30,8 +33,11 @@ type Info struct {
 	MemTotalGB  float64     `json:"mem_total_gb"`
 	MemUsedPct  float64     `json:"mem_used_pct"`
 	Agents      []AgentInfo `json:"agents"`
+	Projects    []string    `json:"projects"`
 	Running     int         `json:"running"`
 	MaxJobs     int         `json:"max_jobs"`
+	Paused      bool        `json:"paused"`
+	TrustsYou   bool        `json:"trusts_you"` // 这台电脑是否允许"问的那台"来派活
 	UptimeHours float64     `json:"uptime_hours"`
 	Time        time.Time   `json:"time"`
 }
@@ -55,18 +61,6 @@ func searchPath() []string {
 	return out
 }
 
-func agentEnv() []string {
-	env := os.Environ()
-	p := "PATH=" + strings.Join(searchPath(), ":")
-	for i, e := range env {
-		if strings.HasPrefix(e, "PATH=") {
-			env[i] = p
-			return env
-		}
-	}
-	return append(env, p)
-}
-
 func findBin(name string) string {
 	for _, d := range searchPath() {
 		p := filepath.Join(d, name)
@@ -79,26 +73,80 @@ func findBin(name string) string {
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
+// 登录状态用官方命令查（codex login status / claude auth status），结果缓存 5 分钟，避免每 3 秒启动一次。
+var loginCache = struct {
+	sync.Mutex
+	m map[string]struct {
+		v string
+		t time.Time
+	}
+}{m: map[string]struct {
+	v string
+	t time.Time
+}{}}
+
+func agentLoginStatus(name, bin string) string {
+	loginCache.Lock()
+	if c, ok := loginCache.m[name]; ok && time.Since(c.t) < 5*time.Minute {
+		loginCache.Unlock()
+		return c.v
+	}
+	loginCache.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	v := "unknown"
+	switch name {
+	case "codex":
+		cmd := exec.CommandContext(ctx, bin, "login", "status")
+		cmd.Env = cleanEnv()
+		out, err := cmd.CombinedOutput()
+		s := strings.ToLower(string(out))
+		switch {
+		case err == nil && strings.Contains(s, "logged in"):
+			v = "yes"
+		case strings.Contains(s, "not logged in"):
+			v = "no"
+		}
+	case "claude":
+		cmd := exec.CommandContext(ctx, bin, "auth", "status")
+		cmd.Env = cleanEnv()
+		out, _ := cmd.Output()
+		var st struct {
+			LoggedIn *bool `json:"loggedIn"`
+		}
+		if json.Unmarshal(out, &st) == nil && st.LoggedIn != nil {
+			if *st.LoggedIn {
+				v = "yes"
+			} else {
+				v = "no"
+			}
+		}
+	}
+	loginCache.Lock()
+	loginCache.m[name] = struct {
+		v string
+		t time.Time
+	}{v, time.Now()}
+	loginCache.Unlock()
+	return v
+}
+
+func forgetLoginStatus() {
+	loginCache.Lock()
+	loginCache.m = map[string]struct {
+		v string
+		t time.Time
+	}{}
+	loginCache.Unlock()
+}
+
 func detectAgents(cfg *Config) []AgentInfo {
-	home, _ := os.UserHomeDir()
 	var out []AgentInfo
 	for _, name := range []string{"codex", "claude"} {
-		a := AgentInfo{Name: name, Path: findBin(name), LoggedIn: "unknown", Allowed: cfg.agentAllowed(name)}
-		a.Installed = a.Path != ""
-		if a.Installed {
-			switch name {
-			case "codex":
-				if fileExists(filepath.Join(home, ".codex/auth.json")) {
-					a.LoggedIn = "yes"
-				} else {
-					a.LoggedIn = "no"
-				}
-			case "claude":
-				// 凭证可能在文件里，也可能在钥匙串里（后台读不到），所以只能判断"有文件=已登录"
-				if fileExists(filepath.Join(home, ".claude/.credentials.json")) {
-					a.LoggedIn = "yes"
-				}
-			}
+		a := AgentInfo{Name: name, LoggedIn: "unknown", Allowed: cfg.agentAllowed(name)}
+		if bin := findBin(name); bin != "" {
+			a.Installed = true
+			a.LoggedIn = agentLoginStatus(name, bin)
 		}
 		out = append(out, a)
 	}
@@ -114,8 +162,7 @@ func sysctl(name string) string {
 }
 
 func loadAvg() float64 {
-	s := strings.Trim(sysctl("vm.loadavg"), "{} ")
-	f := strings.Fields(s)
+	f := strings.Fields(strings.Trim(sysctl("vm.loadavg"), "{} "))
 	if len(f) > 0 {
 		v, _ := strconv.ParseFloat(f[0], 64)
 		return v
@@ -137,8 +184,7 @@ func memUsage() (totalGB, usedPct float64) {
 	get := func(key string) float64 {
 		for _, line := range strings.Split(string(out), "\n") {
 			if strings.HasPrefix(line, key) {
-				v := strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, key)), ".")
-				f, _ := strconv.ParseFloat(v, 64)
+				f, _ := strconv.ParseFloat(strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, key)), "."), 64)
 				return f
 			}
 		}
@@ -171,19 +217,24 @@ func osName() string {
 	return runtime.GOOS
 }
 
-func localInfo(cfg *Config, jobs *JobRunner) Info {
+// localInfo：caller 是来问的那台电脑（本机自己问时为 nil）。
+func localInfo(cfg *Config, jobs *JobRunner, selfID string, caller *Caller) Info {
 	total, used := memUsage()
-	return Info{
-		Name: hostPrefix + cfg.Name, Version: version, OS: osName(), CPUs: runtime.NumCPU(),
+	projects := cfg.projectNames()
+	sort.Strings(projects)
+	i := Info{
+		ID: selfID, Name: hostPrefix + cfg.Name, Version: version, OS: osName(), CPUs: runtime.NumCPU(),
 		Load1: loadAvg(), MemTotalGB: round1(total), MemUsedPct: round1(used),
-		Agents: detectAgents(cfg), Running: jobs.Running(), MaxJobs: cfg.MaxJobs,
-		UptimeHours: round1(uptimeHours()), Time: time.Now(),
+		Agents: detectAgents(cfg), Projects: projects, Running: jobs.Running(), MaxJobs: cfg.MaxJobs,
+		Paused: cfg.isPaused(), UptimeHours: round1(uptimeHours()), Time: time.Now(),
 	}
+	i.TrustsYou = caller == nil || cfg.isTrusted(caller.ID)
+	return i
 }
 
 func round1(f float64) float64 { return float64(int64(f*10+0.5)) / 10 }
 
-// busyScore 越小越闲：CPU 负载占比 + 内存占比 + 在跑的活。
+// busyScore 越小越闲：负载占比 + 内存占比 + 在跑的活。只在"都能接活"的电脑之间比较。
 func busyScore(i *Info) float64 {
 	cpus := float64(i.CPUs)
 	if cpus == 0 {
@@ -201,14 +252,18 @@ func (i Info) agent(name string) *AgentInfo {
 	return nil
 }
 
-// usable：这台电脑能不能接这个 agent 的活。
+// usable：这台电脑能不能接这个 agent 的活。理由用大白话，网页和 agent 都会看到。
 func (i Info) usable(name string) (bool, string) {
 	a := i.agent(name)
 	switch {
+	case !i.TrustsYou:
+		return false, "这台电脑还没允许你派活（在那台电脑的 HiveLAN 网页上点「允许」）"
+	case i.Paused:
+		return false, "暂停接活中"
 	case a == nil || !a.Installed:
 		return false, name + " 没安装"
 	case !a.Allowed:
-		return false, "这台电脑的主人没允许别的电脑使用 " + name
+		return false, "这台电脑的主人没开放 " + name
 	case a.LoggedIn == "no":
 		return false, name + " 没登录"
 	case i.Running >= i.MaxJobs:
@@ -216,5 +271,3 @@ func (i Info) usable(name string) (bool, string) {
 	}
 	return true, ""
 }
-
-func mustJSON(v any) string { b, _ := json.MarshalIndent(v, "", "  "); return string(b) }

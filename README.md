@@ -1,105 +1,80 @@
-# HiveLAN
+# HiveLAN 🐝
 
-**把家里闲置的旧电脑串成一个 agent 集群：主力电脑只当屏幕，手机也能指挥，活分散到每台机器上跑。**
+**让你平常用的 Claude Code / Codex，把活派到你自己的另一台电脑上干。**
 
-> 状态：早期版本。作者自己用 4 台电脑 + 1 部手机 + 1 台 GPU 服务器实际跑通，文档来自真实搭建记录。
-> 欢迎试用和提 issue。English summary at the bottom.
+每台电脑装一个 HiveLAN、登录同一个账号，就连好了。不用懂网络，不用配 SSH，不用开端口。
+
+```
+你（在主力电脑上）：  "这个测试太慢了，放到旧电脑上跑，我要剪视频。"
+Claude Code：         → 发现旧电脑空闲、装着 Codex → 派过去 → 等它做完 → "旧电脑跑完了，全部通过。"
+```
+
+> 状态：**早期内测版（macOS）**。已在两台 Mac 上实测：互相发现、双向派活、Claude Code 与 Codex 自动派活和取回结果、独立评审。
 
 ---
 
-## 为什么要做这个
+## 它能帮你做什么
 
-Claude Code、Codex 这类编程 agent，大模型本身在云端跑，但 **agent 干活时在本机跑的东西**（编译、跑测试、开浏览器、起开发服务器、处理数据、生成游戏素材……）全都吃本机的 CPU 和内存。
-同时开几个 agent，再加上你自己剪个视频、开一堆网页，再好的电脑也会卡。
+- **把重活挪走**：编译、跑测试、长时间任务放到旧电脑，主力电脑不卡。
+- **同时干好几件事**：几台电脑各开一个 agent，各干各的。
+- **请另一个 AI 独立把关**：把原始问题交给另一台电脑上的 Codex / Claude 独立判断（只读，不告诉它你的看法），再对比两边结论。
 
-HiveLAN 的思路很简单：
+## 怎么用（两台 Mac）
 
-- **主力电脑轻量化**：只开 [Orca](https://github.com/stablyai/orca) 的界面看和指挥，不跑重活，甚至可以关机。
-- **旧电脑当工人**：每台闲置电脑装一个 Orca 后台，agent 在那里干活，资源互不抢占。
-- **任何一台都能当指挥**：机器之间互相配对后，A 机上的 agent 可以把任务派给 B 机上的 agent。
-- **手机也能指挥**：手机装 Orca 移动端，出门在外也能看进度、插话。
-- **能接本地大模型（规划中）**：有显卡的旧电脑跑本地模型，作为一个工人接进来。
-- **计算服务器只算不跑 agent**：数据和重计算放在 GPU 服务器，agent 通过 SSH 下发命令。
+**1. 每台电脑都装上并登录**（现在需要先装 [Go](https://go.dev/dl/)，正式版会提供双击安装包）：
 
-## 架构一览
-
-```
-                ┌──────────── Tailscale 虚拟局域网（不开端口、不暴露公网） ────────────┐
-                │                                                                   │
-   📱 手机 Orca ─┼─┐                                                                  │
-                │ │   SSH 端口转发 / Orca 配对                                       │
-   💻 主力电脑 ──┼─┼──────────────┬───────────────────┬───────────────────┐          │
-   (Orca 界面)   │ │              ▼                   ▼                   ▼          │
-                │ └──────►  🖥 工人机 A  ◄──隧道──►  🖥 工人机 B         🖥 工人机 C     │
-                │          Orca 后台               Orca 后台           Orca 后台      │
-                │          Claude Code             Codex 等            本地大模型(规划) │
-                └──────────────────┬──────────────────────┬────────────────────────────┘
-                                   │ SSH（只执行计算命令）    │
-                                   ▼                      ▼
-                             🧮 GPU / 计算服务器（数据、计算、git 主仓库；不跑 agent）
+```sh
+git clone <本仓库地址> && cd HiveLAN && bash scripts/install.sh
 ```
 
-三层分工，各管一件事：
+浏览器会打开 HiveLAN 页面，点「去登录」，用谷歌 / 微软 / 苹果 / GitHub 账号登录。**每台电脑登录同一个账号**，它们就会自动出现在彼此的页面上。
 
-| 层 | 工具 | 负责 |
-|---|---|---|
-| 修路 | Tailscale | 让分散在各处、躲在路由器后面的机器能互相连上 |
-| 开门 | SSH 钥匙 | 决定谁能登录谁；每台机器自己的钥匙，并限制来源地址 |
-| 派活 | Orca | 在 SSH 之上管理每台机器的项目、终端和 agent，跨机器派任务 |
+> 登录页面由 [Tailscale](https://tailscale.com) 提供，它负责让你的电脑安全地互相连上（端到端加密，不经过 HiveLAN 的服务器——HiveLAN 也没有服务器）。HiveLAN 不会接管你的上网流量。
 
-## 和"一台电脑开很多 agent"相比
+**2. 在接活的电脑上点「允许」**：页面上会出现另一台电脑，点「允许」它来派活。只有你允许过的电脑能用这台电脑。
 
-| | 一台电脑全开 | HiveLAN |
-|---|---|---|
-| 编译 / 测试 / 浏览器的负载 | 全挤在一台 | 分到各台工人机 |
-| 主力电脑 | 经常卡 | 只开界面，可以关机 |
-| 旧电脑 | 吃灰 | 变成工人 |
-| 某台出问题 | 全部受影响 | 只影响那一台 |
-| 不同 agent / 账号的网络出口 | 一样 | 每台各走各的网络（不开出口节点） |
+**3. 让你的 agent 学会派活**（在主力电脑上运行一次）：
 
-> 说明：模型用量（token）和服务商的速率限制不会因为多几台电脑而消失；HiveLAN 解决的是 **本机执行的负载** 和 **多机管理** 问题。
+```sh
+hivelan setup-agents
+```
 
-## 快速开始
+重新打开 Claude Code / Codex，就可以说"把这个放到别的电脑上做"了。也可以在 HiveLAN 页面上手动派活试试。
 
-需要：至少两台电脑（macOS 已实测；Linux / Windows 部分实测），一个 Tailscale 账号（免费版够用），Orca。
+遇到问题运行 `hivelan doctor`，它会告诉你卡在哪一步、该怎么办。
 
-1. 每台机器装 Tailscale，加入同一个网络，并在后台关掉授权到期 → [docs/02-搭建步骤.md#1](docs/02-搭建步骤.md)
-2. 给每对"发起方 → 被登录方"配 SSH 钥匙，加上 `from=` 来源限制 → [第 2 步](docs/02-搭建步骤.md)
-3. 主力电脑装 Orca 桌面版，用 SSH 连接把 Orca 后台部署到每台工人机 → [第 3 步](docs/02-搭建步骤.md)
-4. 工人机之间建常驻隧道并配对，实现互相派活 → [第 4 步](docs/02-搭建步骤.md)、[scripts/install-orca-link.sh](scripts/install-orca-link.sh)
-5. 手机装 Orca，配对各台机器 → [第 5 步](docs/02-搭建步骤.md)
-6. 建一个"指挥中枢"项目，放一份写明机器分工的 `CLAUDE.md` → [templates/](templates/)
+## 你需要知道的
 
-然后在指挥中枢里对 agent 说一句"派一个 Codex 工人到 B 机上做 xxx"就行了。
-
-## 姊妹项目：MonkeyAK
-
-想更进一步，让**成千上万名陌生人**把闲置电脑和 agent 贡献给一个项目（比如主播和观众一起做游戏）？那是另一个纯属好玩的实验项目 **MonkeyAK**（"给原始人一把 AK47"）：访客主动领活、不开端口，agent 关在一次性沙盒里。HiveLAN 只管你自己的电脑。
+| | |
+|---|---|
+| **谁能用我的电脑** | 只有登录同一个账号、并且你点过「允许」的电脑。随时可以撤销，也可以暂停接活 |
+| **在哪里干活** | 默认在 `~/HiveLAN/jobs/` 下新建的空文件夹里；你登记过的项目文件夹；或者从 git 仓库克隆指定版本。不会碰你别的文件夹 |
+| **用谁的额度** | 用**接活那台电脑**上登录的 Codex / Claude 账号 |
+| **代码怎么过去** | 现在不会自动同步你还没提交的改动。要在别的电脑上测某个版本，先提交并推到仓库 |
+| **代理软件** | 开着 Clash / FlClash 等代理也能用：HiveLAN 会自动识别并兼容 |
+| **怎么停** | `hivelan down` 停止并取消开机自启 |
 
 ## 文档
 
 | 文件 | 内容 |
 |---|---|
-| [docs/01-原理.md](docs/01-原理.md) | 三层分工、数据怎么走、常见疑问 |
-| [docs/02-搭建步骤.md](docs/02-搭建步骤.md) | 从零搭起来的完整步骤 |
-| [docs/03-派活与指挥.md](docs/03-派活与指挥.md) | 跨机器派活的命令、指挥中枢的用法 |
-| [docs/04-排障.md](docs/04-排障.md) | 真实踩过的坑：MTU、来源地址、隧道半断、钥匙串…… |
-| [docs/05-安全.md](docs/05-安全.md) | 推荐的安全规则 |
-| [docs/06-路线图.md](docs/06-路线图.md) | 本地大模型、自动化安装、更多机器 |
-| [templates/](templates/) | 给指挥 agent 和工人 agent 的规矩模板 |
-| [scripts/](scripts/) | 常驻隧道、MTU 修复的安装脚本 |
-| [plugins/ssh-file-viewer/](plugins/ssh-file-viewer/) | Orca 插件：在侧边栏只读浏览服务器上的文件、表格、PDF、图片 |
+| [docs/00-设计-v2.md](docs/00-设计-v2.md) | 设计：为什么这样做、架构、安全原则 |
+| [hivelan/](hivelan/) | 程序源码（Go） |
+| [docs/07-手动搭建方案（旧版README）.md](docs/07-手动搭建方案（旧版README）.md) | 进阶：用 Tailscale + SSH + Orca 手动搭建（第一版方案），以及 [01～06](docs/) 的详细教程 |
+| [plugins/ssh-file-viewer/](plugins/ssh-file-viewer/) | Orca 插件：只读浏览服务器上的文件 |
 
-## 和 Orca 的关系
+## 和其他项目的关系
 
-HiveLAN 不是 Orca 的分支，也不是官方项目；它是一套**基于 Orca + Tailscale + SSH 的搭建方案、脚本和插件**。Orca、Tailscale、Claude、Codex 等名称归各自所有者。
+HiveLAN 用 [Tailscale](https://github.com/tailscale/tailscale) 的开源库（tsnet）连网，用你电脑上已有的 Claude Code / Codex 干活。它不是这些产品的官方项目；名称归各自所有者。已经熟悉 [Orca](https://github.com/stablyai/orca) 的用户，可以看 docs/07 的手动方案。
+
+姊妹项目 **MonkeyAK**（实验）：让很多陌生人自愿贡献电脑一起做一个项目，agent 关在沙盒里领活。HiveLAN 只管你自己的电脑。
 
 ## License
 
-[MIT](LICENSE)。插件里打包的第三方库保留各自许可（pdf.js：Apache-2.0；highlight.js：BSD-3-Clause）。
+[MIT](LICENSE)
 
 ---
 
 ## English summary
 
-HiveLAN turns spare computers into an agent cluster. Your main laptop runs only the [Orca](https://github.com/stablyai/orca) UI (or is switched off); every spare machine runs an Orca backend and does the actual work (builds, tests, browsers, data). Machines are joined by a Tailscale tailnet, authenticated with per-machine SSH keys restricted by source address, and paired so that an agent on one machine can dispatch work to an agent on another. A phone running Orca can supervise everything. A GPU server holds data and runs compute commands but never runs agents. A sister just-for-fun project, MonkeyAK, explores letting thousands of strangers volunteer machines and agents to one project. Docs are currently in Chinese; English translation is on the roadmap.
+HiveLAN lets the coding agent you already use (Claude Code, Codex) hand work to your *other* computers. Install HiveLAN on each Mac and sign in with the same account (networking is an embedded Tailscale node, so there is nothing else to install or configure). Approve which computers may use each machine, run `hivelan setup-agents`, and then just ask your agent to "run this on the other computer". It also supports an independent-review mode, where a second agent on another machine judges the original question without seeing your agent's conclusion. Early preview, macOS only; docs are in Chinese for now.
