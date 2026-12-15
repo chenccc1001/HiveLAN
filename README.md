@@ -81,7 +81,7 @@ HiveLAN 的思路很简单：
 | [docs/03-派活与指挥.md](docs/03-派活与指挥.md) | 跨机器派活的命令、指挥中枢的用法 |
 | [docs/04-排障.md](docs/04-排障.md) | 真实踩过的坑：MTU、来源地址、隧道半断、钥匙串…… |
 | [docs/05-安全.md](docs/05-安全.md) | 推荐的安全规则 |
-| [docs/06-路线图.md](docs/06-路线图.md) | 本地大模型、自动化安装、更多机器 |
+| [docs/06-路线图.md](docs/06-路线图.md) | 本地大模型、自动化安装、更多机器；第二阶段：访客工人模式 |
 | [templates/](templates/) | 给指挥 agent 和工人 agent 的规矩模板 |
 | [scripts/](scripts/) | 常驻隧道、MTU 修复的安装脚本 |
 | [plugins/ssh-file-viewer/](plugins/ssh-file-viewer/) | Orca 插件：在侧边栏只读浏览服务器上的文件、表格、PDF、图片 |
