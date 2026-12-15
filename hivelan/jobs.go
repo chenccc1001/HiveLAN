@@ -30,23 +30,24 @@ type JobRequest struct {
 }
 
 type Job struct {
-	ID       string     `json:"id"`
-	Computer string     `json:"computer"`
-	Req      JobRequest `json:"request"`
-	FromID   string     `json:"from_id"`   // 派活电脑的稳定编号（已核验）
-	FromName string     `json:"from_name"` // 派活电脑的名字（显示用）
-	Status   string     `json:"status"`    // queued / running / canceling / done / failed / canceled
-	WorkDir  string     `json:"work_dir"`
-	WorkKind string     `json:"work_kind"`      // new / repo / project
-	Head     string     `json:"head,omitempty"` // 实际干活时的代码版本
-	Created  time.Time  `json:"created"`
-	Started  *time.Time `json:"started,omitempty"`
-	Finished *time.Time `json:"finished,omitempty"`
-	ExitCode int        `json:"exit_code"`
-	Error    string     `json:"error,omitempty"`
-	Result   string     `json:"result,omitempty"`   // agent 最后的回复
-	Changes  string     `json:"changes,omitempty"`  // git status --short
-	LogTail  string     `json:"log_tail,omitempty"` // 日志最后几十行（查单个活时才填）
+	ID         string     `json:"id"`
+	Computer   string     `json:"computer"`    // 干活电脑的名字（显示用）
+	ComputerID string     `json:"computer_id"` // 干活电脑的稳定编号：查进度、取消都用它（"local" 表示本机）
+	Req        JobRequest `json:"request"`
+	FromID     string     `json:"from_id"`   // 派活电脑的稳定编号（已核验）
+	FromName   string     `json:"from_name"` // 派活电脑的名字（显示用）
+	Status     string     `json:"status"`    // queued / running / canceling / done / failed / canceled
+	WorkDir    string     `json:"work_dir"`
+	WorkKind   string     `json:"work_kind"`      // new / repo / project
+	Head       string     `json:"head,omitempty"` // 实际干活时的代码版本
+	Created    time.Time  `json:"created"`
+	Started    *time.Time `json:"started,omitempty"`
+	Finished   *time.Time `json:"finished,omitempty"`
+	ExitCode   int        `json:"exit_code"`
+	Error      string     `json:"error,omitempty"`
+	Result     string     `json:"result,omitempty"`   // agent 最后的回复
+	Changes    string     `json:"changes,omitempty"`  // git status --short
+	LogTail    string     `json:"log_tail,omitempty"` // 日志最后几十行（查单个活时才填）
 }
 
 func (j *Job) active() bool {
@@ -55,6 +56,7 @@ func (j *Job) active() bool {
 
 type JobRunner struct {
 	cfg    *Config
+	dir    string // 任务记录文件夹，创建时定下来，之后不再随环境变化
 	mu     sync.Mutex
 	jobs   map[string]*Job
 	cancel map[string]context.CancelFunc
@@ -62,7 +64,7 @@ type JobRunner struct {
 }
 
 func NewJobRunner(cfg *Config) *JobRunner {
-	r := &JobRunner{cfg: cfg, jobs: map[string]*Job{}, cancel: map[string]context.CancelFunc{}, slots: make(chan struct{}, cfg.MaxJobs)}
+	r := &JobRunner{cfg: cfg, dir: jobsDir(), jobs: map[string]*Job{}, cancel: map[string]context.CancelFunc{}, slots: make(chan struct{}, cfg.MaxJobs)}
 	r.load()
 	return r
 }
@@ -70,7 +72,7 @@ func NewJobRunner(cfg *Config) *JobRunner {
 func jobsDir() string { return filepath.Join(stateDir(), "jobs") }
 
 func (r *JobRunner) load() {
-	files, _ := filepath.Glob(filepath.Join(jobsDir(), "*.json"))
+	files, _ := filepath.Glob(filepath.Join(r.dir, "*.json"))
 	for _, f := range files {
 		b, err := os.ReadFile(f)
 		if err != nil {
@@ -89,7 +91,7 @@ func (r *JobRunner) load() {
 
 func (r *JobRunner) saveCopy(j Job) error {
 	b, _ := json.MarshalIndent(j, "", "  ")
-	return writeFileAtomic(filepath.Join(jobsDir(), j.ID+".json"), b, 0o600)
+	return writeFileAtomic(filepath.Join(r.dir, j.ID+".json"), b, 0o600)
 }
 
 // update 在锁里改，再把快照写盘。
@@ -159,23 +161,8 @@ func (r *JobRunner) Submit(req JobRequest, from Caller, info Info) (Job, error) 
 	if err := validate(&req); err != nil {
 		return Job{}, err
 	}
-	// 同一台电脑重复提交同一个 request_id：直接返回原来的活
-	if req.RequestID != "" {
-		r.mu.Lock()
-		for _, j := range r.jobs {
-			if j.FromID == from.ID && j.Req.RequestID == req.RequestID {
-				c := *j
-				r.mu.Unlock()
-				return c, nil
-			}
-		}
-		r.mu.Unlock()
-	}
-	if ok, why := info.usable(req.Agent); !ok {
-		return Job{}, errors.New(why)
-	}
 	id := newJobID()
-	j := &Job{ID: id, Computer: info.Name, Req: req, FromID: from.ID, FromName: from.Name, Status: "queued",
+	j := &Job{ID: id, Computer: info.Name, ComputerID: info.ID, Req: req, FromID: from.ID, FromName: from.Name, Status: "queued",
 		WorkDir: filepath.Join(r.cfg.WorkDir, id), WorkKind: "new", Created: time.Now(), ExitCode: -1}
 	switch {
 	case req.Project != "":
@@ -190,15 +177,38 @@ func (r *JobRunner) Submit(req JobRequest, from Caller, info Info) (Job, error) 
 	case req.Repo != "":
 		j.WorkKind = "repo"
 	}
-	if err := r.saveCopy(*j); err != nil {
-		return Job{}, errors.New("记录不下这个活（磁盘满了？）：" + err.Error())
+	// 去重检查和占位在同一把锁里完成：同时到达的相同请求只会有一个真正开干。
+	r.mu.Lock()
+	if req.RequestID != "" {
+		for _, old := range r.jobs {
+			if old.FromID == from.ID && old.Req.RequestID == req.RequestID {
+				c := *old
+				r.mu.Unlock()
+				if c.Req.Prompt != req.Prompt || c.Req.Agent != req.Agent || c.Req.Mode != req.Mode ||
+					c.Req.Repo != req.Repo || c.Req.Commit != req.Commit || c.Req.Project != req.Project {
+					return Job{}, errors.New("这个 request_id 已经用在另一个内容不同的活上了")
+				}
+				return c, nil
+			}
+		}
+	}
+	if ok, why := info.usable(req.Agent); !ok {
+		r.mu.Unlock()
+		return Job{}, errors.New(why)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(r.cfg.JobMins)*time.Minute)
-	r.mu.Lock()
 	r.jobs[id] = j
 	r.cancel[id] = cancel
 	snap := *j
 	r.mu.Unlock()
+	if err := r.saveCopy(snap); err != nil {
+		r.mu.Lock()
+		delete(r.jobs, id)
+		delete(r.cancel, id)
+		r.mu.Unlock()
+		cancel()
+		return Job{}, errors.New("记录不下这个活（磁盘满了？）：" + err.Error())
+	}
 	go r.run(ctx, j)
 	return snap, nil
 }
@@ -208,7 +218,8 @@ func (r *JobRunner) Cancel(id string) bool {
 	r.mu.Lock()
 	c, ok := r.cancel[id]
 	j := r.jobs[id]
-	if ok && j != nil && j.active() {
+	ok = ok && j != nil && j.active() // 已经结束的活：取消失败（不会误报"已取消"）
+	if ok {
 		j.Status = "canceling"
 	}
 	r.mu.Unlock()
@@ -216,6 +227,47 @@ func (r *JobRunner) Cancel(id string) bool {
 		c()
 	}
 	return ok
+}
+
+// runPG 在独立进程组里运行命令（git 和 agent 都用它）：取消/超时先 SIGTERM、10 秒后 SIGKILL；
+// 主进程退出后再清一次整个进程组，防止子进程残留。
+func runPG(ctx context.Context, cmd *exec.Cmd) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.WaitDelay = 15 * time.Second // 子进程一直占着输出管道时，最多再等 15 秒
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	pgid := cmd.Process.Pid
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	var werr error
+	select {
+	case werr = <-done:
+	case <-ctx.Done():
+		_ = syscall.Kill(-pgid, syscall.SIGTERM)
+		select {
+		case werr = <-done:
+		case <-time.After(10 * time.Second):
+			_ = syscall.Kill(-pgid, syscall.SIGKILL)
+			werr = <-done
+		}
+	}
+	_ = syscall.Kill(-pgid, syscall.SIGKILL)
+	return werr
+}
+
+// stopReason：活是因为取消或超时停下的，就返回对应说明。
+func (r *JobRunner) stopReason(ctx context.Context) string {
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return fmt.Sprintf("超过 %d 分钟，已停止", r.cfg.JobMins)
+	case errors.Is(ctx.Err(), context.Canceled):
+		return "被取消"
+	}
+	return ""
 }
 
 const reviewPreamble = `你是一个独立评审者。下面是原始问题和材料。请只根据材料独立判断，不要假设任何人已经有结论。
@@ -236,10 +288,14 @@ func (r *JobRunner) run(ctx context.Context, j *Job) {
 	select {
 	case r.slots <- struct{}{}:
 	case <-ctx.Done():
-		r.finish(j, -1, "排队时被取消或超时")
+		r.finish(j, -1, r.stopReason(ctx))
 		return
 	}
 	defer func() { <-r.slots }()
+	if why := r.stopReason(ctx); why != "" { // 拿到位置的同时被取消了
+		r.finish(j, -1, why)
+		return
+	}
 
 	now := time.Now()
 	r.update(j, func() {
@@ -248,7 +304,7 @@ func (r *JobRunner) run(ctx context.Context, j *Job) {
 		}
 		j.Started = &now
 	})
-	logf, err := os.OpenFile(filepath.Join(jobsDir(), j.ID+".log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	logf, err := os.OpenFile(filepath.Join(r.dir, j.ID+".log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		r.finish(j, -1, "写日志失败："+err.Error())
 		return
@@ -264,18 +320,18 @@ func (r *JobRunner) run(ctx context.Context, j *Job) {
 		}
 	}
 	git := func(args ...string) error {
-		c := exec.CommandContext(ctx, "git", args...)
+		c := exec.Command("git", args...)
 		c.Dir, c.Env, c.Stdout, c.Stderr = j.WorkDir, env, logf, logf
-		return c.Run()
+		return runPG(ctx, c)
 	}
 	if j.WorkKind == "repo" {
 		if err := git("clone", "--", j.Req.Repo, "."); err != nil {
-			r.finish(j, -1, "git clone 失败：这台电脑能访问这个仓库吗？")
+			r.finish(j, -1, or(r.stopReason(ctx), "git clone 失败：这台电脑能访问这个仓库吗？"))
 			return
 		}
 		if j.Req.Commit != "" {
 			if git("checkout", "--detach", j.Req.Commit) != nil {
-				r.finish(j, -1, "仓库里找不到版本 "+j.Req.Commit+"（还没推上去？）")
+				r.finish(j, -1, or(r.stopReason(ctx), "仓库里找不到版本 "+j.Req.Commit+"（还没推上去？）"))
 				return
 			}
 		}
@@ -291,7 +347,7 @@ func (r *JobRunner) run(ctx context.Context, j *Job) {
 	if j.Req.Mode == "review" {
 		prompt = reviewPreamble + prompt
 	}
-	lastMsg := filepath.Join(jobsDir(), j.ID+".last.txt")
+	lastMsg := filepath.Join(r.dir, j.ID+".last.txt")
 	var cmd *exec.Cmd
 	switch j.Req.Agent {
 	case "codex":
@@ -307,29 +363,20 @@ func (r *JobRunner) run(ctx context.Context, j *Job) {
 		}
 		cmd = exec.Command(findBin("claude"), "-p", "--permission-mode", perm, prompt)
 	}
-	var out strings.Builder
-	cmd.Dir, cmd.Env, cmd.Stdin = j.WorkDir, env, nil // Stdin=nil 即接空设备，agent 不会等输入
-	cmd.Stdout = io.MultiWriter(logf, &limitWriter{w: &out, n: 200 << 10})
-	cmd.Stderr = logf
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // 独立进程组：取消时连子进程一起停
-	if err := cmd.Start(); err != nil {
-		r.finish(j, -1, "启动 "+j.Req.Agent+" 失败："+err.Error())
+	// 输出直接写文件（不用管道）：agent 退出后哪怕留下子进程占着输出，也不会卡住等待
+	outPath := filepath.Join(r.dir, j.ID+".out")
+	outF, err := os.OpenFile(outPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		r.finish(j, -1, "写日志失败："+err.Error())
 		return
 	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	var werr error
-	select {
-	case werr = <-done:
-	case <-ctx.Done():
-		pgid := cmd.Process.Pid
-		_ = syscall.Kill(-pgid, syscall.SIGTERM) // 先请它正常退出
-		select {
-		case werr = <-done:
-		case <-time.After(10 * time.Second):
-			_ = syscall.Kill(-pgid, syscall.SIGKILL)
-			werr = <-done
-		}
+	defer outF.Close()
+	cmd.Dir, cmd.Env, cmd.Stdin = j.WorkDir, env, nil // Stdin=nil 即接空设备，agent 不会等输入
+	cmd.Stdout, cmd.Stderr = outF, logf
+	werr := runPG(ctx, cmd)
+	if werr != nil && cmd.Process == nil { // 根本没启动起来
+		r.finish(j, -1, or(r.stopReason(ctx), "启动 "+j.Req.Agent+" 失败："+werr.Error()))
+		return
 	}
 	code := 0
 	if werr != nil {
@@ -339,7 +386,7 @@ func (r *JobRunner) run(ctx context.Context, j *Job) {
 			code = ee.ExitCode()
 		}
 	}
-	result := strings.TrimSpace(out.String())
+	result := strings.TrimSpace(tailFile(outPath, 4000))
 	if b, e := os.ReadFile(lastMsg); e == nil && strings.TrimSpace(string(b)) != "" {
 		result = strings.TrimSpace(string(b))
 	}
@@ -350,13 +397,8 @@ func (r *JobRunner) run(ctx context.Context, j *Job) {
 	if len(changes) > 4000 {
 		changes = changes[:4000] + "\n…"
 	}
-	msg := ""
-	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		msg = fmt.Sprintf("超过 %d 分钟，已停止", r.cfg.JobMins)
-	case errors.Is(ctx.Err(), context.Canceled):
-		msg = "被取消"
-	case werr != nil:
+	msg := r.stopReason(ctx)
+	if msg == "" && werr != nil {
 		msg = j.Req.Agent + " 出错退出（看日志）"
 	}
 	r.update(j, func() { j.Result, j.Changes = result, changes })
@@ -384,7 +426,7 @@ func (r *JobRunner) finish(j *Job, code int, errMsg string) {
 	r.update(j, func() {
 		j.Finished, j.ExitCode, j.Error = &now, code, errMsg
 		switch {
-		case errMsg == "被取消" || errMsg == "排队时被取消或超时":
+		case errMsg == "被取消":
 			j.Status = "canceled"
 		case errMsg != "":
 			j.Status = "failed"
@@ -407,7 +449,10 @@ func (r *JobRunner) Get(id, owner string, withLog bool) (Job, bool) {
 		return Job{}, false
 	}
 	if withLog {
-		c.LogTail = tailFile(filepath.Join(jobsDir(), id+".log"), 60)
+		c.LogTail = tailFile(filepath.Join(r.dir, id+".log"), 40)
+		if o := tailFile(filepath.Join(r.dir, id+".out"), 20); o != "" {
+			c.LogTail += "\n----- 输出 -----\n" + o
+		}
 	}
 	return c, true
 }
@@ -453,27 +498,17 @@ func tailFile(p string, lines int) string {
 	return strings.Join(ls, "\n")
 }
 
+func or(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
 func truncate(s string, n int) string {
 	r := []rune(s)
 	if len(r) <= n {
 		return s
 	}
 	return string(r[:n]) + "…"
-}
-
-type limitWriter struct {
-	w io.Writer
-	n int
-}
-
-func (l *limitWriter) Write(p []byte) (int, error) {
-	if l.n > 0 {
-		k := len(p)
-		if k > l.n {
-			k = l.n
-		}
-		_, _ = l.w.Write(p[:k])
-		l.n -= k
-	}
-	return len(p), nil
 }

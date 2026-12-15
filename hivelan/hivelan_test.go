@@ -6,7 +6,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -48,8 +51,8 @@ func TestPickPrefersIdleAndSkipsUntrusted(t *testing.T) {
 	if err != nil || c.ID != "b" || agent != "codex" {
 		t.Fatalf("应选最闲的 b/codex，得到 %s/%s %v", c.ID, agent, err)
 	}
-	if _, _, err := pick(cs, &DispatchRequest{Computer: "c"}); err == nil || !strings.Contains(err.Error(), "允许") {
-		t.Fatalf("没被允许的电脑应该报原因，得到 %v", err)
+	if _, _, err := pick(cs, &DispatchRequest{Computer: "c"}); err == nil || strings.Count(err.Error(), "允许") != 1 {
+		t.Fatalf("没被允许的电脑应该只报一次原因，得到 %v", err)
 	}
 	if _, _, err := pick(cs, &DispatchRequest{Computer: "b", JobRequest: JobRequest{Agent: "claude"}}); err == nil {
 		t.Fatal("b 没装 claude，应该报错")
@@ -244,5 +247,133 @@ func TestLocalWebAuth(t *testing.T) {
 	req.Host = "evil.example"
 	if resp, _ := http.DefaultClient.Do(req); resp.StatusCode != 403 {
 		t.Fatal("别的域名（DNS 重绑定）应拒绝")
+	}
+}
+
+func pidAlive(t *testing.T, path string) bool {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("读不到子进程编号：%v", err)
+	}
+	pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+	return pid > 0 && syscall.Kill(pid, 0) == nil
+}
+
+func TestNoLeftoverChildren(t *testing.T) {
+	// 主进程先退出、子进程还在：活应该马上结束，子进程被清掉
+	r, _ := setupRunner(t, `sleep 30 & echo $! > child.pid; echo done`)
+	j, err := r.Submit(JobRequest{Agent: "codex", Prompt: "x"}, Caller{ID: "A"}, *readyInfo("hivelan-t"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Now()
+	j = waitFor(t, r, j.ID, func(j Job) bool { return !j.active() })
+	if j.Status != "done" || time.Since(t0) > 5*time.Second {
+		t.Fatalf("应很快完成，得到 %s，用了 %s", j.Status, time.Since(t0))
+	}
+	time.Sleep(200 * time.Millisecond)
+	if pidAlive(t, filepath.Join(j.WorkDir, "child.pid")) {
+		t.Fatal("主进程退出后，子进程不应残留")
+	}
+	// 取消时整组停下
+	r2, _ := setupRunner(t, `sleep 30 & echo $! > child.pid; sleep 30`)
+	j2, _ := r2.Submit(JobRequest{Agent: "codex", Prompt: "x"}, Caller{ID: "A"}, *readyInfo("hivelan-t"))
+	waitFor(t, r2, j2.ID, func(j Job) bool { return j.Status == "running" && fileExists(filepath.Join(j.WorkDir, "child.pid")) })
+	r2.Cancel(j2.ID)
+	j2 = waitFor(t, r2, j2.ID, func(j Job) bool { return !j.active() })
+	time.Sleep(200 * time.Millisecond)
+	if j2.Status != "canceled" || pidAlive(t, filepath.Join(j2.WorkDir, "child.pid")) {
+		t.Fatalf("取消后应是 canceled 且无残留，得到 %s", j2.Status)
+	}
+}
+
+func TestConcurrentDedupeAndConflict(t *testing.T) {
+	r, _ := setupRunner(t, `echo ok`)
+	info := *readyInfo("hivelan-t")
+	info.MaxJobs = 100
+	ids := make(chan string, 20)
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			j, err := r.Submit(JobRequest{Agent: "codex", Prompt: "same", RequestID: "dup"}, Caller{ID: "A"}, info)
+			if err == nil {
+				ids <- j.ID
+			}
+		}()
+	}
+	wg.Wait()
+	close(ids)
+	seen := map[string]bool{}
+	for id := range ids {
+		seen[id] = true
+	}
+	if len(seen) != 1 || len(r.List("", 100)) != 1 {
+		t.Fatalf("20 个相同请求应只产生 1 个活，得到 %d", len(seen))
+	}
+	if _, err := r.Submit(JobRequest{Agent: "codex", Prompt: "different", RequestID: "dup"}, Caller{ID: "A"}, info); err == nil {
+		t.Fatal("同一个 request_id、内容不同，应报冲突")
+	}
+	for id := range seen {
+		waitFor(t, r, id, func(j Job) bool { return !j.active() })
+	}
+}
+
+func TestConfigRollbackOnSaveFailure(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HIVELAN_HOME", dir)
+	cfg := &Config{Name: "t", Projects: map[string]string{}}
+	if err := cfg.trust("A", "a"); err != nil {
+		t.Fatal(err)
+	}
+	os.Chmod(dir, 0o500) // 让写盘失败
+	defer os.Chmod(dir, 0o700)
+	if err := cfg.trust("B", "b"); err == nil {
+		t.Skip("这个系统上改不了目录权限，跳过")
+	}
+	if cfg.isTrusted("B") || !cfg.isTrusted("A") {
+		t.Fatal("保存失败时，内存里的允许名单应保持原样")
+	}
+}
+
+func TestPickRequiresProject(t *testing.T) {
+	withP, idle := readyInfo("a"), readyInfo("b")
+	withP.Projects = []string{"web"}
+	withP.Load1 = 6
+	cs := []Computer{
+		{ID: "self", Name: "hivelan-main", Self: true, Online: true, Info: readyInfo("main")},
+		{ID: "a", Name: "hivelan-a", Online: true, Info: withP},
+		{ID: "b", Name: "hivelan-b", Online: true, Info: idle},
+	}
+	c, _, err := pick(cs, &DispatchRequest{JobRequest: JobRequest{Project: "web"}})
+	if err != nil || c.ID != "a" {
+		t.Fatalf("指定项目时只能选登记了它的电脑，得到 %s %v", c.ID, err)
+	}
+}
+
+func TestJobAgentCannotChangeSettings(t *testing.T) {
+	t.Setenv("HIVELAN_HOME", t.TempDir())
+	cfg := &Config{Name: "t", Agents: []string{"codex"}, MaxJobs: 1, JobMins: 1, WorkDir: t.TempDir(), Projects: map[string]string{}}
+	d := &Daemon{cfg: cfg, node: NewNode(cfg), jobs: NewJobRunner(cfg), token: "tok-1234567890",
+		tickets: map[string]time.Time{}, sessions: map[string]time.Time{}, pending: map[string]Caller{}, dismissed: map[string]bool{}, peerJobs: map[string][]Job{}, sentTo: map[string]string{}}
+	srv := httptest.NewServer(d.localHandler())
+	defer srv.Close()
+	for _, path := range []string{"/api/trust", "/api/projects", "/api/pause", "/api/dispatch", "/api/ticket", "/api/knock"} {
+		req, _ := http.NewRequest("POST", srv.URL+path, strings.NewReader(`{"id":"X","allow":true}`))
+		req.Host = "127.0.0.1"
+		req.Header.Set("X-HiveLAN-Token", d.token)
+		req.Header.Set("X-HiveLAN-Job", "job-1")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != 403 {
+			t.Fatalf("接活中的 agent 调 %s 应被拒绝，得到 %d", path, resp.StatusCode)
+		}
+	}
+	if cfg.isTrusted("X") {
+		t.Fatal("不应被加进允许名单")
 	}
 }

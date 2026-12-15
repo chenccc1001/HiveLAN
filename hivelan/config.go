@@ -68,10 +68,31 @@ func loadConfig() (*Config, error) {
 	return cfg, nil
 }
 
-// Save 原子写入：先写临时文件再替换，避免写一半时断电把设置弄坏。
+// Save 原子写入：先写临时文件再替换，避免写一半时断电把设置弄坏。只在启动时（还没有并发）直接调用。
 func (c *Config) Save() error {
 	b, _ := json.MarshalIndent(c, "", "  ")
 	return writeFileAtomic(configPath(), append(b, '\n'), 0o600)
+}
+
+// update 是运行中改设置的唯一入口：持锁修改并写盘，写盘失败就把内存恢复原样，
+// 保证"网页显示失败"时权限确实没有变。
+func (c *Config) update(fn func(c *Config) error) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	oldTrusted := append([]TrustedDevice(nil), c.Trusted...)
+	oldProjects := make(map[string]string, len(c.Projects))
+	for k, v := range c.Projects {
+		oldProjects[k] = v
+	}
+	oldPaused := c.Paused
+	err := fn(c)
+	if err == nil {
+		err = c.Save()
+	}
+	if err != nil {
+		c.Trusted, c.Projects, c.Paused = oldTrusted, oldProjects, oldPaused
+	}
+	return err
 }
 
 func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
@@ -122,29 +143,28 @@ func (c *Config) isTrusted(id string) bool {
 }
 
 func (c *Config) trust(id, name string) error {
-	c.mu.Lock()
-	for _, t := range c.Trusted {
-		if t.ID == id {
-			c.mu.Unlock()
-			return nil
+	return c.update(func(c *Config) error {
+		for _, t := range c.Trusted {
+			if t.ID == id {
+				return nil
+			}
 		}
-	}
-	c.Trusted = append(c.Trusted, TrustedDevice{ID: id, Name: name, Added: time.Now()})
-	c.mu.Unlock()
-	return c.Save()
+		c.Trusted = append(c.Trusted, TrustedDevice{ID: id, Name: name, Added: time.Now()})
+		return nil
+	})
 }
 
 func (c *Config) untrust(id string) error {
-	c.mu.Lock()
-	out := c.Trusted[:0]
-	for _, t := range c.Trusted {
-		if t.ID != id {
-			out = append(out, t)
+	return c.update(func(c *Config) error {
+		var out []TrustedDevice // 新切片：失败回滚时旧切片不能被改过
+		for _, t := range c.Trusted {
+			if t.ID != id {
+				out = append(out, t)
+			}
 		}
-	}
-	c.Trusted = out
-	c.mu.Unlock()
-	return c.Save()
+		c.Trusted = out
+		return nil
+	})
 }
 
 func (c *Config) projectDir(name string) (string, bool) {
@@ -171,10 +191,7 @@ func (c *Config) isPaused() bool {
 }
 
 func (c *Config) setPaused(p bool) error {
-	c.mu.Lock()
-	c.Paused = p
-	c.mu.Unlock()
-	return c.Save()
+	return c.update(func(c *Config) error { c.Paused = p; return nil })
 }
 
 func randHex(n int) string {

@@ -46,16 +46,16 @@ var mcpTools = []map[string]any{
 			"repo":                 map[string]any{"type": "string", "description": "Optional git URL to clone first (the other computer must be able to access it)."},
 			"commit":               map[string]any{"type": "string", "description": "Optional commit to check out (requires repo). Use the exact commit you want tested."},
 			"project":              map[string]any{"type": "string", "description": "Optional name of a project registered on the other computer (see hivelan_computers)."},
-			"request_id":           map[string]any{"type": "string", "description": "Optional idempotency key. Re-sending the same request_id never runs the task twice; reuse it when retrying after an error."},
+			"request_id":           map[string]any{"type": "string", "description": "Optional idempotency key. Reuse it when retrying after an error: HiveLAN sends the retry to the same computer, which will not run the same request_id twice."},
 			"allow_local_fallback": map[string]any{"type": "boolean", "description": "Only with computer='auto': run on this computer if no other computer can take it. Default false."},
 		}},
-		"annotations": map[string]any{"title": "Send a task to another computer", "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
+		"annotations": map[string]any{"title": "Send a task to another computer", "readOnlyHint": false, "destructiveHint": true, "openWorldHint": true},
 	},
 	{
 		"name":        "hivelan_job",
 		"description": fmt.Sprintf("Get the status and result of a dispatched job. wait_seconds (0-%d, default 15) waits briefly for it to finish. If it is still running, call again with the same computer and id; do NOT dispatch the task again.", maxWait),
 		"inputSchema": map[string]any{"type": "object", "required": []string{"computer", "id"}, "properties": map[string]any{
-			"computer":     map[string]any{"type": "string"},
+			"computer":     map[string]any{"type": "string", "description": "The computer value returned by hivelan_dispatch (a stable id, or 'local')."},
 			"id":           map[string]any{"type": "string"},
 			"wait_seconds": map[string]any{"type": "integer", "minimum": 0, "maximum": maxWait},
 		}},
@@ -173,6 +173,10 @@ func mcpCall(name string, args json.RawMessage) (string, error) {
 			if len(i.Projects) > 0 {
 				fmt.Fprintf(&b, ", projects: %s", strings.Join(i.Projects, ", "))
 			}
+			if !i.TrustsYou {
+				b.WriteString("; not available: this computer has not allowed you to dispatch yet (HiveLAN has already asked it; the user must click Allow in HiveLAN on that computer)\n")
+				continue
+			}
 			b.WriteString("; agents:")
 			for _, a := range i.Agents {
 				st := "ready"
@@ -203,8 +207,8 @@ func mcpCall(name string, args json.RawMessage) (string, error) {
 		if j.Head != "" {
 			where += " at " + j.Head
 		}
-		return fmt.Sprintf("Dispatched to %s (agent %s, mode %s), working in %s.\ncomputer=%s id=%s request_id=%s\nNow call hivelan_job with this computer and id.",
-			j.Computer, j.Req.Agent, j.Req.Mode, where, j.Computer, j.ID, j.Req.RequestID), nil
+		return fmt.Sprintf("Dispatched to %s (agent %s, mode %s), working in %s.\ncomputer=%s id=%s request_id=%s\nNow call hivelan_job with exactly this computer and id.",
+			j.Computer, j.Req.Agent, j.Req.Mode, where, j.ComputerID, j.ID, j.Req.RequestID), nil
 	case "hivelan_job":
 		var p struct {
 			Computer string `json:"computer"`

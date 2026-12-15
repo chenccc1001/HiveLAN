@@ -64,8 +64,8 @@ function showPending(s) {
   box.replaceChildren();
   for (const c of s.pending || []) {
     box.append(el("div", { class: "banner warn" },
-      el("h2", { text: `「${short(c.Name)}」想在这台电脑上派活` }),
-      el("p", { text: "允许后，它可以用这台电脑上开放的 agent，在新建的空文件夹或你登记的项目里干活。以后不用再确认；随时可以在下面撤销。" }),
+      el("h2", { text: `发现你的另一台电脑「${short(c.Name)}」` }),
+      el("p", { text: "允许它把活交给这台电脑做吗？只需点一次，随时可以撤销。" }),
       el("p", {}, el("button", { class: "btn", text: "允许", onclick: () => post("/api/trust", { id: c.ID, allow: true }).then(refresh) }),
         " ", el("button", { class: "btn ghost", text: "先不", onclick: () => post("/api/trust", { id: c.ID, allow: false }).then(refresh) }))));
   }
@@ -78,6 +78,15 @@ function card(c) {
   if (c.self) name.append(el("span", { class: "tag", text: "这台" }));
   const box = el("div", { class: "card" }, name);
   if (!i) { box.append(el("div", { class: "row", text: c.error || "不在线" })); return box; }
+  if (!c.self && c.online && !i.trusts_you) {
+    const note = el("div", { class: "note", text: "还不能用：去这台电脑的 HiveLAN 网页上点一下「允许」。" });
+    note.append(" ", el("button", { class: "btn ghost", text: "再提醒它一次", onclick: (e) => post("/api/knock", { id: c.id }).then((r) => {
+      e.target.replaceWith(r.trusted ? "它已经允许了" : "已提醒");
+    }, (err) => alert(err.message || err)) }));
+    box.append(note);
+    box.append(trustRow(c));
+    return box;
+  }
   const load = Math.min(100, Math.round((i.load1 / Math.max(1, i.cpus)) * 100));
   const state = !c.online ? (c.error || "不在线") : i.paused ? "暂停接活" : i.running ? `正在干 ${i.running} 个活` : load > 70 || i.mem_used_pct > 85 ? "有点忙" : "空闲";
   box.append(el("div", { class: "row" }, el("span", { text: state }), el("span", { text: i.os + (c.self ? "" : ` · ${c.latency_ms} 毫秒`) })));
@@ -93,12 +102,13 @@ function card(c) {
   }
   box.append(ag);
   if (i.projects && i.projects.length) box.append(el("div", { class: "row", text: "项目：" + i.projects.join("、") }));
-  if (!c.self && c.online && !i.trusts_you) box.append(el("div", { class: "note", text: "这台电脑还没允许你派活：去它的 HiveLAN 网页上点「允许」。" }));
-  if (!c.self) {
-    box.append(el("div", { class: "row" }, el("span", { text: c.trusted ? "✓ 允许它来这台电脑派活" : "它不能来这台电脑派活" }),
-      el("button", { class: "btn ghost", text: c.trusted ? "撤销" : "允许", onclick: () => post("/api/trust", { id: c.id, allow: !c.trusted }).then(refresh) })));
-  }
+  if (!c.self) box.append(trustRow(c));
   return box;
+}
+// "它能不能用这台电脑"——和上面"我能不能用它"是两个方向，文字写清楚
+function trustRow(c) {
+  return el("div", { class: "row" }, el("span", { text: c.trusted ? "✓ 它可以用这台电脑干活" : "它还不能用这台电脑干活" }),
+    el("button", { class: "btn ghost", text: c.trusted ? "撤销" : "允许它用这台", onclick: () => post("/api/trust", { id: c.id, allow: !c.trusted }).then(refresh) }));
 }
 
 let computerKey = "";
@@ -137,10 +147,12 @@ async function refresh() {
 
 // ---------- 活 ----------
 const openJobs = new Set();
+const details = new Map(); // 展开着的详情：key → {status, node}，状态没变就不重新读，列表照常刷新
+const jobPath = (j) => `/api/jobs/${encodeURIComponent(j.computer_id || "local")}/${encodeURIComponent(j.id)}`;
 async function jobDetail(j, box) {
   box.replaceChildren(el("div", { class: "sub", text: "读取中…" }));
   try {
-    const d = await api(`/api/jobs/${encodeURIComponent(j.direction === "out" ? j.computer : "local")}/${encodeURIComponent(j.id)}`);
+    const d = await api(jobPath(j));
     const parts = [];
     if (d.result) parts.push(el("b", { text: "结果" }), el("pre", { text: d.result }));
     if (d.changes) parts.push(el("b", { text: "改动的文件（在那台电脑上）" }), el("pre", { text: d.changes }));
@@ -150,7 +162,7 @@ async function jobDetail(j, box) {
   } catch (e) { box.replaceChildren(el("div", { class: "err", text: e.message })); }
 }
 function jobCard(j) {
-  const key = j.computer + "/" + j.id;
+  const key = (j.computer_id || "local") + "/" + j.id;
   const active = ["queued", "running", "canceling"].includes(j.status);
   const st = el("span", { class: "st-" + (ST[j.status] ? j.status : "failed"), text: (ST[j.status] || "未知") + (j.error ? "：" + j.error : "") });
   const dir = j.direction === "out" ? `派给 ${short(j.computer)}` : j.direction === "in" ? `${short(j.from_name)} 派来的` : "本机";
@@ -158,42 +170,56 @@ function jobCard(j) {
   if (j.stale) head.append(el("span", { class: "note", text: "那台电脑现在连不上，状态可能已经变了" }));
   if (active && j.status !== "canceling") {
     st.append(" ", el("button", { class: "btn ghost", text: "取消", onclick: async () => {
-      try { const r = await post(`/api/jobs/${encodeURIComponent(j.direction === "out" ? j.computer : "local")}/${encodeURIComponent(j.id)}/cancel`); if (!r.ok) alert(r.message || "没能取消"); }
+      try { const r = await post(jobPath(j) + "/cancel"); if (!r.ok) alert(r.message || "没能取消"); }
       catch (e) { alert("没能取消：" + e.message); }
       refreshJobs();
     } }));
   }
   const det = el("details");
-  const body = el("div");
+  let body = el("div");
+  const cached = details.get(key);
+  if (openJobs.has(key)) {
+    det.open = true;
+    if (cached && cached.status === j.status) body = cached.node;
+    else { jobDetail(j, body); details.set(key, { status: j.status, node: body }); }
+  }
   det.append(el("summary", { text: "详情" }), body);
-  if (openJobs.has(key)) { det.open = true; jobDetail(j, body); }
-  det.addEventListener("toggle", () => { if (det.open) { openJobs.add(key); jobDetail(j, body); } else openJobs.delete(key); });
+  det.addEventListener("toggle", () => {
+    if (det.open) { openJobs.add(key); jobDetail(j, body); details.set(key, { status: j.status, node: body }); }
+    else { openJobs.delete(key); details.delete(key); }
+  });
   return el("div", { class: "job" }, head, el("div", { class: "prompt", text: j.request.prompt }),
     j.result && !det.open ? el("div", { class: "sub", text: j.result }) : null, det);
 }
 async function refreshJobs() {
   try {
-    const js = await api("/api/jobs");
+    const js = (await api("/api/jobs")) || [];
     if (!js.length) { $("jobs").replaceChildren(el("div", { class: "sub", text: "还没有活。" })); return; }
-    // 展开着详情的时候不重画，免得打断阅读
-    if ([...document.querySelectorAll("#jobs details")].some((d) => d.open)) return;
     $("jobs").replaceChildren(...js.map(jobCard));
   } catch (e) {}
 }
 
 // ---------- 表单 ----------
 $("prompt").placeholder = "要做什么？例如：写一个 Python 脚本，统计 100 万以内有多少个质数，运行它，告诉我结果和用了多久。";
+// 同一份表单内容重试时沿用同一个编号：网络断了再点一次也不会派两遍
+let pendingReq = null;
 $("f").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("ferr").textContent = "";
+  const body = { computer: $("computer").value, agent: $("agent").value, prompt: $("prompt").value,
+    mode: $("review").checked ? "review" : "task", repo: $("repo").value.trim(), commit: $("commit").value.trim(), project: $("project").value.trim() };
+  const sig = JSON.stringify(body);
+  if (!pendingReq || pendingReq.sig !== sig) pendingReq = { sig, id: "web-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) };
+  const btn = e.submitter || $("f").querySelector("button[type=submit],button:not([type])");
+  if (btn) btn.disabled = true;
   try {
-    await post("/api/dispatch", { computer: $("computer").value, agent: $("agent").value, prompt: $("prompt").value,
-      mode: $("review").checked ? "review" : "task", repo: $("repo").value.trim(), commit: $("commit").value.trim(), project: $("project").value.trim(),
-      request_id: "web-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) });
+    await post("/api/dispatch", { ...body, request_id: pendingReq.id });
+    pendingReq = null;
     for (const id of ["prompt", "repo", "commit", "project"]) $(id).value = "";
     $("review").checked = false; $("adv").open = false;
     refreshJobs();
   } catch (err) { $("ferr").textContent = err.message; }
+  finally { if (btn) btn.disabled = false; }
 });
 $("pauseBtn").addEventListener("click", () => post("/api/pause", { paused: !$("pauseBtn").dataset.paused }).then(refresh));
 $("paddBtn").addEventListener("click", async () => {

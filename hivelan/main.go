@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-var version = "0.2.0-dev"
+var version = "0.3.0-dev"
 
 const usage = `HiveLAN：让你的几台电脑一起干活。
 
@@ -21,6 +21,7 @@ const usage = `HiveLAN：让你的几台电脑一起干活。
   hivelan open            打开网页
   hivelan status          看看有哪些电脑、忙不忙
   hivelan allow <电脑名>   允许那台电脑来这台派活（也可以在网页上点）
+  hivelan knock <电脑名>   请那台电脑允许你来派活（对方网页会弹出提示）
   hivelan setup-agents    让 Claude Code / Codex 学会"派活到别的电脑"
   hivelan doctor          出问题时运行它，自动检查
   hivelan down            停止，并取消开机自动运行
@@ -53,6 +54,8 @@ func main() {
 		err = cmdStatus()
 	case "allow":
 		err = cmdAllow(os.Args[2:])
+	case "knock":
+		err = cmdKnock(os.Args[2:])
 	case "dispatch":
 		err = cmdDispatch(os.Args[2:])
 	case "job":
@@ -151,6 +154,9 @@ func cmdUp() error {
 		}
 	}
 	fmt.Println("HiveLAN 在运行（开机会自动运行）。")
+	fmt.Println("\n顺便让这台电脑上的 Claude Code / Codex 学会派活：")
+	_ = cmdSetupAgents()
+	fmt.Println()
 	return cmdOpen()
 }
 
@@ -223,6 +229,10 @@ func cmdStatus() error {
 			continue
 		}
 		i := x.Info
+		if !x.Self && !i.TrustsYou {
+			fmt.Printf("⚪ %s  还不能用：在 %s 上打开 HiveLAN 网页，点「允许」\n", name, name)
+			continue
+		}
 		var ag []string
 		for _, a := range i.Agents {
 			st := "✓"
@@ -235,7 +245,7 @@ func cmdStatus() error {
 		}
 		trust := ""
 		if !x.Self && !x.Trusted {
-			trust = "  [不能来这台派活：hivelan allow " + strings.TrimPrefix(x.Name, hostPrefix) + "]"
+			trust = "  [它还不能用这台电脑：网页上点「允许」，或运行 hivelan allow " + strings.TrimPrefix(x.Name, hostPrefix) + "]"
 		}
 		fmt.Printf("%s %s  负载 %d%%  内存 %.0f%%  在干 %d 个活  |  %s%s\n", mark, name,
 			int(i.Load1/float64(max(1, i.CPUs))*100), i.MemUsedPct, i.Running, strings.Join(ag, "，"), trust)
@@ -272,6 +282,28 @@ func cmdAllow(args []string) error {
 		return err
 	}
 	fmt.Printf("已允许 %s 来这台电脑派活。撤销：在网页上点「撤销」。\n", strings.TrimPrefix(p.Name, hostPrefix))
+	return nil
+}
+
+func cmdKnock(args []string) error {
+	if len(args) != 1 {
+		return errors.New("用法：hivelan knock <电脑名>")
+	}
+	c, err := newLocalClient()
+	if err != nil {
+		return err
+	}
+	var out struct {
+		Trusted bool `json:"trusted"`
+	}
+	if err := c.call("POST", "/api/knock", map[string]any{"id": args[0]}, &out); err != nil {
+		return err
+	}
+	if out.Trusted {
+		fmt.Println("它已经允许你派活了。")
+	} else {
+		fmt.Printf("已发出请求。到 %s 的 HiveLAN 网页上点「允许」即可。\n", args[0])
+	}
 	return nil
 }
 

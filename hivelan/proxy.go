@@ -21,8 +21,9 @@ var fakeIPNet = &net.IPNet{IP: net.IPv4(198, 18, 0, 0), Mask: net.CIDRMask(15, 3
 // 常见代理软件的本地端口：Clash/FlClash/Clash Verge 7890/7897，Surge 6152，V2RayN 10808/10809，其他 1080/8888
 var proxyPorts = []int{7890, 7897, 7891, 6152, 10809, 10808, 1080, 8888, 8080}
 
-// autoProxyVars 记录 HiveLAN 自己加的环境变量，启动 agent 时要去掉。
-var autoProxyVars = map[string]bool{}
+// origEnv 是程序刚启动时（任何后台线程之前）的环境快照。agent 和 git 一律用它，
+// 这样 HiveLAN 自己为连网加的代理变量不会传过去，也不需要加锁。
+var origEnv = os.Environ()
 
 func usesFakeIP(ctx context.Context) bool {
 	ips, err := net.DefaultResolver.LookupIPAddr(ctx, "controlplane.tailscale.com")
@@ -93,25 +94,23 @@ func autoProxy() string {
 		log.Printf("检测到代理软件的假 IP 模式，但没找到能用的本机代理端口")
 		return "not_found"
 	}
-	setAuto := func(k, v string) { os.Setenv(k, v); autoProxyVars[k] = true }
-	setAuto("HTTPS_PROXY", p)
-	setAuto("HTTP_PROXY", p)
+	os.Setenv("HTTPS_PROXY", p)
+	os.Setenv("HTTP_PROXY", p)
 	np := "127.0.0.1,localhost"
 	if old := os.Getenv("NO_PROXY"); old != "" {
 		np = old + "," + np // 保留用户原来的例外规则
 	}
-	setAuto("NO_PROXY", np)
+	os.Setenv("NO_PROXY", np)
 	log.Printf("检测到代理软件的假 IP 模式，HiveLAN 连网改走本机代理 %s", p)
 	return p
 }
 
-// cleanEnv 去掉 HiveLAN 自己加的代理变量，再加上更完整的 PATH 和"正在接活"的标记。
+// cleanEnv 用启动时的环境（不含 HiveLAN 自己加的代理），换上更完整的 PATH，再加上额外变量。
 func cleanEnv(extra ...string) []string {
 	var env []string
-	for _, e := range os.Environ() {
-		k := e[:strings.IndexByte(e, '=')+1]
-		k = strings.TrimSuffix(k, "=")
-		if autoProxyVars[k] || k == "PATH" || k == "HIVELAN_JOB" {
+	for _, e := range origEnv {
+		k, _, _ := strings.Cut(e, "=")
+		if k == "PATH" || k == "HIVELAN_JOB" {
 			continue
 		}
 		env = append(env, e)

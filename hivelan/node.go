@@ -43,6 +43,7 @@ type Node struct {
 	selfID   string
 	proxy    string               // 自动启用的本机代理（中国网络环境）
 	peers    map[string]*PeerView // key: 稳定编号
+	fails    int                  // 连续查不到本机状态的次数
 }
 
 // PeerView 是从别的电脑拿到的最新情况。
@@ -168,11 +169,17 @@ func (n *Node) poll(ctx context.Context) {
 		return
 	}
 	st, err := lc.StatusWithoutPeers(ctx)
-	if err != nil {
-		return
-	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if err != nil {
+		// 连续 3 次查不到就当作没登录：不再接别的电脑的活，免得用过期的身份判断
+		if n.fails++; n.fails >= 3 {
+			n.selfUser, n.selfID, n.account = 0, "", ""
+			n.peers = map[string]*PeerView{}
+		}
+		return
+	}
+	n.fails = 0
 	tagged := st.Self != nil && st.Self.Tags != nil && st.Self.Tags.Len() > 0
 	if st.BackendState == "Running" && st.Self != nil && !tagged {
 		n.state, n.stateErr, n.authURL = "running", "", ""
@@ -184,6 +191,7 @@ func (n *Node) poll(ctx context.Context) {
 		return
 	}
 	n.selfUser, n.selfID, n.account = 0, "", ""
+	n.peers = map[string]*PeerView{} // 退出登录或换账号：旧账号的电脑列表作废
 	if tagged {
 		n.state, n.stateErr = "error", "这台电脑在网络里被设成了标签设备，HiveLAN 不支持，请用普通账号登录"
 		return
@@ -211,7 +219,7 @@ func (n *Node) identify(ctx context.Context, remoteAddr string) (Caller, error) 
 		return Caller{}, errors.New("认不出对方")
 	}
 	nd := who.Node
-	if nd.IsTagged() || int64(nd.User) != self || nd.Sharer != 0 {
+	if nd.IsTagged() || int64(nd.User) != self || nd.Sharer != 0 || nd.StableID == "" {
 		return Caller{}, errors.New("只接受同一个账号的电脑")
 	}
 	return Caller{ID: string(nd.StableID), Name: strings.Split(nd.ComputedName, ".")[0]}, nil
@@ -242,10 +250,10 @@ func (n *Node) RefreshPeers(ctx context.Context) {
 		if !strings.HasPrefix(host, hostPrefix) || p.UserID != st.Self.UserID || len(p.TailscaleIPs) == 0 {
 			continue
 		}
-		if p.Tags != nil && p.Tags.Len() > 0 {
+		if (p.Tags != nil && p.Tags.Len() > 0) || p.ShareeNode || p.ID == "" { // 标签设备、别人共享进来的设备不算
 			continue
 		}
-		fs = append(fs, found{string(p.ID), host, fmt.Sprintf("%s:%d", p.TailscaleIPs[0], peerPort), p.Online})
+		fs = append(fs, found{string(p.ID), host, net.JoinHostPort(p.TailscaleIPs[0].String(), strconv.Itoa(peerPort)), p.Online})
 		count[host]++
 	}
 	hc := n.PeerClient(6 * time.Second)
