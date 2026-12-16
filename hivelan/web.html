@@ -92,13 +92,14 @@
   .overview { overflow:hidden }
   .overview .heading { margin-bottom:var(--s1) }
   #workerCount { font-weight:600; font-size:var(--small) }
-  .topo { position:relative; overflow-x:auto; padding:var(--s4) var(--s2); margin:var(--s3) calc(-1 * var(--pad)) 0 }
+  #combScroll { overflow-x:auto; padding:var(--s4) var(--s2) }
+  .topo { position:relative; margin:var(--s3) calc(-1 * var(--pad)) 0 }
   #busySummary { text-align:right }
   #busyNames { max-width:24em }
   #cells { position:relative; margin:auto }
   .slot { position:absolute; transform:translate(-50%,-50%) }
   .node {
-    --base:var(--surface); --edge:var(--outline);
+    --base:var(--surface-raised); --edge:var(--outline);
     display:flex; align-items:center; justify-content:center; flex-direction:column;
     width:100%; height:100%; isolation:isolate; line-height:1.3; white-space:nowrap; font-size:var(--small);
   }
@@ -111,21 +112,30 @@
       75% calc(var(--line) + 1.4%), 88% calc(var(--line) + 1%), 100% var(--line), 100% 100%, 0 100%);
   }
   .liquid { background:transparent }
-  .queen.high { color:var(--text) }
+  /* 指挥格沿边缘显示水位，满负荷时也保留蜂王的深墨底。 */
+  .queen .liquid::after { content:""; position:absolute; inset:6%; background:var(--base); clip-path:inherit }
   .queen .rim,.alert .rim,.pending .rim { z-index:1 }
   .rim { overflow:visible; fill:none; stroke:var(--edge); stroke-width:1; stroke-linejoin:round }
-  .swarm { position:absolute; inset:26% 9% 38%; display:flex; align-items:end; justify-content:center }
-  .worker { width:calc(100% / var(--count)); height:100%; fill:var(--text) }
-  .bubble { fill:var(--surface-raised); stroke:var(--text); stroke-width:1.5 }
+  .swarm { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; gap:4% }
+  .worker { width:40%; overflow:visible; fill:var(--text); transform:translateY(-8%) }
+  /* 气泡使用各自工蜂的坐标，在三角形里向外错开。 */
+  .worker > :not(.bee) { transform:translate(37px,0) scale(.8) }
+  .worker:only-child { width:60% }
+  .worker:only-child > :not(.bee) { transform:translate(37px,0) scale(.55) }
+  .trio .worker:first-child { position:absolute; top:11%; transform:none }
+  .trio .worker:first-child > :not(.bee) { transform:translate(24px,-3px) scale(.8) }
+  .trio .worker:nth-child(2) > :not(.bee) { transform:translate(11px,-5px) scale(.8) }
+  .trio .worker:not(:first-child) { transform:translateY(16%) }
+  .bubble { fill:var(--surface-raised); stroke:var(--text); stroke-width:.8 }
   .bee { stroke:var(--text); stroke-width:2; stroke-linecap:round; stroke-linejoin:round }
   .asleep .bee { stroke:var(--disabled); fill:var(--disabled) }
   .asleep .bubble { stroke:var(--disabled); fill:var(--track) }
   .asleep { filter:grayscale(1) }
   .asleep > use { opacity:.55 }
-  .nm { position:absolute; top:70%; transform:translateY(-50%); font-weight:600 }
+  .nm { position:absolute; top:73%; transform:translateY(-50%); font-weight:600 }
   .queen { --base:var(--text); --edge:var(--text); color:var(--surface); font-size:var(--body) }
-  .queen:not(.high) .bee { filter:drop-shadow(0 0 1px var(--surface)) }
-  .tiara { position:absolute; width:14%; top:10%; stroke:var(--text); stroke-linejoin:round }
+  .royal { position:absolute; width:78%; top:44%; transform:translateY(-50%) }
+  .tiara { stroke:var(--text); stroke-width:2; stroke-linejoin:round }
   .attention { position:absolute; top:25%; right:1%; width:11%; z-index:2 }
   .pending { --edge:var(--text-secondary) }
   .pending.queen { --edge:var(--surface) }
@@ -264,7 +274,8 @@
     .logo { font-size:var(--sub) }
     .logo svg { width:var(--s8); height:var(--s8) }
     h1 { font-size:var(--sub) }
-    .topo { margin-top:0; padding-bottom:var(--s1) }
+    .topo { margin-top:0 }
+    #combScroll { padding-bottom:var(--s1) }
     .step { gap:var(--s2) }
     .ic { display:none }
   }
@@ -296,18 +307,17 @@
     <symbol id="logo" viewBox="0 0 64 64">
       <path id="tile" d="M32 1L59 16.5V47.5L32 63 5 47.5V16.5Z" stroke="#1d2233" fill="#1d2233" stroke-width="2" stroke-linejoin="round"/>
       <g transform="translate(7 11) scale(.9)">
-        <g stroke="#1d2233" fill="#1d2233" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <g id="queen-bee" stroke="#1d2233" fill="#1d2233" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <use href="#hl-wings" transform="translate(11 2) scale(.88)"/>
           <use href="#hl-royal"/>
           <circle cx="46" cy="27" r="1.9" stroke="none"/>
-          <use href="#hl-tiara"/>
         </g>
+        <use class="tiara" href="#hl-tiara"/>
       </g>
     </symbol>
     <use id="wings" href="#hl-wings"/>
     <use id="bee" href="#hl-body"/>
     <use id="awake" href="#hl-smile"/>
-    <use id="crown" href="#hl-tiara"/>
     <path id="sleep" fill="none" d="M35 27q2.5 4 5 0M3 4h6l-6 7h6M12 3h4l-4 4h4"/>
     <symbol id="attention" viewBox="0 0 80 72" stroke="none">
       <circle cx="68" cy="17" r="11" fill="var(--danger)"/>
@@ -348,7 +358,7 @@
         </div>
         <div class="cap"><span id="meshCap" hidden>帮手之间也能互相派活</span></div>
         <div class="topo" id="topo">
-          <div id="cells"></div>
+          <div id="combScroll"><div id="cells"></div></div>
         </div>
         <div class="hint" id="panHint" hidden>左右滑动查看全部电脑</div>
       </section>
