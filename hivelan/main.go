@@ -467,7 +467,11 @@ func cmdDown() error {
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
+	if err := os.Remove(plistPath()); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("没能取消开机自动运行（%w）", err)
+	}
 	if changedPause {
+		changedPause = false // 已停稳，出错也不能让旧实例恢复接活。
 		// 旧版暂停会写入磁盘，停稳后只改回原来的开关，保留其余旧格式字段。
 		b, err := os.ReadFile(configPath())
 		var raw map[string]json.RawMessage
@@ -475,17 +479,13 @@ func cmdDown() error {
 			return errors.New("无法恢复原来的接活设置")
 		}
 		raw["paused"] = json.RawMessage("false")
-		b, err = json.MarshalIndent(raw, "", "  ")
+		next, err := json.MarshalIndent(raw, "", "  ")
 		if err != nil {
 			return err
 		}
-		if err = writeFileAtomic(configPath(), b, 0600); err != nil {
+		if err = restoreLegacyPause(b, next); err != nil {
 			return err
 		}
-		changedPause = false
-	}
-	if err := os.Remove(plistPath()); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("没能取消开机自动运行（%w）", err)
 	}
 	fmt.Println("已停止，开机不再自动运行。（登录状态和设置还在 ~/.hivelan，下次 ~/.local/bin/hivelan up 不用重新登录）")
 	return nil
@@ -964,7 +964,7 @@ func cmdSetupAgents() error {
 
 func cmdDoctor() error {
 	if installPhase() != "" || installPending() {
-		fmt.Println(recoveryHint)
+		fmt.Println(recoveryHint())
 		return nil
 	}
 	home, err := os.UserHomeDir()

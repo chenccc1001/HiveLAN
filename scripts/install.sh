@@ -107,6 +107,17 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# 备用安装退出时会删掉整份源码。只保留正在执行的脚本，恢复无需源码或编译器。
+RECOVERY_SCRIPT="$(cd "$STATE" && pwd)/recover-install.sh" || die "找不到设置目录"
+[ ! -L "$RECOVERY_SCRIPT" ] && [ ! -d "$RECOVERY_SCRIPT" ] || die "恢复脚本路径异常"
+printf -v RECOVERY_CMD 'bash %q --recover' "$RECOVERY_SCRIPT"
+if [ ! "$0" -ef "$RECOVERY_SCRIPT" ]; then
+  copy=$(mktemp "$STATE/.install.XXXXXX") &&
+    cat "$0" > "$copy" && cmp -s "$0" "$copy" &&
+    mv -f "$copy" "$RECOVERY_SCRIPT" || die "无法保存恢复脚本，请检查磁盘空间"
+fi
+RECOVERY_NEXT="$RECOVERY_CMD"
+
 init_install() {
   local exe="$1"
   shift
@@ -185,11 +196,10 @@ same_v2_config() {
   ' "$STATE/config.json" "$1" "$BK/config.json" "$2"
 }
 config_conflict() {
-  if [ "$FORMAT" = v2 ] && [ "$HAD_CFG" = 1 ]; then
-    say "设置有变化，已暂停恢复。请复制给 AI：运行 bash scripts/install.sh --recover --keep-current 保留当前设置和备份，暂不启动。"
-    return 1
-  fi
-  say "设置有变化或无法核实，已暂停恢复，不会启动帮手。请复制给 AI：请保留我的最新设置和解绑决定，核对 HiveLAN 安装记录和备份，确认配对安全后再用 bash scripts/install.sh --recover 恢复。"
+  case "$PHASE" in
+    stopping|replacing|restarting) RECOVERY_NEXT="$RECOVERY_CMD --keep-current" ;;
+  esac
+  say "设置有变化或无法核实，已暂停恢复。请复制给 AI 核对最新设置和解绑决定。"
   return 1
 }
 check_config() {
@@ -310,7 +320,7 @@ stop_pending() {
 }
 
 verify_new() {
-  local status details pid END_TIME="${END_TIME:-$(deadline 12)}"
+  local status details pid ready END_TIME="${END_TIME:-$(deadline 12)}"
   [ -n "$END_TIME" ] || return 1
   details=$(launch_query print "$TARGET" 2>/dev/null) && own_service "$details" || return 1
   status=$(service_status) || return 1
@@ -322,11 +332,30 @@ verify_new() {
   fi
   [ "$(printf '%s' "$status" | status_field build)" = "$BUILD" ] &&
     [ "$(printf '%s' "$status" | status_field role)" = "$EXPECTED" ] &&
-    [ "$(printf '%s' "$status" | status_field maintenance)" = "$1" ]
+    [ "$(printf '%s' "$status" | status_field maintenance)" = "$1" ] || return 1
+  # 已验收的旧版可能没有这个字段，不能卡住清理。
+  if ready=$(printf '%s' "$status" | status_field records_ready); then
+    [ "$ready" = true ]
+  else
+    [ "$PHASE" = verified ]
+  fi
+}
+
+wait_old() {
+  local status
+  while true; do
+    if status=$(service_status); then
+      [ "$(printf '%s' "$status" | status_field build)" = "$OLD_BUILD" ] &&
+        [ "$(printf '%s' "$status" | status_field role)" = "$OLD_ROLE" ] || return 1
+      say "已恢复原来的版本，电脑的角色也和原来一样，照常运行。"
+      return 0
+    fi
+    bounded 1 sleep 0.5 || return 1
+  done
 }
 
 restart_old() {
-  local status rc
+  local rc
   if [ -f "$BK/agent.plist" ]; then
     bounded 3 cp -p "$BK/agent.plist" "$PLIST" || return 1
     # 停机命令可能在卸载启动项之前或之后失败。只在尚未注册时恢复启动项。
@@ -343,18 +372,16 @@ restart_old() {
     fi
     HIVELAN_INSTALL="$OLD_BUILD" bounded 20 "$HV" up >/dev/null 2>&1 || return 1
   fi
-  while true; do
-    if status=$(service_status) && [ "$(printf '%s' "$status" | status_field build)" = "$OLD_BUILD" ] &&
-       [ "$(printf '%s' "$status" | status_field role)" = "$OLD_ROLE" ]; then
-      say "已恢复原来的版本，电脑的角色也和原来一样，照常运行。"
-      return 0
-    fi
-    bounded 1 sleep 0.5 || return 1
-  done
+  wait_old
 }
 
 restore() {
   say "安装没完成，正在恢复原来的 HiveLAN…"
+  # down 停稳后先撤掉启动项，再恢复暂停开关。此时中断或遇到解绑，禁止自动重启。
+  if [ "$PHASE" = stopping ] && [ -f "$BK/resume-legacy" ] && [ ! -e "$PLIST" ]; then
+    config_conflict
+    return 1
+  fi
   if [ "$PHASE" = starting ]; then
     stop_pending || return 1
     stage replacing || return 1
@@ -373,6 +400,13 @@ restore() {
     stage restarting || return 1
   fi
   if [ "$PHASE" = restarting ]; then
+    # 已撤掉维护标记且旧后台已注册，可能已清理过期邀请。只核对启动实例、版本和角色。
+    if [ "$WAS_RUNNING" = 1 ] && [ -x "$BK/recovery" ] && [ ! -e "$PENDING" ] &&
+       launch_query print "$TARGET" >/dev/null 2>&1; then
+      wait_old || return 1
+      if [ "$MAINT" = 1 ]; then bounded 8 "$CLIENT" maintenance off || return 1; fi
+      return 0
+    fi
     check_config - || return 1
     rm -f "$PENDING" || return 1
   fi
@@ -431,12 +465,16 @@ complete_stage() {
   rmdir "$BK" 2>/dev/null || true
 }
 
-# 仅处理未验收的旧安装。保留现场和当前程序，绝不重启。
+# 仅处理未验收的安装。保留现场和当前程序，绝不重启。
 # 先把阶段记录硬链接到备份。清理中断时，普通恢复也必须续办停机。
 keep_current() {
   local archive="$BK/install-stage.kept"
-  [ "$FORMAT" = v2 ] && [ "$HAD_CFG" = 1 ] || return 1
-  case "$PHASE" in replacing|restarting) ;; *) return 1 ;; esac
+  [ "$HAD_CFG" = 1 ] || { [ "$FORMAT" = v3 ] && [ "$PHASE" = replacing ] && [ "$BEFORE" = absent ]; } || return 1
+  case "$PHASE" in
+    stopping) [ -f "$BK/resume-legacy" ] || return 1 ;;
+    replacing|restarting) ;;
+    *) return 1 ;;
+  esac
   [ -f "$STATE/config.json" ] && [ ! -L "$STATE/config.json" ] &&
     [ ! -L "$BK/config.json" ] && [ ! -L "$STAGE" ] && [ ! -L "$PENDING" ] &&
     [ ! -e "$PLIST" ] && [ ! -L "$PLIST" ] || return 1
@@ -445,9 +483,17 @@ keep_current() {
   fi
   launch_query print "$TARGET" >/dev/null 2>&1
   [ "$?" = 113 ] && wait_port_free || return 1
+  if [ "$FORMAT" = v3 ]; then
+    [ "$(config_digest "$BK/config.json")" = "$BEFORE" ] &&
+      [[ "$(status_field role < "$STATE/config.json")" =~ ^(main|helper)$ ]] || return 1
+  fi
   [ ! -L "$archive" ] || return 1
   if [ ! -e "$archive" ]; then
+    cp -p "$STATE/config.json" "$BK/config.kept.tmp" && mv -f "$BK/config.kept.tmp" "$BK/config.kept" || return 1
     /usr/bin/perl -e 'link($ARGV[0],$ARGV[1]) or exit 1' "$STAGE" "$archive" || return 1
+  fi
+  if [ "$PHASE" = stopping ] && [ -e "$STATE/config.before-resume" ]; then
+    mv "$STATE/config.before-resume" "$BK/config.before-resume" || return 1
   fi
   [ "$archive" -ef "$STAGE" ] && rm -f "$BK/.hivelan-backup-complete" "$PENDING" &&
     rm "$STAGE" || return 1
@@ -505,10 +551,21 @@ resume_install() {
   esac
 }
 
+# 停机移走配置后断电，只能补回实际移走的文件。原位置已有内容时绝不覆盖。
+saved="$STATE/config.before-resume"
+if [ -e "$saved" ] || [ -L "$saved" ]; then
+  [ -f "$saved" ] && [ ! -L "$saved" ] || die "停机记录异常，请保留现场"
+  if [ ! -e "$STATE/config.json" ]; then publish_config "$saved" || die "无法恢复停机时的设置"; fi
+  if [ ! -e "$STAGE" ]; then
+    [ -f "$STATE/config.json" ] && [ ! -L "$STATE/config.json" ] && rm "$saved" || die "请核对停机时的设置"
+    say "已保留最新设置，HiveLAN 仍然停着。请核对后再启动。"
+    exit 0
+  fi
+fi
 if [ -e "$STAGE" ]; then
   [ -f "$STAGE" ] || die "安装记录异常"
   say "发现上次安装还没完成，正在核对进度…"
-  resume_install || die "无法安全恢复，请保留安装记录和备份，告诉 AI 帮你检查 HiveLAN。"
+  resume_install || die "无法安全恢复，请保留安装记录和备份，让 AI 检查后运行：$RECOVERY_NEXT"
 fi
 [ ! -e "$PENDING" ] || die "发现没有安装记录的维护标记，请让 AI 帮你检查 HiveLAN。"
 if [ -e "$HELPER" ] && [ ! -f "$STATE/config.json" ] && [ -z "$INVITE" ]; then
@@ -619,7 +676,8 @@ PHASE=""
 finish_install() {
   trap '' HUP INT TERM
   if [ -n "$PHASE" ] && ! complete_stage; then
-    say "没能确认恢复成功。备份保存在 ${BK/#$HOME/~}/。请运行 bash scripts/install.sh --recover 继续恢复。"
+    say "没能确认恢复成功。备份保存在 ${BK/#$HOME/~}/。请运行："
+    say "$RECOVERY_NEXT"
   fi
   cleanup
 }
@@ -683,13 +741,13 @@ rmdir "$PREP" || die "清理暂存目录失败"
 if [ "$SHOULD_RUN" = 1 ]; then
   stage starting || die "记不下启动进度"
   "$HV" up || die "启动新版失败"
-  verify_new true || die "没能确认新版的启动项、版本、角色和维护状态"
+  verify_new true || die "没能确认新版的启动项、版本、角色、任务记录和维护状态"
   stage verified || die "记不下检查结果"
 else
   stage installed || die "记不下安装结果"
   say "升级完成，HiveLAN 仍然停着，也没有设置开机启动。想用时请运行 ~/.local/bin/hivelan up。"
 fi
-complete_stage || die "安装还没完成，请运行 bash scripts/install.sh --recover 继续恢复。"
+complete_stage || die "安装还没完成，正在检查恢复进度。"
 PHASE=""
 rm -f "$HELPER" || die "无法清理帮手安装标记"
 if [ "$SHOULD_RUN" = 1 ]; then "$HV" open || say "请运行 ~/.local/bin/hivelan open 打开网页"; fi
