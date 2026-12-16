@@ -25,6 +25,7 @@ type AgentInfo struct {
 }
 
 type Info struct {
+	local       bool        // 只由本机查询设置，网络传来的内容不能指定
 	ID          string      `json:"id"`
 	Name        string      `json:"name"`
 	Version     string      `json:"version"`
@@ -272,6 +273,7 @@ func localInfo(cfg *Config, jobs *JobRunner, selfID string, caller *Caller) Info
 		Paused: cfg.isPaused(), UptimeHours: round1(uptimeHours()), Time: time.Now(),
 	}
 	// 指挥电脑只往外派活，不接别的电脑的活
+	i.local = caller == nil
 	i.TrustsYou = caller == nil || cfg.canAcceptFrom(caller.ID)
 	i.Display = displayName()
 	fillRole(&i, cfg, caller)

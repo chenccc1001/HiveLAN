@@ -805,6 +805,7 @@ func (d *Daemon) localHandler() http.Handler {
 		http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: s, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 7 * 24 * 3600})
 		http.Redirect(w, r, "/#k="+k, http.StatusSeeOther)
 	})
+	mux.HandleFunc("POST /api/maintenance", d.maintenanceHandler)
 	mux.HandleFunc("POST /api/ticket", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-HiveLAN-Token") != d.token { // 只有命令行（能读口令文件的本人）能要票据
 			writeErr(w, 401, "缺少本机口令")
@@ -1101,6 +1102,10 @@ func (d *Daemon) localHandler() http.Handler {
 			writeErr(w, 403, "正在接活的 agent 只能查看，不能派活或改设置")
 			return
 		}
+		if r.Method == "POST" && r.URL.Path != "/api/maintenance" && d.cfg.maintaining() {
+			writeErr(w, 409, errMaintenance.Error())
+			return
+		}
 		mux.ServeHTTP(w, r)
 	})
 }
@@ -1113,7 +1118,7 @@ func (d *Daemon) statusView() map[string]any {
 		projects = map[string]string{}
 	}
 	return map[string]any{"net": d.node.Status(), "name": d.node.name, "display": displayName(), "version": version, "build": build,
-		"computers": d.computers(), "projects": projects, "paused": st.Paused,
+		"maintenance": d.cfg.maintaining(), "computers": d.computers(), "projects": projects, "paused": st.Paused,
 		"role": st.Role, "main_id": st.MainID, "helpers": st.Helpers, "group": st.Group, "mesh": st.Mesh, "group_pending": d.groupPending(st), "pair_pending": st.PairPending,
 		"awaiting": st.Role == "helper" && st.MainID == "" && validInvite(st.Invite)}
 }

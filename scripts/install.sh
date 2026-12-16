@@ -1,9 +1,9 @@
 #!/bin/bash
 # HiveLAN 安装（macOS）。一般不用手动运行：把那句话发给你的 Codex / Claude Code，它会照 SKILL.md 来装。
 #   指挥电脑：bash scripts/install.sh
-#   帮手电脑：bash scripts/install.sh --invite HL1.xxxx   （邀请从指挥电脑的网页上复制）
+#   帮手电脑：bash scripts/install.sh --invite-stdin   （邀请从指挥电脑的网页上复制）
 #
-# 重装、升级都用它。换程序之前出错：什么都没动。换程序之后出错：停掉新的、把原来的程序和设置放回去、恢复原来的运行状态。
+# 重装、升级都用它。开始停机后出错：停掉新的、把原来的程序和设置放回去、恢复原来的运行状态。
 # 原来的程序和设置会先备份到 ~/.hivelan/install-backup-时间/；尝试恢复后会说明结果，恢复失败时备份还在那里。
 set -uo pipefail
 
@@ -13,6 +13,13 @@ die() { say "出错了：$*"; exit 1; }
 INVITE=""
 while [ $# -gt 0 ]; do
   case "$1" in
+    --invite-stdin)
+      if [ -t 0 ]; then
+        say "请粘贴指挥电脑上复制的整句邀请，然后按回车（输入时不会显示）："
+      fi
+      IFS= read -rs INVITE || [ -n "$INVITE" ] || die "没有读到邀请"
+      [ -n "$INVITE" ] || die "邀请不能为空"
+      shift ;;
     --invite|--pair)
       if [ $# -lt 2 ] || [ -z "${2}" ] || [ "${2#--}" != "${2}" ]; then
         say "出错了：${1} 后面要跟邀请（从指挥电脑的网页上复制）"; exit 2
@@ -31,6 +38,12 @@ STATE="${HIVELAN_HOME:-$HOME/.hivelan}"
 GOVER=1.27.5 # 需要下载时用这个版本（不低于 go.mod 里要求的）
 mkdir -p "$STATE" "$BIN" || die "建不了文件夹 $STATE"
 chmod 700 "$STATE" 2>/dev/null || say "（提醒：没能把设置文件夹设成只有你能看，里面有配对密钥）"
+STAGE="$STATE/install-stage"
+if [ -f "$STAGE" ]; then
+  say "发现上次安装还没完成。请核对进度和备份，确认没有安装在运行，再移走 ${STAGE/#$HOME/~} 后重试。"
+  cat "$STAGE"
+  exit 1
+fi
 TMP="$(mktemp -d)" || die "建不了临时文件夹"
 
 # 同一时间只能有一个安装在跑（按要替换的程序加锁：用不同设置文件夹的两个安装也不会同时替换它）
@@ -94,121 +107,184 @@ BUILD="${REV}-$(date +%Y%m%d%H%M%S)"
 REPO=$(git -C "$ROOT" remote get-url origin 2>/dev/null || true)
 ARGS=()
 [ -n "$REPO" ] && ARGS+=(--repo "$REPO")
-[ -n "$INVITE" ] && ARGS+=(--invite "$INVITE")
+# ---------- 3. 预检 → 暂停接活 → 备份 → 停机 → 换程序 → 确认 ----------
+init_install() {
+  local exe="$1"
+  shift
+  if [ -n "$INVITE" ]; then
+    printf '%s\n' "$INVITE" | "$exe" init "$@" --invite-stdin ${ARGS[@]+"${ARGS[@]}"}
+  else
+    "$exe" init "$@" ${ARGS[@]+"${ARGS[@]}"}
+  fi
+}
+init_install "$TMP/hivelan" --check || die "检查没通过（原因见上）。原来的 HiveLAN 没有动。"
 
-# ---------- 3. 备份 → 检查 → 停 → 换 → 启动 → 确认；换之后出错就恢复 ----------
-BK="$STATE/install-backup-$(date +%Y%m%d-%H%M%S)"
-mkdir -p "$BK" && chmod 700 "$BK" || die "建不了备份文件夹"
-HAD_OLD=0
-HAD_CFG=0
-[ -f "$STATE/config.json" ] && HAD_CFG=1
-if [ -x "$HV" ]; then
-  cp -p "$HV" "$BK/hivelan" || die "备份原来的程序失败，没有继续"
-  HAD_OLD=1
-fi
-if [ -f "$STATE/config.json" ]; then
-  cp -p "$STATE/config.json" "$BK/config.json" || die "备份原来的设置失败，没有继续"
-fi
-# 邀请过期、这台已经是别人的帮手、正在干活等，在这里就报出来（只检查，不改设置）
-"$TMP/hivelan" init --check ${ARGS[@]+"${ARGS[@]}"} || die "检查没通过（原因见上）。原来的 HiveLAN 没有动。"
-
+PLIST="$HOME/Library/LaunchAgents/dev.hivelan.agent.plist"
 PORT=$(sed -n 's/.*"web_port": *\([0-9][0-9]*\).*/\1/p' "$STATE/config.json" 2>/dev/null | head -1)
 PORT=${PORT:-7788}
 port_busy() { nc -z 127.0.0.1 "$PORT" >/dev/null 2>&1; }
 wait_port_free() { for _ in $(seq 1 40); do port_busy || return 0; sleep 0.5; done; return 1; }
-running_build() { "$HV" status -build 2>/dev/null; }
-status_role() { plutil -extract role raw -o - - 2>/dev/null; }
+status_field() { plutil -extract "$1" raw -o - - 2>/dev/null; }
+running_build() {
+  local value
+  if value=$("$HV" status -build 2>/dev/null) && [ -n "$value" ]; then
+    printf '%s\n' "$value"
+  else
+    "$TMP/hivelan" status -json 2>/dev/null | status_field build
+  fi
+}
 unknown_state() { die "暂时确认不了 HiveLAN 是否在运行。没有替换程序，请稍等片刻再试，或先运行 hivelan doctor 检查。"; }
+HAD_OLD=0
+HAD_CFG=0
+[ -x "$HV" ] && HAD_OLD=1
+[ -f "$STATE/config.json" ] && HAD_CFG=1
 WAS_RUNNING=0
 OLD_BUILD=""
 OLD_ROLE=""
+HAS_MAINT=0
 if [ "$HAD_CFG" = 1 ] || [ "$HAD_OLD" = 1 ]; then
-  # 再查一次。只有后台没有回应、端口空闲、没有注册或留下启动项，才确认是停止状态。
   if STATUS=$("$TMP/hivelan" status -json 2>/dev/null); then
     [ "$HAD_OLD" = 1 ] && [ "$HAD_CFG" = 1 ] || unknown_state
-    OLD_ROLE=$(printf '%s' "$STATUS" | status_role) || unknown_state
+    OLD_ROLE=$(printf '%s' "$STATUS" | status_field role) || unknown_state
     OLD_BUILD=$(running_build) && [ -n "$OLD_BUILD" ] || unknown_state
+    if printf '%s' "$STATUS" | status_field maintenance >/dev/null; then HAS_MAINT=1; fi
     WAS_RUNNING=1
   else
     command -v nc >/dev/null || unknown_state
     port_busy && unknown_state
     launchctl print "gui/$(id -u)/dev.hivelan.agent" >/dev/null 2>&1
-    [ "$?" = 113 ] && [ ! -e "$HOME/Library/LaunchAgents/dev.hivelan.agent.plist" ] || unknown_state
+    [ "$?" = 113 ] && [ ! -e "$PLIST" ] || unknown_state
     say "HiveLAN 目前已停止。"
   fi
 fi
 SHOULD_RUN=$WAS_RUNNING
 if [ "$HAD_CFG" = 0 ] || [ -n "$INVITE" ]; then SHOULD_RUN=1; fi
+BK=$(mktemp -d "$STATE/install-backup-$(date +%Y%m%d-%H%M%S).XXXXXX") || die "建不了备份文件夹"
+stage() {
+  printf '%s\n备份：%s\n' "$1" "${BK/#$HOME/~}" > "$STAGE.tmp" && mv -f "$STAGE.tmp" "$STAGE" || die "记不下安装进度"
+}
+MAINT=0
+RECOVER=0
+CHANGED=0
 START_ATTEMPTED=0
 
 restart_old() {
   local actual_build actual_role
-  if "$HV" up >/dev/null 2>&1 &&
-     actual_build=$(running_build) && [ "$actual_build" = "$OLD_BUILD" ] &&
-     actual_role=$("$HV" status -json 2>/dev/null | status_role) && [ "$actual_role" = "$OLD_ROLE" ]; then
-    say "已恢复原来的版本，电脑的角色也和原来一样，照常运行。"
+  if [ -f "$BK/agent.plist" ]; then
+    cp -p "$BK/agent.plist" "$PLIST" || return 1
+    # 停机命令可能在卸载启动项之前或之后失败。只在尚未注册时恢复启动项。
+    if ! launchctl print "gui/$(id -u)/dev.hivelan.agent" >/dev/null 2>&1; then
+      launchctl bootstrap "gui/$(id -u)" "$PLIST" >/dev/null 2>&1 || return 1
+    fi
   else
-    say "原来的程序和设置已放回，但没能确认版本和电脑角色都已恢复。请先运行 hivelan doctor 检查，暂时不要派活。"
+    "$HV" up >/dev/null 2>&1 || return 1
   fi
+  for _ in $(seq 1 30); do
+    if actual_build=$(running_build) && [ "$actual_build" = "$OLD_BUILD" ] &&
+       actual_role=$("$TMP/hivelan" status -json 2>/dev/null | status_field role) && [ "$actual_role" = "$OLD_ROLE" ]; then
+      say "已恢复原来的版本，电脑的角色也和原来一样，照常运行。"
+      return 0
+    fi
+    sleep 0.5
+  done
+  return 1
 }
 
 restore() {
   say "安装没完成，正在恢复原来的 HiveLAN…"
-  if { [ "$START_ATTEMPTED" = 1 ] && ! "$TMP/hivelan" down; } || ! wait_port_free; then
-    say "恢复失败：无法确认新装的 HiveLAN 已停止。原来的程序和设置都在 ${BK/#$HOME/~}/，可以重启电脑后再运行一次安装。"
-    exit 1
+  if [ "$CHANGED" = 1 ]; then
+    if [ "$START_ATTEMPTED" = 1 ]; then
+      "$TMP/hivelan" down || return 1
+    fi
+    wait_port_free || return 1
+    if [ "$HAD_OLD" = 1 ]; then
+      cp -p "$BK/hivelan" "$BIN/.hivelan.restore" && mv "$BIN/.hivelan.restore" "$HV" || return 1
+    else
+      rm -f "$HV" || return 1
+    fi
+    if [ "$HAD_CFG" = 1 ]; then
+      cp -p "$BK/config.json" "$STATE/.config.restore" && mv "$STATE/.config.restore" "$STATE/config.json" || return 1
+    elif [ -f "$STATE/config.json" ]; then
+      mv "$STATE/config.json" "$BK/config.json.new-from-failed-install" || return 1
+    fi
   fi
-  local ok=1
-  if [ "$HAD_OLD" = 1 ]; then
-    { cp -p "$BK/hivelan" "$BIN/.hivelan.restore" && mv "$BIN/.hivelan.restore" "$HV"; } || ok=0
-  fi
-  if [ -f "$BK/config.json" ]; then
-    { cp -p "$BK/config.json" "$STATE/.config.restore" && mv "$STATE/.config.restore" "$STATE/config.json"; } || ok=0
-  elif [ "$HAD_CFG" = 0 ] && [ -f "$STATE/config.json" ]; then
-    mv "$STATE/config.json" "$BK/config.json.new-from-failed-install" || ok=0 # 原来没有设置：这次新建的移开，下次重装不受它影响
-  fi
-  if [ "$ok" = 1 ] && [ "$HAD_OLD" = 1 ] && [ "$WAS_RUNNING" = 0 ]; then
-    say "已恢复原来的程序和设置（原来就没在运行，保持停止）。"
-  elif [ "$ok" = 1 ] && [ "$HAD_OLD" = 1 ]; then
-    restart_old
-  elif [ "$ok" = 1 ]; then
-    rm -f "$HV"
-    say "已停下并移除新装的程序（这台原来没有 HiveLAN）。"
+  if [ "$WAS_RUNNING" = 1 ]; then
+    restart_old || return 1
   else
-    say "恢复失败：原来的程序和设置都在 ${BK/#$HOME/~}/，没有删。"
+    say "已恢复到安装前的停止状态。"
   fi
-  exit 1
 }
 
+finish_install() {
+  local ok=1
+  trap '' HUP INT TERM
+  if [ "$RECOVER" = 1 ]; then restore || ok=0; fi
+  if [ "$MAINT" = 1 ]; then
+    "$TMP/hivelan" maintenance off || { say "没能解除维护。请运行 hivelan maintenance off。"; ok=0; }
+  fi
+  rmdir "$BK" 2>/dev/null || true # 预检后没来得及备份，或本来就是新安装
+  if [ "$ok" = 1 ]; then
+    rm -f "$STAGE" "$STAGE.tmp"
+  else
+    say "没能确认恢复成功，请先运行 hivelan doctor 检查。备份保存在 ${BK/#$HOME/~}/。"
+  fi
+  cleanup
+}
+trap finish_install EXIT
+trap 'exit 1' HUP INT TERM
+
+stage "正在检查是否空闲"
 if [ "$WAS_RUNNING" = 1 ]; then
-  # 用刚编译的停止命令，旧版本可能只检查端口。
-  "$TMP/hivelan" down || die "没能确认旧版已停止，没有替换程序。请运行 hivelan doctor 检查。"
-fi
-if ! wait_port_free; then
-  [ "$WAS_RUNNING" = 1 ] && restart_old
-  die "端口 ${PORT} 还被占着（旧的 HiveLAN 没停下来，或别的程序在用）。没有做任何改动。"
+  if [ "$HAS_MAINT" = 1 ]; then
+    MAINT=1
+    "$TMP/hivelan" maintenance on || die "暂时不能维护，请等活都结束再试。"
+  else
+    say "旧版暂时不能锁住接活和设置。升级期间请勿派活或改设置，停机前会再检查一次。"
+  fi
+  init_install "$TMP/hivelan" --check || die "设置或接活情况有变化，已暂停安装。"
 fi
 
-# 从这里开始改动了这台电脑：任何一步失败都恢复
-cp "$TMP/hivelan" "$BIN/.hivelan.new" || restore
-mv "$BIN/.hivelan.new" "$HV" || restore
+stage "正在备份"
+if [ "$HAD_OLD" = 1 ]; then cp -p "$HV" "$BK/hivelan" || die "备份原来的程序失败"; fi
+if [ "$HAD_CFG" = 1 ]; then cp -p "$STATE/config.json" "$BK/config.json" || die "备份原来的设置失败"; fi
+if [ -f "$PLIST" ]; then cp -p "$PLIST" "$BK/agent.plist" || die "备份开机启动设置失败"; fi
+if [ "$HAD_OLD" = 1 ] && [ "$HAD_CFG" = 1 ]; then
+  touch "$BK/.hivelan-backup-complete" || die "没能记下备份完成"
+fi
+if [ "$WAS_RUNNING" = 1 ]; then
+  stage "正在停止旧后台"
+  RECOVER=1
+  "$TMP/hivelan" down || die "没能确认旧版已停止。"
+  MAINT=0
+fi
+wait_port_free || die "网页端口还被占着，不能替换程序。"
+stage "正在替换程序和设置"
+RECOVER=1
+CHANGED=1
+cp "$TMP/hivelan" "$BIN/.hivelan.new" && mv "$BIN/.hivelan.new" "$HV" || die "替换程序失败"
 say "已安装到 ~/.local/bin/hivelan（$("$HV" version)）"
-"$HV" init ${ARGS[@]+"${ARGS[@]}"} || restore
+init_install "$HV" || die "保存设置失败"
 if [ "$SHOULD_RUN" = 1 ]; then
+  stage "正在启动和核对新版"
   START_ATTEMPTED=1
-  "$HV" up || restore
+  "$HV" up || die "启动新版失败"
   GOTB=""
-  for _ in $(seq 1 20); do GOTB=$(running_build) && [ -n "$GOTB" ] && break; sleep 0.5; done
-  if [ "$GOTB" != "$BUILD" ]; then
-    say "出错了：启动后运行的是「${GOTB:-没有在运行}」，不是刚装的 ${BUILD}"
-    restore
-  fi
+  for _ in $(seq 1 20); do GOTB=$(running_build) && [ "$GOTB" = "$BUILD" ] && break; sleep 0.5; done
+  [ "$GOTB" = "$BUILD" ] || die "没能确认运行的是刚装的版本"
 else
   say "升级完成，HiveLAN 仍然停着，也没有设置开机启动。想用时请运行 hivelan up。"
 fi
-
-# 装好了：只留最近 3 份备份
-ls -1d "$STATE"/install-backup-* 2>/dev/null | sort -r | tail -n +4 | while read -r old; do rm -rf "$old"; done
+RECOVER=0
+rm -f "$STAGE"
+# 只统计安装器已完成的备份。保留手动备份、残缺备份和旧版没有标记的目录。
+backups=()
+for old in "$STATE"/install-backup-*; do
+  if [ -d "$old" ] && [ ! -L "$old" ] && [ -f "$old/.hivelan-backup-complete" ] &&
+     [ -x "$old/hivelan" ] && [ -f "$old/config.json" ]; then
+    backups+=("$old")
+  fi
+done
+for ((i=0; i<${#backups[@]}-3; i++)); do rm -rf "${backups[i]}"; done
 
 # ---------- 4. 让这台电脑上的 AI 以后自己会派活：放一份说明书（skill；失败不影响使用） ----------
 skill_hash() { shasum -a 256 < "$1" | cut -d' ' -f1; }
@@ -223,6 +299,7 @@ known_skill() {
   fi
   # 早期安装没记哈希，只认仓库中这几版原样的说明书。
   case "$hash" in
+    26dc5a8ac6dddbd2c9d7b7afd42590a43f3f7adee5e929b7f519910e613f9723) return 0 ;; # 上一版
     6ba22132d032d5238b0af00f329f9d668450ae4bac6b7028d1f0334bd554e8d7) return 0 ;; # 3bc7825
     283a006a4912b84fd1f9fa2a0d5d739a05debd3afa7cda2f1889c29f113e9124) return 0 ;; # 56a40bf
     1dc7062658650d2641ded904b842b600be099a0e0a590f0484d7b5f020ec2923) return 0 ;; # 7aa9d71

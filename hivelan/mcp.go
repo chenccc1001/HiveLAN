@@ -35,12 +35,12 @@ var mcpTools = []map[string]any{
 		"description": "Run a task with a coding agent on ANOTHER of the user's computers. Use it when the user asks to run something elsewhere, to offload heavy or long work, or to get an independent second opinion.\n" +
 			"- The remote agent sees nothing from this conversation or this computer. Write a complete, self-contained prompt.\n" +
 			"- Where it works: a fresh empty folder by default; 'repo' (+ optional 'commit') to clone a git repository at an exact version; or 'project' for a folder the other computer has registered. Uncommitted local changes are NOT sent: if they matter, tell the user and ask before you commit or push anything.\n" +
-			"- mode='review' asks for an independent read-only judgment. In review mode pass only the original question and materials. NEVER include your own conclusion, expected answer or opinion in the prompt, or the review is no longer independent.\n" +
+			"- mode='review' asks for an independent judgment. Codex and Claude use read-only review. Experimental Antigravity cannot guarantee read-only access. In review mode pass only the original question and materials. NEVER include your own conclusion, expected answer or opinion in the prompt, or the review is no longer independent.\n" +
 			"- computer='auto' (default) picks the least busy OTHER computer and never silently falls back to this one.\n" +
 			"Returns a job id immediately. Then call hivelan_job until the status is done/failed/canceled.",
 		"inputSchema": map[string]any{"type": "object", "required": []string{"prompt"}, "properties": map[string]any{
 			"prompt":               map[string]any{"type": "string", "description": "Complete instructions (task mode) or the original question and materials (review mode)."},
-			"mode":                 map[string]any{"type": "string", "enum": []string{"task", "review"}, "description": "task (default) or review (independent, read-only)."},
+			"mode":                 map[string]any{"type": "string", "enum": []string{"task", "review"}, "description": "task (default) or review (independent, requests read-only access)."},
 			"computer":             map[string]any{"type": "string", "description": "'auto' (default: least busy other computer), 'local', or a name/id from hivelan_computers."},
 			"agent":                map[string]any{"type": "string", "enum": []string{"auto", "codex", "claude", "antigravity"}, "description": "Default auto."},
 			"repo":                 map[string]any{"type": "string", "description": "Optional git URL to clone first (the other computer must be able to access it)."},
@@ -254,6 +254,9 @@ func mcpCall(name string, args json.RawMessage) (string, error) {
 
 func formatJob(j Job) string {
 	var b strings.Builder
+	if j.Warning != "" {
+		fmt.Fprintf(&b, "⚠ WARNING（请务必转告用户，即使状态为 done） %s\n", j.Warning)
+	}
 	fmt.Fprintf(&b, "status: %s", j.Status)
 	if j.Error != "" {
 		fmt.Fprintf(&b, " (%s)", j.Error)
@@ -278,9 +281,6 @@ func formatJob(j Job) string {
 	}
 	if j.Changes != "" {
 		fmt.Fprintf(&b, "changed files (stay on that computer):\n%s\n", j.Changes)
-	}
-	if j.Warning != "" {
-		fmt.Fprintln(&b, j.Warning)
 	}
 	fmt.Fprintf(&b, "result:\n%s\n", j.Result)
 	if j.Status != "done" {

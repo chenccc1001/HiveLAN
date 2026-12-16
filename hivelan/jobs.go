@@ -26,7 +26,7 @@ import (
 type JobRequest struct {
 	Agent     string `json:"agent"`                // codex / claude
 	Prompt    string `json:"prompt"`               // 要干的活（独立评审时是"原始问题和材料"）
-	Mode      string `json:"mode,omitempty"`       // task（默认）/ review：独立评审，只读、不带派活方的结论
+	Mode      string `json:"mode,omitempty"`       // task（默认）/ review：独立评审，要求只读，不带派活方的结论
 	Repo      string `json:"repo,omitempty"`       // 可选：先 git clone 这个仓库
 	Commit    string `json:"commit,omitempty"`     // 可选：配合 repo，检出这个版本
 	Project   string `json:"project,omitempty"`    // 可选：在接活电脑登记过的项目里干
@@ -60,13 +60,15 @@ func (j *Job) active() bool {
 }
 
 type JobRunner struct {
-	cfg     *Config
-	dir     string // 任务记录文件夹，创建时定下来，之后不再随环境变化
-	mu      sync.Mutex
-	jobs    map[string]*Job
-	cancel  map[string]context.CancelFunc
-	pgids   map[string]int         // 正在运行的活 → 进程组编号（统计占用用）
-	writers map[string]os.FileInfo // 正在改项目的任务编号 → 文件夹，别名和软链接也只占一份
+	cfg      *Config
+	dir      string // 任务记录文件夹，创建时定下来，之后不再随环境变化
+	mu       sync.Mutex
+	jobs     map[string]*Job
+	requests map[string]string // 来源和请求编号 → 任务编号，先于任务记录落盘
+	indexErr error
+	cancel   map[string]context.CancelFunc
+	pgids    map[string]int         // 正在运行的活 → 进程组编号（统计占用用）
+	writers  map[string]os.FileInfo // 正在改项目的任务编号 → 文件夹，别名和软链接也只占一份
 }
 
 func NewJobRunner(cfg *Config) *JobRunner {
@@ -77,21 +79,90 @@ func NewJobRunner(cfg *Config) *JobRunner {
 
 func jobsDir() string { return filepath.Join(stateDir(), "jobs") }
 
+func requestKey(from, id string) string { return from + "\x00" + id }
+
+func (r *JobRunner) saveIndex() error {
+	b, err := json.Marshal(r.requests)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(filepath.Join(r.dir, "requests.idx"), b, 0600)
+}
+
 func (r *JobRunner) load() {
-	files, _ := filepath.Glob(filepath.Join(r.dir, "*.json"))
-	for _, f := range files {
-		b, err := os.ReadFile(f)
-		if err != nil {
+	r.requests = map[string]string{}
+	b, err := os.ReadFile(filepath.Join(r.dir, "requests.idx"))
+	if err == nil {
+		if json.Unmarshal(b, &r.requests) != nil || r.requests == nil {
+			r.indexErr = errors.New("任务编号表损坏")
+		}
+	} else if !os.IsNotExist(err) {
+		r.indexErr = err
+	}
+	entries, err := os.ReadDir(r.dir)
+	if err != nil && !os.IsNotExist(err) {
+		r.indexErr = err
+	}
+	indexed := map[string]string{}
+	for k, id := range r.requests {
+		if id == "" || indexed[id] != "" || !strings.Contains(k, "\x00") {
+			r.indexErr = errors.New("任务编号表有冲突")
+		}
+		indexed[id] = k
+	}
+	changed := false
+	for _, entry := range entries {
+		id, ok := strings.CutSuffix(entry.Name(), ".json")
+		if !ok {
 			continue
 		}
+		b, err := os.ReadFile(filepath.Join(r.dir, entry.Name()))
 		var j Job
-		if json.Unmarshal(b, &j) == nil && j.ID != "" {
-			if j.active() {
-				j.Status, j.Error = "failed", "HiveLAN 重启了，这个活被中断"
-				_ = r.saveCopy(j)
+		if err != nil || json.Unmarshal(b, &j) != nil || id == "" || j.ID != id || j.Status == "" ||
+			(indexed[id] != "" && indexed[id] != requestKey(j.FromID, j.Req.RequestID)) {
+			log.Printf("任务 %q 的记录坏了，保留原来的编号", id)
+			if indexed[id] == "" {
+				r.indexErr = errors.New("旧任务记录损坏，无法核对编号")
 			}
-			r.jobs[j.ID] = &j
+			continue
 		}
+		// 旧版没有单独的编号表，第一次读取时补齐。
+		if j.Req.RequestID != "" && indexed[id] == "" && r.requests != nil {
+			key := requestKey(j.FromID, j.Req.RequestID)
+			if r.requests[key] != "" {
+				r.indexErr = errors.New("任务编号重复")
+			} else {
+				r.requests[key] = id
+				changed = true
+			}
+		}
+		// 早期版本会把原始事件和诊断放进失败记录，不能再发给派活方。
+		if strings.EqualFold(j.Req.Agent, "antigravity") {
+			j.LogTail = ""
+			if j.Status != "done" {
+				j.Result = ""
+				if j.Warning != "" {
+					j.Warning = "这次执行有警告，请在接活的电脑上核对实际完成的内容"
+				}
+				if j.Error != errStuck.Error() {
+					j.Error = "Antigravity 没有完成任务，请在接活的电脑上查看"
+				}
+				if j.Status == "canceled" {
+					j.Error = "被取消"
+				}
+			}
+		}
+		if j.active() {
+			j.Status, j.Error = "failed", "HiveLAN 重启了，这个活被中断"
+			_ = r.saveCopy(j)
+		}
+		r.jobs[id] = &j
+	}
+	if changed && r.indexErr == nil {
+		r.indexErr = r.saveIndex()
+	}
+	if r.indexErr != nil {
+		log.Printf("暂时不能核对任务编号：%v", r.indexErr)
 	}
 }
 
@@ -167,12 +238,14 @@ func (r *JobRunner) Submit(req JobRequest, from Caller, info Info) (Job, error) 
 	j := &Job{ID: id, Computer: info.Name, ComputerID: info.ID, Req: req, FromID: from.ID, FromName: from.Name, Status: "queued",
 		WorkDir: filepath.Join(r.cfg.WorkDir, id), WorkKind: "new", Created: time.Now(), ExitCode: -1}
 	var project os.FileInfo
+	var registered string
 	switch {
 	case req.Project != "":
 		d, ok := r.cfg.projectDir(req.Project)
 		if !ok {
 			return Job{}, fmt.Errorf("这台电脑没有登记叫 %q 的项目", req.Project)
 		}
+		registered = d
 		real, err := filepath.EvalSymlinks(d)
 		if err != nil {
 			return Job{}, fmt.Errorf("打不开项目 %q 的文件夹", req.Project)
@@ -187,38 +260,57 @@ func (r *JobRunner) Submit(req JobRequest, from Caller, info Info) (Job, error) 
 	}
 	// 去重检查和占位在同一把锁里完成：同时到达的相同请求只会有一个真正开干。
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.cfg.mu.Lock()
+	defer r.cfg.mu.Unlock()
+	if r.cfg.maintenance {
+		return Job{}, errMaintenance
+	}
+	if !(info.local && info.ID == from.ID && from.ID != "") && !r.cfg.canAcceptLocked(from.ID) {
+		return Job{}, errors.New("这台电脑已不再接受你派来的活，请检查配对和互派设置")
+	}
+	if project != nil && r.cfg.Projects[req.Project] != registered {
+		return Job{}, errors.New("项目登记已变化，请重新检查")
+	}
+	key := requestKey(from.ID, req.RequestID)
 	if req.RequestID != "" {
-		for _, old := range r.jobs {
-			if old.FromID == from.ID && old.Req.RequestID == req.RequestID {
-				c := *old
-				r.mu.Unlock()
-				if c.Req.Prompt != req.Prompt || c.Req.Agent != req.Agent || c.Req.Mode != req.Mode ||
-					c.Req.Repo != req.Repo || c.Req.Commit != req.Commit || c.Req.Project != req.Project {
-					return Job{}, errors.New("这个 request_id 已经用在另一个内容不同的活上了")
-				}
-				return c, nil
+		if oldID, ok := r.requests[key]; ok {
+			old := r.jobs[oldID]
+			if old == nil || old.FromID != from.ID || old.Req.RequestID != req.RequestID {
+				return Job{}, errors.New("这个活的记录坏了，不会重复做")
 			}
+			if old.Req != req {
+				return Job{}, errors.New("这个 request_id 已经用在另一个内容不同的活上了")
+			}
+			return *old, nil
+		}
+		if r.indexErr != nil {
+			return Job{}, errors.New("任务记录损坏，无法核对编号，为避免重复做已暂停接活")
 		}
 	}
-	writing := project != nil && req.Mode != "review"
+	writing := project != nil && (req.Mode != "review" || req.Agent == "antigravity")
 	if writing {
 		for _, dir := range r.writers {
 			if os.SameFile(project, dir) {
-				r.mu.Unlock()
 				return Job{}, errors.New("这个项目已经有一个活在改，等它做完再派")
 			}
 		}
 	}
 	info.Running, info.MaxJobs = len(r.cancel), r.cfg.MaxJobs
-	info.Paused = info.Paused || r.cfg.isPaused()
+	info.Paused = info.Paused || r.cfg.Paused
 	if ok, why := info.usable(req.Agent); !ok {
-		r.mu.Unlock()
 		return Job{}, errors.New(why)
 	}
 	// 先写盘再登记，整个过程持锁：同时到达的重复请求要等这里有结论，不会先拿到"成功"
 	snap := *j
+	if req.RequestID != "" {
+		r.requests[key] = id
+		if err := r.saveIndex(); err != nil {
+			delete(r.requests, key)
+			return Job{}, errors.New("保存任务编号失败，没有接活：" + err.Error())
+		}
+	}
 	if err := r.saveCopy(snap); err != nil {
-		r.mu.Unlock()
 		return Job{}, errors.New("记录不下这个活（磁盘满了？）：" + err.Error())
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(r.cfg.JobMins)*time.Minute)
@@ -236,7 +328,7 @@ func (r *JobRunner) Submit(req JobRequest, from Caller, info Info) (Job, error) 
 		}
 		cancel()
 	}
-	r.mu.Unlock()
+
 	go func() {
 		defer func() {
 			r.mu.Lock()
@@ -272,6 +364,9 @@ func (r *JobRunner) Cancel(id string) bool {
 // runPG 在独立进程组里运行命令（git 和 agent 都用它）：取消/超时先 SIGTERM、10 秒后 SIGKILL；
 // 收尾时把记下来的整棵进程树都停掉。只停"编号和启动时间都对得上"的进程，避免误杀编号被复用的别的程序。
 func runPG(ctx, cleanup context.Context, cmd *exec.Cmd, onStart func(pgid int)) (<-chan struct{}, error) {
+	if cleanup.Err() != nil {
+		return nil, cleanup.Err()
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -600,8 +695,30 @@ func (r *JobRunner) run(ctx, cleanup context.Context, j *Job) {
 		pending, err = runPG(ctx, cleanup, c, r.track(j.ID))
 		return err
 	}
+	var result, warning, changes string
+	finish := func(code int, msg string) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if msg != errStuck.Error() {
+			msg = or(r.stopReason(ctx), msg)
+		}
+		now := time.Now()
+		j.Result, j.Warning, j.Changes = result, warning, changes
+		j.Finished, j.ExitCode, j.Error = &now, code, msg
+		switch msg {
+		case "被取消":
+			j.Status = "canceled"
+		case "":
+			j.Status = "done"
+		default:
+			j.Status = "failed"
+		}
+		if err := r.saveCopy(*j); err != nil {
+			log.Printf("保存任务结果失败：%v", err)
+		}
+	}
 	if why := r.stopReason(ctx); why != "" { // 拿到位置的同时被取消了
-		r.finish(j, -1, why)
+		finish(-1, why)
 		return
 	}
 
@@ -614,7 +731,7 @@ func (r *JobRunner) run(ctx, cleanup context.Context, j *Job) {
 	})
 	logf, err := os.OpenFile(filepath.Join(r.dir, j.ID+".log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
-		r.finish(j, -1, "写日志失败："+err.Error())
+		finish(-1, "写日志失败："+err.Error())
 		return
 	}
 	defer logf.Close()
@@ -623,7 +740,7 @@ func (r *JobRunner) run(ctx, cleanup context.Context, j *Job) {
 
 	if j.WorkKind != "project" {
 		if err := os.MkdirAll(j.WorkDir, 0o700); err != nil {
-			r.finish(j, -1, "建工作文件夹失败："+err.Error())
+			finish(-1, "建工作文件夹失败："+err.Error())
 			return
 		}
 	}
@@ -634,25 +751,47 @@ func (r *JobRunner) run(ctx, cleanup context.Context, j *Job) {
 	}
 	if j.WorkKind == "repo" {
 		if err := git("clone", "--", j.Req.Repo, "."); err != nil {
-			r.finish(j, -1, or(stuckMsg(err), r.stopReason(ctx), "git clone 失败：这台电脑能访问这个仓库吗？"))
+			finish(-1, or(stuckMsg(err), r.stopReason(ctx), "git clone 失败：这台电脑能访问这个仓库吗？"))
 			return
 		}
 		if j.Req.Commit != "" {
 			if err := git("checkout", "--detach", j.Req.Commit); err != nil {
-				r.finish(j, -1, or(stuckMsg(err), r.stopReason(ctx), "仓库里找不到版本 "+j.Req.Commit+"（还没推上去？）"))
+				finish(-1, or(stuckMsg(err), r.stopReason(ctx), "仓库里找不到版本 "+j.Req.Commit+"（还没推上去？）"))
 				return
 			}
 		}
 	}
-	headCtx, stopHead := context.WithTimeout(ctx, 10*time.Second)
-	head := gitOut(headCtx, j.WorkDir, "rev-parse", "HEAD")
-	stopHead()
+	// 查版本和改动也要监管子进程，收尾超时后继续占住名额。
+	gitOut := func(parent context.Context, args ...string) (string, error) {
+		if _, err := os.Stat(filepath.Join(j.WorkDir, ".git")); err != nil {
+			if os.IsNotExist(err) && j.WorkKind == "new" {
+				return "", nil
+			}
+			return "", err
+		}
+		query, stop := context.WithTimeout(parent, 10*time.Second)
+		defer stop()
+		c := exec.Command("git", args...)
+		var out gitOutput
+		c.Dir, c.Env, c.Stdout, c.Stderr = j.WorkDir, env, &out, logf
+		var err error
+		pending, err = runPG(query, cleanup, c, r.track(j.ID))
+		if err != nil {
+			return "", err
+		}
+		return strings.TrimSpace(out.buf.String()), query.Err()
+	}
+	head, headErr := gitOut(ctx, "rev-parse", "HEAD")
+	if errors.Is(headErr, errStuck) {
+		finish(-1, errStuck.Error())
+		return
+	}
 	if why := r.stopReason(ctx); why != "" {
-		r.finish(j, -1, why)
+		finish(-1, why)
 		return
 	}
 	if j.Req.Commit != "" && !strings.HasPrefix(head, strings.ToLower(j.Req.Commit)) {
-		r.finish(j, -1, "检出的版本和要求的不一致")
+		finish(-1, "检出的版本和要求的不一致")
 		return
 	}
 	r.update(j, func() { j.Head = head })
@@ -690,7 +829,7 @@ func (r *JobRunner) run(ctx, cleanup context.Context, j *Job) {
 	outPath := filepath.Join(r.dir, j.ID+".out")
 	outF, err := os.OpenFile(outPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
-		r.finish(j, -1, "写日志失败："+err.Error())
+		finish(-1, "写日志失败："+err.Error())
 		return
 	}
 	defer outF.Close()
@@ -699,7 +838,7 @@ func (r *JobRunner) run(ctx, cleanup context.Context, j *Job) {
 	cmd.Stdout, cmd.Stderr = outF, logf
 	werr := run(cmd)
 	if werr != nil && cmd.Process == nil { // 根本没启动起来
-		r.finish(j, -1, or(r.stopReason(ctx), "启动 "+j.Req.Agent+" 失败："+werr.Error()))
+		finish(-1, or(r.stopReason(ctx), "启动 "+j.Req.Agent+" 失败："+werr.Error()))
 		return
 	}
 	code := 0
@@ -711,10 +850,10 @@ func (r *JobRunner) run(ctx, cleanup context.Context, j *Job) {
 		}
 	}
 	if errors.Is(werr, errStuck) {
-		r.finish(j, code, errStuck.Error())
+		finish(code, errStuck.Error())
 		return
 	}
-	var result, warning, agyErr string
+	var agyErr string
 	if j.Req.Agent == "antigravity" {
 		result, warning, agyErr = agyResult(cleanup, outPath)
 		if agyErr == "" && warning == "" && cleanup.Err() == nil && agySkipped(tailFile(logf.Name(), 200)) {
@@ -722,25 +861,21 @@ func (r *JobRunner) run(ctx, cleanup context.Context, j *Job) {
 		}
 	} else if cleanup.Err() == nil {
 		result = strings.TrimSpace(tailFile(outPath, 4000))
-		if b, e := os.ReadFile(lastMsg); e == nil && strings.TrimSpace(string(b)) != "" {
-			result = strings.TrimSpace(string(b))
+		if last := strings.TrimSpace(tailFile(lastMsg, 64<<10)); last != "" {
+			result = last
 		}
 	}
 	if len(result) > 20000 {
 		result = "…" + result[len(result)-20000:]
 	}
-	// 正常查询最多等 10 秒。取消后只用收尾剩下的时间，查询中途取消也受同一截止时间约束。
-	statusCtx := cleanup
-	if ctx.Err() == nil {
-		var stopStatus context.CancelFunc
-		statusCtx, stopStatus = context.WithTimeout(cleanup, 10*time.Second)
-		defer stopStatus()
+	changes, statusErr := gitOut(cleanup, "status", "--short")
+	if statusErr != nil {
+		changes = "没能检查改动，请在接活的电脑上查看"
 	}
-	changes := gitOut(statusCtx, j.WorkDir, "status", "--short")
 	if len(changes) > 4000 {
 		changes = changes[:4000] + "\n…"
 	}
-	msg := r.stopReason(ctx)
+	msg := stuckMsg(statusErr)
 	if msg == "" && agyErr != "" {
 		msg = agyErr
 	}
@@ -750,38 +885,17 @@ func (r *JobRunner) run(ctx, cleanup context.Context, j *Job) {
 			msg = "Antigravity 意外退出，请在接活的电脑上检查是否已登录"
 		}
 	}
-	r.update(j, func() { j.Result, j.Warning, j.Changes = result, warning, changes })
-	r.finish(j, code, msg)
+	finish(code, msg)
 }
 
-// gitOut 在 git 目录里跑一条只读命令（沿用调用方的截止时间）；不是 git 目录就返回空。
-func gitOut(ctx context.Context, dir string, args ...string) string {
-	if ctx.Err() != nil || !fileExists(filepath.Join(dir, ".git")) {
-		return ""
-	}
-	c := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-	c.Env = cleanEnv()
-	c.WaitDelay = 100 * time.Millisecond // 防止子进程一直占着输出管道
-	b, err := c.Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(b))
-}
+// 只保存够显示的部分，其余输出继续读完，避免堵住 Git。
+type gitOutput struct{ buf bytes.Buffer }
 
-func (r *JobRunner) finish(j *Job, code int, errMsg string) {
-	now := time.Now()
-	r.update(j, func() {
-		j.Finished, j.ExitCode, j.Error = &now, code, errMsg
-		switch {
-		case errMsg == "被取消":
-			j.Status = "canceled"
-		case errMsg != "":
-			j.Status = "failed"
-		default:
-			j.Status = "done"
-		}
-	})
+func (o *gitOutput) Write(p []byte) (int, error) {
+	if n := 4096 - o.buf.Len(); n > 0 {
+		o.buf.Write(p[:min(n, len(p))])
+	}
+	return len(p), nil
 }
 
 // Get 查一个活；owner 不为空时只有派活的那台电脑能看。

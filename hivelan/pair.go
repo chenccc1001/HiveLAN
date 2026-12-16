@@ -209,8 +209,8 @@ func cleanRepoURL(u string) string {
 func (d *Daemon) installSentence(invite string) (string, string) {
 	repo := d.repoURL()
 	say := fmt.Sprintf("帮我安装 HiveLAN，邀请码 %s ，仓库 %s （照仓库里 SKILL.md 的说明做）", invite, repo)
-	// 上次装到一半（源码已经下好了）也能直接重来：有就更新，没有才下载
-	cmd := fmt.Sprintf("{ git -C ~/HiveLAN-src pull -q --ff-only 2>/dev/null || git clone %s ~/HiveLAN-src; } && bash ~/HiveLAN-src/scripts/install.sh --invite %s", repo, invite)
+	// 先下载到全新的文件夹，等终端提示后再粘贴整句邀请，不把密钥留在命令历史里。
+	cmd := fmt.Sprintf(`(src=$(mktemp -d) && trap 'rm -rf "$src"' EXIT && git clone --branch main --single-branch -- '%s' "$src" && bash "$src/scripts/install.sh" --invite-stdin)`, repo)
 	return say, cmd
 }
 
