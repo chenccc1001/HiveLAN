@@ -516,6 +516,9 @@ func (r *JobRunner) SubmitGeneration(req JobRequest, from Caller, info Info, gen
 	if r.cfg.maintenance {
 		return Job{}, errMaintenance
 	}
+	if err := r.cfg.refreshLocked(); err != nil {
+		return Job{}, err
+	}
 	if !(info.local && info.ID == from.ID && from.ID != "") && !r.cfg.canAcceptLocked(from.ID) {
 		return Job{}, errors.New("这台电脑已不再接受你派来的活，请检查配对和互派设置")
 	}

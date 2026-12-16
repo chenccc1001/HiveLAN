@@ -197,7 +197,7 @@ same_v2_config() {
 }
 config_conflict() {
   case "$PHASE" in
-    stopping|replacing|restarting) RECOVERY_NEXT="$RECOVERY_CMD --keep-current" ;;
+    stopping|replacing|restarting|installed) RECOVERY_NEXT="$RECOVERY_CMD --keep-current" ;;
   esac
   say "设置有变化或无法核实，已暂停恢复。请复制给 AI 核对最新设置和解绑决定。"
   return 1
@@ -320,7 +320,7 @@ stop_pending() {
 }
 
 verify_new() {
-  local status details pid ready END_TIME="${END_TIME:-$(deadline 12)}"
+  local status details pid ready sid END_TIME="${END_TIME:-$(deadline 12)}"
   [ -n "$END_TIME" ] || return 1
   details=$(launch_query print "$TARGET" 2>/dev/null) && own_service "$details" || return 1
   status=$(service_status) || return 1
@@ -333,6 +333,10 @@ verify_new() {
   [ "$(printf '%s' "$status" | status_field build)" = "$BUILD" ] &&
     [ "$(printf '%s' "$status" | status_field role)" = "$EXPECTED" ] &&
     [ "$(printf '%s' "$status" | status_field maintenance)" = "$1" ] || return 1
+  # 维护中设置尚未交给后台修改。核对启动时实际载入的邀请，解除维护后可能已经配好。
+  if [ "$1" = true ] && [ -f "$PENDING" ] && sid=$(status_field invite.sid < "$STATE/config.json"); then
+    [ "$(printf '%s' "$status" | status_field invite_sid)" = "$sid" ] || return 1
+  fi
   # 已验收的旧版可能没有这个字段，不能卡住清理。
   if ready=$(printf '%s' "$status" | status_field records_ready); then
     [ "$ready" = true ]
@@ -465,13 +469,14 @@ complete_stage() {
   rmdir "$BK" 2>/dev/null || true
 }
 
-# 仅处理未验收的安装。保留现场和当前程序，绝不重启。
+# 仅处理尚未启动新版或已停稳的安装。保留现场和当前程序，绝不重启。
 # 先把阶段记录硬链接到备份。清理中断时，普通恢复也必须续办停机。
 keep_current() {
   local archive="$BK/install-stage.kept"
   [ "$HAD_CFG" = 1 ] || { [ "$FORMAT" = v3 ] && [ "$PHASE" = replacing ] && [ "$BEFORE" = absent ]; } || return 1
   case "$PHASE" in
     stopping) [ -f "$BK/resume-legacy" ] || return 1 ;;
+    installed) [ "$WAS_RUNNING" = 0 ] || return 1 ;;
     replacing|restarting) ;;
     *) return 1 ;;
   esac
@@ -728,6 +733,8 @@ printf '%s\n' "$BUILD" > "$PENDING.tmp" && mv "$PENDING.tmp" "$PENDING" || die "
 PREP="$BK/prepare"
 mkdir -m 700 "$PREP" || die "建不了设置暂存目录"
 if [ "$HAD_CFG" = 1 ]; then cp -p "$BK/config.json" "$PREP/config.json" || die "暂存设置失败"; fi
+# init 只改暂存设置，撤销与重置记录和正式启动读同一份。
+ln -s ../../revoked "$PREP/revoked" && ln -s ../../mesh-revoked "$PREP/mesh-revoked" || die "无法核对撤销记录"
 HIVELAN_HOME="$PREP" init_install "$CLIENT" || die "生成设置失败"
 PLANNED=$(config_digest "$PREP/config.json") && [ "$PLANNED" != absent ] || die "读不了新设置"
 stage replacing || die "记不下新设置摘要"
@@ -737,7 +744,7 @@ check_config - || exit 1
 if [ "$HAD_CFG" = 1 ]; then save_displaced "$BK/config.before-replace" "$BEFORE" || exit 1; fi
 publish_config "$PREP/config.json" && rm "$PREP/config.json" || die "保存设置失败"
 [ "$(config_digest "$STATE/config.json")" = "$PLANNED" ] || { config_conflict; exit 1; }
-rmdir "$PREP" || die "清理暂存目录失败"
+rm "$PREP/revoked" "$PREP/mesh-revoked" && rmdir "$PREP" || die "清理暂存目录失败"
 if [ "$SHOULD_RUN" = 1 ]; then
   stage starting || die "记不下启动进度"
   "$HV" up || die "启动新版失败"

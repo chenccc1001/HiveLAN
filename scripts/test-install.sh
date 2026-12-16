@@ -34,6 +34,7 @@ import (
 	"bytes"
 	"os"
 	"os/exec"
+	"syscall"
 	"testing"
 )
 
@@ -45,16 +46,24 @@ func TestDownLegacyUnpair(t *testing.T) {
 			t.Setenv("HIVELAN_HOME", home)
 			before := []byte(`{"role":"helper","main_id":"main","bound_sid":"first","web_port":0,"paused":true}`)
 			next := bytes.Replace(before, []byte("true"), []byte("false"), 1)
-			if err := os.WriteFile(configPath(), before, 0600); err != nil { t.Fatal(err) }
+			if err := os.WriteFile(configPath(), before, 0600); err != nil {
+				t.Fatal(err)
+			}
 			release, err := lockSettings("down")
-			if err != nil { t.Fatal(err) }
+			if err != nil {
+				t.Fatal(err)
+			}
 			defer release()
 			out, unpair := exec.Command("../client-"+rev, "unpair").CombinedOutput()
 			after, err := os.ReadFile(configPath())
-			if err != nil { t.Fatal(err) }
+			if err != nil {
+				t.Fatal(err)
+			}
 			resume := restoreLegacyPause(before, next)
 			got, err := os.ReadFile(configPath())
-			if err != nil { t.Fatal(err) }
+			if err != nil {
+				t.Fatal(err)
+			}
 			if rev == "00e0908" {
 				if unpair == nil || !bytes.Contains(out, []byte("安装")) || resume != nil || !bytes.Equal(got, next) {
 					t.Fatal("新版未按锁互斥或暂停开关没恢复")
@@ -65,8 +74,78 @@ func TestDownLegacyUnpair(t *testing.T) {
 		})
 	}
 }
+
+// 旧版依次读取本机客户端设置、停机检查、解绑副本。最后一次读到完整内容后
+// 暂不给 EOF，等新版验收并退出维护才让原版 CLI 继续执行 Save。
+func TestLateLegacyUnpair(t *testing.T) {
+	for _, rev := range []string{"236e1a0", "3bc7825"} {
+		t.Run(rev, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("HIVELAN_HOME", home)
+			before := []byte(`{"schema":7,"role":"helper","main_id":"main","bound_sid":"first","web_port":0}`)
+			path := configPath()
+			must := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			must(syscall.Mkfifo(path, 0600))
+			cmd := exec.Command("../client-"+rev, "unpair")
+			must(cmd.Start())
+			defer cmd.Process.Kill()
+			for i := 0; i < 3; i++ {
+				pipe, err := os.OpenFile(path, os.O_WRONLY, 0)
+				must(err)
+				_, err = pipe.Write(before)
+				must(err)
+				must(os.Remove(path))
+				if i < 2 {
+					must(syscall.Mkfifo(path, 0600))
+					must(pipe.Close())
+					continue
+				}
+				must(os.WriteFile(path, before, 0600))
+				cfg, err := loadConfig()
+				must(err)
+				runner := NewJobRunner(cfg)
+				must(runner.maintain(true))
+				if !cfg.canAcceptFrom("main") {
+					t.Fatal("验收前绑定无效")
+				}
+				must(runner.maintain(false))
+				must(pipe.Close())
+				must(cmd.Wait())
+				after, err := os.ReadFile(path)
+				must(err)
+				if bytes.Contains(after, []byte("main_id")) {
+					t.Fatal("旧版没有解除")
+				}
+				if rev == "236e1a0" && cfg.setPaused(true) == nil {
+					t.Fatal("保存覆盖了迟到的解绑")
+				}
+				_, err = runner.Submit(JobRequest{Agent: "codex", Prompt: "demo"}, Caller{ID: "main"}, Info{})
+				if err == nil || cfg.canAcceptFrom("main") || cfg.snapshot().MainID != "" {
+					t.Fatal("迟写后仍保留授权")
+				}
+				got, err := os.ReadFile(path)
+				must(err)
+				if !bytes.Equal(got, after) {
+					t.Fatal("旧绑定被写回")
+				}
+				must(cfg.setPaused(true))
+				again, err := loadConfig()
+				must(err)
+				if again.MainID != "" || !again.Paused {
+					t.Fatal("重启未保留解绑")
+				}
+			}
+		})
+	}
+}
 TEST
-(cd "$base/current" && "$real_go" test -count=1 -v -run '^TestDownLegacyUnpair$' .)
+(cd "$base/current" && "$real_go" test -count=1 -v -timeout 45s -run '^Test(Down|Late)LegacyUnpair$' .)
 export PATH="$base/bin:/usr/bin:/bin"
 mkdir "$base/bin"
 cat > "$base/bin/go" <<'GO'
@@ -117,7 +196,7 @@ case "$scenario:$2" in
     kill -KILL "$PPID"; exit 1 ;;
 esac
 case "$scenario:$1" in
-  early_backup:-f|early_stopping:-f|no_plist:-f)
+  early_backup:-f|early_stopping:-f|early_installed:-f|no_plist:-f)
     phase=${scenario#early_}
     if [ "$scenario" = no_plist ]; then phase=stopping; fi
     if [ "$3" = "$HIVELAN_HOME/install-stage" ] && [ "$(sed -n '2p' "$2")" = "$phase" ] && [ ! -e "$HOME/interrupted" ]; then
@@ -246,7 +325,7 @@ echo "安装锁写入失败后恢复、保留归属不明的旧锁，通过"
   echo "fresh_conflict 首次安装冲突后保留当前设置，通过"
 )
 
-for scenario in restart_cleanup records_error legacy_conflict early_checking early_backup early_stopping no_plist fresh_v2 cut_forward cut_rollback \
+for scenario in early_installed reset_invite wrong_sid restart_cleanup records_error legacy_conflict early_checking early_backup early_stopping no_plist fresh_v2 cut_forward cut_rollback \
   forward_unpair during_unpair cut_unpair old_unpair rollback_unpair invalid normal legacy legacy_change \
   race empty fresh replaced accepted busy bootout init_error stopped interrupted hung mismatch restart foreign; do
   export scenario HOME="$base/$scenario" HIVELAN_HOME="$base/$scenario/state"
@@ -266,6 +345,7 @@ case "$1" in
     fi
     echo "hivelan test $(cat "$HOME/build")" ;;
   init)
+    if [[ "$scenario" = reset_invite || "$scenario" = wrong_sid ]]; then HIVELAN_INSTALL=dev exec "$HOME/../client" "$@"; fi
     case "$*" in *--invite-stdin*) read -r invite; [ "$invite" = sample ] || exit 1;; esac
     case "$*" in *--check*) exit 0;; esac
     echo '{"role":"helper"}' > "$HIVELAN_HOME/config.json"
@@ -340,9 +420,11 @@ case "$1" in
         if [ "$scenario" = mismatch ]; then role=main; fi
         if [ "$scenario" = hung ]; then exit 1; fi
       fi
+      sid=""
+      if [ "$scenario" = reset_invite ]; then sid=1234abcd; fi
       ready=true
       if [ "$scenario" = records_error ]; then ready=false; fi
-      echo "{\"build\":\"$build\",\"role\":\"$role\",\"pid\":99999999,\"instance\":\"test\",\"maintenance_proto\":2,\"records_ready\":$ready,\"maintenance\":$maintenance}"
+      echo "{\"build\":\"$build\",\"role\":\"$role\",\"invite_sid\":\"$sid\",\"pid\":99999999,\"instance\":\"test\",\"maintenance_proto\":2,\"records_ready\":$ready,\"maintenance\":$maintenance}"
     fi ;;
 esac
 MOCK
@@ -358,7 +440,7 @@ MOCK
   if [[ "$scenario" != fresh* ]]; then
     cp "$HOME/mock" "$bin/hivelan"
     echo old > "$HIVELAN_HOME/config.json"
-    if [ "$scenario" != stopped ]; then echo old > "$HOME/live"; echo original > "$plist"; fi
+    if [[ "$scenario" != stopped && "$scenario" != early_installed ]]; then echo old > "$HOME/live"; echo original > "$plist"; fi
   fi
   if [[ "$scenario" = *_unpair ]]; then
     cp "$base/old-client" "$bin/hivelan"
@@ -393,10 +475,45 @@ MOCK
   fi
   args=()
   if [ "$scenario" = normal ] || [[ "$scenario" = fresh* ]]; then args+=(--invite-stdin); fi
+  input=sample
+  if [[ "$scenario" = reset_invite || "$scenario" = wrong_sid ]]; then
+    echo '{"role":"helper","main_id":"oldmain","bound_sid":"first","web_port":0}' > "$HIVELAN_HOME/config.json"
+    printf 'reset %032d\n' 1 > "$HIVELAN_HOME/revoked"
+    args+=(--invite-stdin)
+    input=$(/usr/bin/perl -e 'my $t=time+1200; my $s=""; while ($t) { $s=substr("0123456789abcdefghijklmnopqrstuvwxyz",$t%36,1).$s; $t=int($t/36) } printf "HL1.main.1234abcd.%032d.%s",1,$s')
+  fi
   rc=0
-  bash "$ROOT/scripts/install.sh" ${args[@]+"${args[@]}"} <<< sample > "$HOME/output" 2>&1 || rc=$?
+  bash "$ROOT/scripts/install.sh" ${args[@]+"${args[@]}"} <<< "$input" > "$HOME/output" 2>&1 || rc=$?
   stage="$HIVELAN_HOME/install-stage"
   case "$scenario" in
+    early_installed)
+      test "$rc" = 137
+      test "$(sed -n '2p' "$stage")" = installed
+      echo '{"role":"helper","paused":true}' > "$HOME/current"
+      cp "$HOME/current" "$HIVELAN_HOME/config.json"
+      if bash "$ROOT/scripts/install.sh" --recover > "$HOME/output"; then exit 1; fi
+      grep -q -- '--keep-current' "$HOME/output"
+      echo old > "$HOME/live"
+      if bash "$ROOT/scripts/install.sh" --recover --keep-current >/dev/null; then exit 1; fi
+      rm "$HOME/live"
+      bash "$ROOT/scripts/install.sh" --recover --keep-current >/dev/null
+      cmp "$HOME/current" "$HIVELAN_HOME/config.json"
+      cmp "$HOME/current" "$HIVELAN_HOME"/install-backup-*/config.kept
+      test ! -e "$stage" && test ! -e "$HOME/live" || exit 1
+      echo "$scenario 通过"
+      continue ;;
+    reset_invite|wrong_sid)
+      if [ "$scenario" = wrong_sid ]; then
+        test "$rc" != 0
+        grep -qx bootout "$HOME/calls"
+        grep -q oldmain "$HIVELAN_HOME/config.json"
+      else
+        test "$rc" = 0 || { cat "$HOME/output"; exit 1; }
+        test "$(plutil -extract invite.sid raw -o - "$HIVELAN_HOME/config.json")" = 1234abcd
+        test "$(plutil -extract pair_reset raw -o - "$HIVELAN_HOME/config.json")" = "$(printf '%032d' 1)"
+      fi
+      echo "$scenario 通过"
+      continue ;;
     restart_cleanup)
       test "$rc" = 137
       test "$(sed -n '2p' "$stage")" = restarting
