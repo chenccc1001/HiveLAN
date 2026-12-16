@@ -198,19 +198,16 @@ func (r *JobRunner) Submit(req JobRequest, from Caller, info Info) (Job, error) 
 		r.mu.Unlock()
 		return Job{}, errors.New(why)
 	}
+	// 先写盘再登记，整个过程持锁：同时到达的重复请求要等这里有结论，不会先拿到"成功"
+	snap := *j
+	if err := r.saveCopy(snap); err != nil {
+		r.mu.Unlock()
+		return Job{}, errors.New("记录不下这个活（磁盘满了？）：" + err.Error())
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(r.cfg.JobMins)*time.Minute)
 	r.jobs[id] = j
 	r.cancel[id] = cancel
-	snap := *j
 	r.mu.Unlock()
-	if err := r.saveCopy(snap); err != nil {
-		r.mu.Lock()
-		delete(r.jobs, id)
-		delete(r.cancel, id)
-		r.mu.Unlock()
-		cancel()
-		return Job{}, errors.New("记录不下这个活（磁盘满了？）：" + err.Error())
-	}
 	go r.run(ctx, j)
 	return snap, nil
 }
@@ -261,14 +258,22 @@ wait:
 		case <-tick.C:
 			tree.add(procTable(), pgid)
 		case <-ctx.Done():
+			// 主进程还没被回收，它的编号和进程组编号不会被别的程序占用：可以直接停，不依赖进程表
 			tree.add(procTable(), pgid)
+			_ = syscall.Kill(-pgid, syscall.SIGTERM)
 			tree.kill(syscall.SIGTERM)
 			select {
 			case werr = <-done:
 			case <-time.After(10 * time.Second):
 				tree.add(procTable(), pgid)
+				_ = syscall.Kill(-pgid, syscall.SIGKILL)
+				_ = cmd.Process.Kill()
 				tree.kill(syscall.SIGKILL)
-				werr = <-done
+				select {
+				case werr = <-done:
+				case <-time.After(30 * time.Second):
+					return errors.New("停不下来：进程一直不退出（已经强制结束，仍没有回应）")
+				}
 			}
 			break wait
 		}

@@ -256,6 +256,16 @@ func TestLocalWebAuth(t *testing.T) {
 	if r := get("/api/status", map[string]string{"X-HiveLAN-UI": k}, sess); r.StatusCode != 200 {
 		t.Fatal("网页带会话和页面口令应通过")
 	}
+	// 同一个浏览器再开一个标签页：新口令能用，旧标签页的口令也还能用
+	r2 := get("/login?t="+d.newTicket(), nil, sess)
+	k2 := r2.Header.Get("Location")[4:]
+	if len(r2.Cookies()) != 0 && r2.Cookies()[0].Value != sess.Value {
+		t.Fatal("已经有会话时应沿用它")
+	}
+	if k2 == k || get("/api/status", map[string]string{"X-HiveLAN-UI": k2}, sess).StatusCode != 200 ||
+		get("/api/status", map[string]string{"X-HiveLAN-UI": k}, sess).StatusCode != 200 {
+		t.Fatal("多个标签页应各有口令、互不顶掉")
+	}
 	req, _ := http.NewRequest("GET", srv.URL+"/", nil)
 	req.Host = "evil.example"
 	if resp, _ := http.DefaultClient.Do(req); resp.StatusCode != 403 {
@@ -339,7 +349,11 @@ func TestConfigRollbackOnSaveFailure(t *testing.T) {
 	t.Setenv("HIVELAN_HOME", dir)
 	cfg := tcfg(ConfigData{Name: "t", Role: "main", Projects: map[string]string{}})
 	add := func(id string) error {
-		return cfg.update(func(c *Config) error { c.Helpers = append(c.Helpers, TrustedDevice{ID: id}); c.GroupVer++; return nil })
+		return cfg.update(func(c *ConfigData) error {
+			c.Helpers = append(c.Helpers, TrustedDevice{ID: id})
+			c.GroupVer++
+			return nil
+		})
 	}
 	if err := add("A"); err != nil {
 		t.Fatal(err)
@@ -395,8 +409,22 @@ func TestJobAgentCannotChangeSettings(t *testing.T) {
 	req.Host = "127.0.0.1"
 	req.Header.Set("X-HiveLAN-Token", d.token)
 	req.Header.Set("X-HiveLAN-Job", "job-1")
-	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != 200 {
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != 200 {
 		t.Fatal("接活中的 agent 应能查看电脑情况")
+	}
+	b, _ := io.ReadAll(resp.Body)
+	if strings.Contains(string(b), `"projects":{"`) || strings.Contains(string(b), "auth_url\":\"http") {
+		t.Fatalf("接活中的 agent 不应看到项目路径和登录链接：%s", b)
+	}
+	for _, u := range []string{"/api/jobs", "/api/jobs/x/y/z"} {
+		req, _ := http.NewRequest("GET", srv.URL+u, nil)
+		req.Host = "127.0.0.1"
+		req.Header.Set("X-HiveLAN-Token", d.token)
+		req.Header.Set("X-HiveLAN-Job", "job-1")
+		if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != 403 {
+			t.Fatalf("接活中的 agent 不应列出所有活（%s）", u)
+		}
 	}
 }
 
@@ -524,14 +552,20 @@ func TestPairHandshake(t *testing.T) {
 	if code, _ := callAs(d.peerHelpers, main, `{"ver":2,"helpers":[{"id":"HELPER1"},{"id":"HLP2","name":"imac"}]}`); code != 200 {
 		t.Fatal("指挥电脑发来的名单应接受")
 	}
+	if d.cfg.canAcceptFrom("HLP2") || d.cfg.canDispatchTo("HLP2") {
+		t.Fatal("默认（没开高级设置）帮手之间不能互相派活")
+	}
+	if code, _ := callAs(d.peerHelpers, main, `{"ver":3,"mesh":true,"helpers":[{"id":"HELPER1"},{"id":"HLP2","name":"imac"}]}`); code != 200 {
+		t.Fatal("指挥电脑发来的名单应接受")
+	}
 	if !d.cfg.canAcceptFrom("HLP2") || !d.cfg.canDispatchTo("HLP2") || d.cfg.canDispatchTo("HELPER1") {
-		t.Fatal("同组帮手之间应能互相派活（不包括自己）")
+		t.Fatal("开了互相派活后，同组帮手之间应能互相派活（不包括自己）")
 	}
-	if code, _ := callAs(d.peerHelpers, main, `{"ver":1,"helpers":[]}`); code != 409 || !d.cfg.canAcceptFrom("HLP2") {
-		t.Fatal("比手里旧的名单不应覆盖")
+	if code, _ := callAs(d.peerHelpers, main, `{"ver":1,"mesh":true,"helpers":[]}`); code != 200 || d.cfg.canAcceptFrom("HLP2") {
+		t.Fatal("指挥电脑说了算：版本号变小（它恢复了备份）也照收")
 	}
-	if code, _ := callAs(d.peerHelpers, main, `{"ver":3,"helpers":[{"id":"HELPER1"}]}`); code != 200 || d.cfg.canAcceptFrom("HLP2") {
-		t.Fatal("移出名单的帮手应立即失效")
+	if code, _ := callAs(d.peerHelpers, main, `{"ver":4,"mesh":false,"helpers":[{"id":"HLP2"}]}`); code != 200 || d.cfg.canAcceptFrom("HLP2") {
+		t.Fatal("关掉互相派活后应立即失效")
 	}
 	// 解除配对：只有指挥电脑能远程解除
 	if code, _ := callAs(d.peerUnpair, other, `{}`); code != 403 || !d.cfg.canAcceptFrom("MAIN") {
@@ -574,18 +608,93 @@ func TestReconcileSkipsOldVersions(t *testing.T) {
 }
 
 func TestMainNeverAccepts(t *testing.T) {
-	cfg := tcfg(ConfigData{Role: "main", Helpers: []TrustedDevice{{ID: "H1"}}, Trusted: []TrustedDevice{{ID: "H1"}}})
+	cfg := tcfg(ConfigData{Role: "main", Helpers: []TrustedDevice{{ID: "H1"}}})
 	if cfg.canAcceptFrom("H1") || !cfg.canDispatchTo("H1") || cfg.canDispatchTo("H2") {
-		t.Fatal("指挥电脑只往自己的帮手派活，不接任何活（旧的允许名单不算数）")
+		t.Fatal("指挥电脑只往自己的帮手派活，不接任何活")
 	}
-	legacy := tcfg(ConfigData{Trusted: []TrustedDevice{{ID: "A"}}})
-	if legacy.canAcceptFrom("A") || legacy.canDispatchTo("A") {
+	if tcfg(ConfigData{}).canAcceptFrom("A") || tcfg(ConfigData{}).canDispatchTo("A") {
 		t.Fatal("没有角色的电脑不接活也不派活")
 	}
-	old := tcfg(ConfigData{Role: "helper", MainID: "M", Trusted: []TrustedDevice{{ID: "M"}, {ID: "H2"}}})
-	old.migrate()
-	if !old.canAcceptFrom("M") || !old.canAcceptFrom("H2") {
-		t.Fatal("旧版本配好的帮手升级后应保持原样")
+}
+
+// 旧版本的设置文件：旧的"允许名单"和旧的组名单都不能在升级、解除、重启后复活。
+func TestMigrationDoesNotReviveAccess(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HIVELAN_HOME", dir)
+	old := `{"name":"h","role":"helper","main_id":"MAIN","bound_sid":"0badc0de","trusted":[{"id":"MAIN"},{"id":"EVIL1"}],` +
+		`"group":[{"id":"HLP2"}],"group_ver":7,"pair_code":"ABCD-EFGH","projects":{}}`
+	os.WriteFile(filepath.Join(dir, "config.json"), []byte(old), 0o600)
+	cfg, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.canAcceptFrom("MAIN") || cfg.canAcceptFrom("EVIL1") || cfg.canAcceptFrom("HLP2") || cfg.canDispatchTo("HLP2") {
+		t.Fatal("升级后只认指挥电脑：旧允许名单、旧组名单都不算数")
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "config.json"))
+	if strings.Contains(string(b), "EVIL1") || strings.Contains(string(b), "ABCD-EFGH") || !strings.Contains(string(b), `"schema": 5`) {
+		t.Fatalf("升级后应把旧字段从文件里去掉：%s", b)
+	}
+	d := newDaemon(cfg, NewNode(cfg), NewJobRunner(cfg))
+	if err := d.unpairSelf("MAIN"); err != nil {
+		t.Fatal(err)
+	}
+	again, _ := loadConfig()
+	if again.canAcceptFrom("MAIN") || again.canAcceptFrom("EVIL1") {
+		t.Fatal("解除配对、重启后不应恢复任何接活权限")
+	}
+	empty := t.TempDir()
+	t.Setenv("HIVELAN_HOME", empty)
+	if _, err := loadConfigOpt(false); err != nil {
+		t.Fatal(err)
+	}
+	if fileExists(filepath.Join(empty, "config.json")) {
+		t.Fatal("只检查（init --check）时不应新建设置文件")
+	}
+}
+
+// 邀请：没有先证明自己有密钥的电脑，光说"我已经是你的帮手"不能混进名单。
+func TestPairRecoveryNeedsCandidate(t *testing.T) {
+	t.Setenv("HIVELAN_HOME", t.TempDir())
+	sid := "0badc0de"
+	cfg := tcfg(ConfigData{Name: "m", Role: "main", Projects: map[string]string{},
+		Pair: &PairRecord{SID: sid, Secret: randHex(16), Created: time.Now(), Expires: time.Now().Add(time.Hour)}})
+	d := newDaemon(cfg, NewNode(cfg), NewJobRunner(cfg))
+	var posts []string
+	d.fakePost = func(path string, in any) error { posts = append(posts, path); return nil }
+	d.node.peers = map[string]*PeerView{"EVIL1": {ID: "EVIL1", Name: "hivelan-evil", Online: true,
+		Info: &Info{Role: "helper", PairProto: pairProto, YourHelper: true, BoundSID: sid}}}
+	d.pairTick(context.Background())
+	if st := cfg.snapshot(); len(st.Helpers) != 0 || st.Pair.PairedID != "" {
+		t.Fatal("没握过手的电脑不应被加进名单")
+	}
+	cfg.update(func(c *ConfigData) error { c.Pair.CandidateID = "OTHER1"; return nil })
+	d.pairTick(context.Background())
+	if len(cfg.snapshot().Helpers) != 0 {
+		t.Fatal("候选是别的电脑时也不应加进来")
+	}
+	cfg.update(func(c *ConfigData) error { c.Pair.CandidateID = "EVIL1"; return nil })
+	d.pairTick(context.Background())
+	if st := cfg.snapshot(); len(st.Helpers) != 1 || st.Pair.PairedID != "EVIL1" || st.Pair.Secret != "" {
+		t.Fatal("握过手（候选）且回执丢了的那台，应能补上；补上后密钥作废")
+	}
+}
+
+func TestDispatchRetryMustMatch(t *testing.T) {
+	t.Setenv("HIVELAN_HOME", t.TempDir())
+	cfg := tcfg(ConfigData{Name: "m", Role: "main", Projects: map[string]string{}})
+	d := newDaemon(cfg, NewNode(cfg), NewJobRunner(cfg))
+	first := DispatchRequest{Computer: "auto", JobRequest: JobRequest{Agent: "auto", Prompt: "算 2^100", RequestID: "r1"}}
+	d.sentTo["r1"] = sentRec{Computer: "HLP2", Agent: "codex", Sum: reqSum(first), At: time.Now()}
+	changed := first
+	changed.Prompt = "删掉所有文件"
+	if _, err := d.dispatch(context.Background(), changed); err == nil || !strings.Contains(err.Error(), "request_id") {
+		t.Fatalf("同一个编号换了内容应拒绝，得到 %v", err)
+	}
+	other := first
+	other.Computer = "imac"
+	if _, err := d.dispatch(context.Background(), other); err == nil || !strings.Contains(err.Error(), "request_id") {
+		t.Fatalf("同一个编号换了目标电脑应拒绝，得到 %v", err)
 	}
 }
 
@@ -602,14 +711,25 @@ func TestParseDeviceAuth(t *testing.T) {
 }
 
 func TestVerdictAndRepoURL(t *testing.T) {
-	if testVerdict(Job{Status: "done", Result: "1,267,650,600,228,229,401,496,703,205,376"}) != "ok" ||
-		testVerdict(Job{Status: "done", Result: "42"}) != "wrong" || testVerdict(Job{Status: "failed"}) != "failed" ||
-		testVerdict(Job{Status: "running"}) != "running" {
-		t.Fatal("试跑结果判断不对")
+	for res, want := range map[string]string{
+		"1,267,650,600,228,229,401,496,703,205,376": "ok", "`1267650600228229401496703205376`。": "ok",
+		"42": "wrong", "12676506002282294014967032053760": "wrong", "-1267650600228229401496703205376": "wrong",
+		"答案是 1267650600228229401496703205376": "wrong",
+	} {
+		if got := testVerdict(Job{Status: "done", Result: res}); got != want {
+			t.Errorf("试跑结果 %q 应判为 %s，得到 %s", res, want, got)
+		}
 	}
-	if cleanRepoURL("https://user:tok@github.com/a/b.git") != "https://github.com/a/b" || cleanRepoURL("git@github.com:a/b") != "" ||
-		cleanRepoURL("https://x.com/a;rm -rf") != "" {
-		t.Fatal("仓库地址应去掉账号口令、拒绝奇怪字符")
+	if testVerdict(Job{Status: "failed"}) != "failed" || testVerdict(Job{Status: "running"}) != "running" {
+		t.Fatal("试跑状态判断不对")
+	}
+	cred := "https://" + "someone:pw" + "@github.com/a/b.git?x=1#frag"
+	if got := cleanRepoURL(cred); got != "https://github.com/a/b" {
+		t.Fatalf("仓库地址应去掉账号口令、问号和井号后面的部分，得到 %q", got)
+	}
+	if cleanRepoURL("git"+"@github.com:a/b") != "" || cleanRepoURL("https://x.com/a;rm -rf") != "" || cleanRepoURL("http://x.com/a") != "" ||
+		cleanRepoURL("https://x.com") != "" {
+		t.Fatal("只接受 https 的仓库地址，拒绝奇怪字符")
 	}
 }
 

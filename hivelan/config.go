@@ -34,6 +34,7 @@ type PairRecord struct {
 	Secret      string    `json:"secret"`
 	Created     time.Time `json:"created"`
 	Expires     time.Time `json:"expires"`
+	CandidateID string    `json:"candidate_id,omitempty"` // 已经证明自己有邀请密钥的那台（一个邀请只认一台）
 	PairedID    string    `json:"paired_id,omitempty"`
 	PairedName  string    `json:"paired_name,omitempty"`
 	TestAttempt int       `json:"test_attempt,omitempty"`
@@ -56,14 +57,14 @@ type ConfigData struct {
 	MainID   string          `json:"main_id,omitempty"`   // 帮手：自己的指挥电脑的稳定编号（空 = 还没配对）
 	BoundSID string          `json:"bound_sid,omitempty"` // 帮手：配对时用的邀请编号
 	Invite   *Invite         `json:"invite,omitempty"`    // 帮手：还没用掉的邀请
-	Group    []TrustedDevice `json:"group,omitempty"`     // 帮手：同一个指挥电脑下的其他帮手（可以互相派活）
+	Group    []TrustedDevice `json:"group,omitempty"`     // 帮手：同一个指挥电脑下的其他帮手（只在开启"帮手互相派活"时有用）
+	Mesh     bool            `json:"mesh,omitempty"`      // 高级设置：帮手之间互相派活。默认关；指挥电脑决定，随名单下发
 	GroupVer int64           `json:"group_ver,omitempty"` // 名单版本：指挥电脑每改一次加一
 	Helpers  []TrustedDevice `json:"helpers,omitempty"`   // 指挥电脑：已配对的帮手
 	Pair     *PairRecord     `json:"pair,omitempty"`      // 指挥电脑：正在加的电脑
 	RepoURL  string          `json:"repo_url,omitempty"`  // 安装来源（用来生成"帮我装"那句话）
 
-	Trusted  []TrustedDevice `json:"trusted,omitempty"`   // 旧版本的"允许名单"，已不再使用（保留以便回退）
-	PairCode string          `json:"pair_code,omitempty"` // 旧版本的配对码，已不再使用
+	Schema int `json:"schema,omitempty"` // 设置文件格式版本
 }
 
 type Config struct {
@@ -71,16 +72,23 @@ type Config struct {
 	mu sync.Mutex
 }
 
-func (d ConfigData) clone() ConfigData {
-	b, _ := json.Marshal(d)
+func (d ConfigData) clone() (ConfigData, error) {
 	var n ConfigData
-	_ = json.Unmarshal(b, &n)
-	return n
+	b, err := json.Marshal(d)
+	if err == nil {
+		err = json.Unmarshal(b, &n)
+	}
+	return n, err
 }
+
+const configSchema = 5
 
 func configPath() string { return filepath.Join(stateDir(), "config.json") }
 
-func loadConfig() (*Config, error) {
+func loadConfig() (*Config, error) { return loadConfigOpt(true) }
+
+// loadConfigOpt：create=false 时，没有设置文件也不新建、旧格式也不改写（安装前的检查用）。
+func loadConfigOpt(create bool) (*Config, error) {
 	cfg := &Config{ConfigData: ConfigData{Name: machineName(), Agents: []string{"codex", "claude"}, MaxJobs: 2, JobMins: 60, WebPort: 7788}}
 	home, _ := os.UserHomeDir()
 	cfg.WorkDir = filepath.Join(home, "HiveLAN", "jobs")
@@ -90,7 +98,16 @@ func loadConfig() (*Config, error) {
 		if err := json.Unmarshal(b, &cfg.ConfigData); err != nil {
 			return nil, errors.New("设置文件 " + configPath() + " 格式不对：" + err.Error())
 		}
+		if cfg.migrate() && create {
+			if err := cfg.Save(); err != nil {
+				return nil, err
+			}
+		}
 	case errors.Is(err, os.ErrNotExist): // 只有"确实还没有"才新建；读不了（权限等）就报错，不覆盖
+		cfg.Schema = configSchema
+		if !create {
+			break
+		}
 		if err := os.MkdirAll(stateDir(), 0o700); err != nil {
 			return nil, err
 		}
@@ -100,7 +117,7 @@ func loadConfig() (*Config, error) {
 	default:
 		return nil, errors.New("读不了设置文件 " + configPath() + "：" + err.Error())
 	}
-	cfg.migrate()
+
 	if cfg.MaxJobs < 1 {
 		cfg.MaxJobs = 1
 	}
@@ -117,41 +134,51 @@ func loadConfig() (*Config, error) {
 }
 
 // Save 原子写入：先写临时文件再替换，避免写一半时断电把设置弄坏。只在启动时（还没有并发）直接调用。
-func (c *Config) Save() error {
-	b, _ := json.MarshalIndent(c, "", "  ")
+func (c *Config) Save() error { return saveData(&c.ConfigData) }
+
+func saveData(d *ConfigData) error {
+	b, err := json.MarshalIndent(d, "", "  ")
+	if err != nil {
+		return errors.New("设置写不出来：" + err.Error()) // 编码失败绝不替换原文件
+	}
 	return writeFileAtomic(configPath(), append(b, '\n'), 0o600)
 }
 
-// update 是运行中改设置的唯一入口：持锁修改并写盘，写盘失败就把内存恢复原样，
-// 保证"网页显示失败"时权限确实没有变。
-func (c *Config) update(fn func(c *Config) error) error {
+// update 是运行中改设置的唯一入口：在一份副本上修改、写盘，成功后才换上去；
+// 失败时内存和文件都保持原样。启动后就不变的字段（名字、并发数、工作目录等）别的地方不加锁读，这里也不去碰它们。
+func (c *Config) update(fn func(c *ConfigData) error) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	old := c.ConfigData.clone()
-	err := fn(c)
-	if err == nil {
-		err = c.Save()
-	}
+	n, err := c.ConfigData.clone()
 	if err != nil {
-		c.ConfigData = old
+		return err
 	}
-	return err
+	if err := fn(&n); err != nil {
+		return err
+	}
+	if err := saveData(&n); err != nil {
+		return err
+	}
+	c.Projects, c.Paused, c.RepoURL = n.Projects, n.Paused, n.RepoURL
+	c.Role, c.MainID, c.BoundSID, c.Invite = n.Role, n.MainID, n.BoundSID, n.Invite
+	c.Group, c.GroupVer, c.Mesh, c.Helpers, c.Pair, c.Schema = n.Group, n.GroupVer, n.Mesh, n.Helpers, n.Pair, n.Schema
+	return nil
 }
 
-// migrate：旧版本升级上来。旧的 8 位配对码已经不安全，直接作废；
-// 旧版本配对好的帮手（有 MainID、没有名单）把旧允许名单里的其他帮手当作同组。
-func (c *Config) migrate() {
-	c.PairCode = ""
-	if c.Role == "helper" && c.MainID != "" && c.Group == nil {
-		for _, t := range c.Trusted {
-			if t.ID != c.MainID {
-				c.Group = append(c.Group, t)
-			}
-		}
+// migrate：旧版本升级上来，返回是否改了。旧的 8 位配对码、旧的"允许名单"都直接作废（旧名单会让撤销过的权限复活）；
+// 已经配对好的帮手保留它的指挥电脑，同组名单等指挥电脑重新下发。
+func (c *Config) migrate() bool {
+	if c.Schema >= configSchema {
+		return false
+	}
+	c.Schema = configSchema
+	if c.Role == "helper" && c.MainID != "" {
+		c.Group, c.GroupVer = nil, 0
 	}
 	if c.Role != "main" {
 		c.Pair, c.Helpers = nil, nil
 	}
+	return true
 }
 
 func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
@@ -212,7 +239,7 @@ func (c *Config) canAcceptFrom(id string) bool {
 	if id == "" || c.Role != "helper" || c.MainID == "" {
 		return false
 	}
-	return id == c.MainID || inList(c.Group, id)
+	return id == c.MainID || (c.Mesh && inList(c.Group, id))
 }
 
 // canDispatchTo：这台电脑能不能往 id 派活。
@@ -225,7 +252,7 @@ func (c *Config) canDispatchTo(id string) bool {
 	case c.Role == "main":
 		return inList(c.Helpers, id)
 	case c.Role == "helper" && c.MainID != "":
-		return inList(c.Group, id)
+		return c.Mesh && inList(c.Group, id)
 	}
 	return false
 }
@@ -261,7 +288,7 @@ func (c *Config) isPaused() bool {
 }
 
 func (c *Config) setPaused(p bool) error {
-	return c.update(func(c *Config) error { c.Paused = p; return nil })
+	return c.update(func(c *ConfigData) error { c.Paused = p; return nil })
 }
 
 func randHex(n int) string {
@@ -283,5 +310,6 @@ func newLocalToken() (string, error) {
 func (c *Config) snapshot() ConfigData {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.ConfigData.clone()
+	n, _ := c.ConfigData.clone() // 内存里的设置一定是写盘成功过的，编码不会失败
+	return n
 }

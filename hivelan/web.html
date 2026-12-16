@@ -162,7 +162,6 @@
 <div class="wrap">
   <div class="top">
     <div class="logo"><div class="mark">🐝</div>HiveLAN</div>
-    <div class="tabs"><button class="on" data-tab="pc">电脑</button><button data-tab="phone">手机</button></div>
     <div class="who"><span class="dot" id="whoDot"></span><span id="who">正在连接…</span></div>
   </div>
 
@@ -174,7 +173,7 @@
     </div>
     <div class="panel">
       <div class="topo" id="topo"><svg id="svg"></svg>
-        <div class="cap"><span>指挥电脑派活（单向）</span><span class="p2p">帮手之间互通</span></div>
+        <div class="cap"><span>指挥电脑派活（单向）</span><span class="p2p" id="meshCap" hidden>帮手之间互相派活</span></div>
       </div>
     </div>
     <div class="panel" id="right"></div>
@@ -212,6 +211,11 @@
         <input id="pname" placeholder="项目名，例如 my-app">
         <input id="pdir" placeholder="这台电脑上的文件夹，例如 ~/code/my-app">
         <div style="margin-top:8px"><button class="btn sm" id="paddBtn" type="button">登记</button> <span class="err" id="perr"></span></div>
+        <details class="fold" id="adv" style="margin-top:12px" hidden>
+          <summary>高级设置（一般用不到）</summary>
+          <div class="row"><span>帮手之间互相派活<br><span class="hint">默认关：只有这台能派活。打开后，帮手上的 AI 也能把活派给别的帮手——适合把"指挥用的 AI"放在另一台电脑上的用法。</span></span><button class="btn ghost sm" id="meshBtn" type="button"></button></div>
+          <div class="hint" style="margin-top:6px">想用手机、或把屏幕和 AI 放在不同电脑上？见项目说明里的「进阶：极致轻量的用法」。</div>
+        </details>
       </details>
     </div>
   </div>

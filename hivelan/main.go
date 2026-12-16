@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
@@ -15,7 +16,10 @@ import (
 	"time"
 )
 
-var version = "0.5.0-dev"
+var (
+	version = "0.6.0-dev"
+	build   = "dev" // 安装脚本编译时填上（源码版本 + 时间），用来确认"跑起来的就是刚装的那个"
+)
 
 const usage = `HiveLAN：让你的几台电脑一起干活。
 
@@ -80,7 +84,7 @@ func main() {
 	case "doctor":
 		err = cmdDoctor()
 	case "version", "--version", "-v":
-		fmt.Println("hivelan", version)
+		fmt.Println("hivelan", version, build)
 	case "help", "--help", "-h":
 		fmt.Print(usage)
 	default:
@@ -96,6 +100,15 @@ func main() {
 // ---------- 开机自动运行（macOS launchd） ----------
 
 const launchLabel = "dev.hivelan.agent"
+
+// envXML：用了自定义的设置文件夹（HIVELAN_HOME）时，开机自启也要用同一个。
+func envXML() string {
+	h := os.Getenv("HIVELAN_HOME")
+	if h == "" {
+		return ""
+	}
+	return "\n  <key>EnvironmentVariables</key><dict><key>HIVELAN_HOME</key><string>" + xmlEsc(h) + "</string></dict>"
+}
 
 func plistPath() string {
 	h, _ := os.UserHomeDir()
@@ -140,14 +153,14 @@ func cmdUp() error {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>%s</string>
-  <key>ProgramArguments</key><array><string>%s</string><string>run</string></array>
+  <key>ProgramArguments</key><array><string>%s</string><string>run</string></array>%s
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>10</integer>
   <key>StandardOutPath</key><string>%s</string>
   <key>StandardErrorPath</key><string>%s</string>
 </dict></plist>
-`, launchLabel, xmlEsc(exe), xmlEsc(logPath), xmlEsc(logPath))
+`, launchLabel, xmlEsc(exe), envXML(), xmlEsc(logPath), xmlEsc(logPath))
 		if err := os.MkdirAll(filepath.Dir(plistPath()), 0o755); err != nil {
 			return err
 		}
@@ -309,9 +322,14 @@ func cmdInit(args []string) error {
 	if *invite == "" {
 		invite = pair
 	}
-	cfg, err := loadConfig()
+	cfg, err := loadConfigOpt(!*check) // 只检查时不新建、不改写设置文件
 	if err != nil {
 		return err
+	}
+	if *check {
+		if n := runningJobs(); n > 0 {
+			return fmt.Errorf("这台电脑正在干 %d 个活：等干完再装（或在网页上取消）", n)
+		}
 	}
 	msg := ""
 	if u := cleanRepoURL(*repo); u != "" {
@@ -349,12 +367,38 @@ func cmdInit(args []string) error {
 	return nil
 }
 
+// runningJobs：后台在运行时，本机正在干几个活（后台没运行就是 0）。
+func runningJobs() int {
+	s, err := getStatus()
+	if err != nil {
+		return 0
+	}
+	for _, c := range s.Computers {
+		if c.Self && c.Info != nil {
+			return c.Info.Running
+		}
+	}
+	return 0
+}
+
+// portBusy：本机网页端口有没有程序在听（后台可能还活着，只是暂时没回应）。
+func portBusy(port int) bool {
+	c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second)
+	if err == nil {
+		c.Close()
+	}
+	return err == nil
+}
+
 func cmdUnpair() error {
 	if c, err := newLocalClient(); err == nil && daemonUp() {
 		if err := c.call("POST", "/api/unpair", map[string]any{}, nil); err != nil {
 			return err
 		}
 	} else {
+		if cfg, err := loadConfig(); err == nil && portBusy(cfg.WebPort) {
+			return errors.New("HiveLAN 后台好像还在运行但没有回应：先运行 hivelan down，再运行 hivelan unpair")
+		}
 		cfg, err := loadConfig()
 		if err != nil {
 			return err
@@ -362,7 +406,7 @@ func cmdUnpair() error {
 		if cfg.Role != "helper" {
 			return errors.New("这台不是帮手")
 		}
-		cfg.MainID, cfg.BoundSID, cfg.Group, cfg.GroupVer, cfg.Invite, cfg.Trusted = "", "", nil, 0, nil, nil
+		cfg.MainID, cfg.BoundSID, cfg.Group, cfg.GroupVer, cfg.Invite = "", "", nil, 0, nil
 		if err := cfg.Save(); err != nil {
 			return err
 		}

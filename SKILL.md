@@ -20,10 +20,12 @@ description: 把活派到用户自己的另一台电脑上，用那台电脑的 
 仅支持 macOS。
 
 1. 准备源码：`~/HiveLAN-src` 不存在 → `git clone <仓库地址> ~/HiveLAN-src`。
-   已经存在 → 先 `git -C ~/HiveLAN-src status --short`：有改动就**停下来问用户**；干净的话 `git -C ~/HiveLAN-src pull --ff-only`。
-2. 用户给了**邀请码**（以 `HL1.` 开头的一长串，来自指挥电脑网页上复制的那句话）→ 这台是**帮手电脑**：
-   `bash ~/HiveLAN-src/scripts/install.sh --invite <邀请码>`
-   没有邀请码 → 这台是**指挥电脑**：`bash ~/HiveLAN-src/scripts/install.sh`
+   已经存在 → 先核对它是不是这个仓库：`git -C ~/HiveLAN-src remote get-url origin` 要和用户给的仓库地址一致（忽略结尾的 `.git`），**不一致就停下来问用户**；
+   再 `git -C ~/HiveLAN-src status --short`：有改动就**停下来问用户**；干净的话 `git -C ~/HiveLAN-src pull --ff-only`。
+2. 用户给了**邀请**（以 `HL1.` 开头的一长串，来自指挥电脑网页上复制的那句话）→ 这台是**帮手电脑**：
+   `bash ~/HiveLAN-src/scripts/install.sh --invite <邀请>`
+   没有邀请 → 这台是**指挥电脑**：`bash ~/HiveLAN-src/scripts/install.sh`。指挥电脑就是用户平时用的这台：网页和用户的 AI 都在这台上。
+   邀请里含一次性的密钥：只用在这条安装命令里，不要写进文件、日志或别的地方，也不要转发。
 3. 第一次编译要几分钟，耐心等完。失败时脚本会自动恢复原来的版本；把最后几行错误用大白话告诉用户。常见原因：网络（让用户打开代理软件的"系统代理"再试）、邀请过期（让用户回指挥电脑网页点「重新生成」）。
 4. 装完运行 `~/.local/bin/hivelan status`，再告诉用户：
    - **指挥电脑**：「装好了。在打开的网页上点 ✓，按步骤把第一台帮手电脑加进来。」
@@ -31,18 +33,26 @@ description: 把活派到用户自己的另一台电脑上，用那台电脑的 
 
 ## 二、派活（已经装好以后）
 
-先看有哪些电脑：`~/.local/bin/hivelan status`（要机器读的话加 `-json`）
+先看有哪些电脑：`~/.local/bin/hivelan status -json`。指定电脑时用里面的**编号**（`id`），不要用名字（名字可能重复、会变）。
 
-派活（任务说明长、带引号时，用 `-stdin` 从文件或 heredoc 读，避免被 shell 弄乱）：
+派活：**每次都**自己起一个新编号（`-request-id`），任务说明**都**用 `-stdin` 从 heredoc 读（避免引号被 shell 弄乱），加 `-json` 方便读出编号：
 ```sh
-~/.local/bin/hivelan dispatch -request-id <自己起的编号> -stdin < 任务.txt     # 自动挑最闲的帮手
-~/.local/bin/hivelan dispatch -computer <名字> -agent codex "…"              # 指定电脑 / agent
-~/.local/bin/hivelan dispatch -review -stdin < 材料.txt                       # 独立评审：对方只读
-~/.local/bin/hivelan dispatch -repo <git 地址> -commit <版本> "…"             # 在某个仓库的指定版本里干
+~/.local/bin/hivelan dispatch -json -request-id <新编号> -stdin <<'TASK'      # 自动挑最闲的帮手
+完整的任务说明……
+TASK
+~/.local/bin/hivelan dispatch -json -request-id <新编号> -computer <电脑编号> -agent codex -stdin <<'TASK'   # 指定电脑 / AI
+……
+TASK
+~/.local/bin/hivelan dispatch -json -request-id <新编号> -review -stdin <<'TASK'   # 独立评审：对方只读
+……
+TASK
+~/.local/bin/hivelan dispatch -json -request-id <新编号> -repo <git 地址> -commit <版本> -stdin <<'TASK'   # 在某个仓库的指定版本里干
+……
+TASK
 ```
-它会打印"查看结果"那一行，照着运行（可以重复运行，直到状态是 done / failed / canceled）：
+输出的 JSON 里有 `computer_id` 和 `id`。用它们查结果（可以重复运行，直到 `status` 是 done / failed / canceled）：
 ```sh
-~/.local/bin/hivelan job <电脑编号> <活的编号> -wait 30        # 加 -json 输出 JSON
+~/.local/bin/hivelan job -json -wait 30 <computer_id> <id>
 ```
 
 要点：

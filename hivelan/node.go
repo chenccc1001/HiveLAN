@@ -176,6 +176,7 @@ func (n *Node) poll(ctx context.Context) {
 		if n.fails++; n.fails >= 3 {
 			n.selfUser, n.selfID, n.account = 0, "", ""
 			n.peers = map[string]*PeerView{}
+			n.state, n.stateErr = "error", "查不到本机的网络状态（网络组件没响应），正在重试"
 		}
 		return
 	}
