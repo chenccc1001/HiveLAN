@@ -6,7 +6,7 @@
 
 <p align="center">
   The old MacBook, the iMac in the study, the Mac mini at the office — <b>put your idle machines to work for your AI agent.</b><br/>
-  No networking knowledge, no SSH, no router port forwarding. <b>Tell your agent one sentence to install</b>, then 4 mostly automatic steps per computer.
+  No networking knowledge, no SSH, no router port forwarding. <b>Tell your agent one sentence to install</b>, then 4 steps per computer: 1 manual, the rest automatic.
 </p>
 
 <p align="center">

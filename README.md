@@ -2,11 +2,11 @@
   <img src="docs/assets/hivelan-banner.svg" alt="HiveLAN" width="900" />
 </p>
 
-<h3 align="center">让你的 Codex / Claude Code / Antigravity，把活派到你自己的另一台电脑上干。</h3>
+<h3 align="center">让你的 Codex / Claude Code / Antigravity，把活派到另一台电脑上干。</h3>
 
 <p align="center">
   家里的旧 MacBook、书房的 iMac、办公室的 Mac mini——<b>闲着也是闲着，让它们替你的 AI 干活。</b><br/>
-  不用懂网络，不用配 SSH，不用开端口。<b>对你的 AI 说一句话就装好</b>，加一台电脑只要 4 步，大多是自动的。
+  不用懂网络，不用配 SSH，不用开端口。<b>对你的 AI 说一句话就装好</b>，加一台电脑只要 4 步，1 步手动设置，剩下全自动。
 </p>
 
 <p align="center">
