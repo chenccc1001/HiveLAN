@@ -297,8 +297,8 @@ func (c *Config) canAcceptFrom(id string) bool {
 
 // 接活占位时一直持有设置锁，解除配对和接单就有了明确的先后顺序。
 func (c *Config) canAcceptLocked(id string) bool {
-	if id == "" || c.Role != "helper" || c.MainID == "" || c.PairPending {
-		return false
+	if id == "" || c.Role != "helper" || c.MainID == "" || c.PairPending || unpairedBefore(c.MainID, c.BoundSID) {
+		return false // 解除过的配对（恢复了更早的设置）不再接活
 	}
 	return id == c.MainID || (c.meshLive() && inList(c.Group, id))
 }

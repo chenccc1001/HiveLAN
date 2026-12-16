@@ -279,9 +279,14 @@ func (d *Daemon) helperTick() {
 	if st.Role != "helper" {
 		return
 	}
+	if st.MainID != "" && unpairedBefore(st.MainID, st.BoundSID) {
+		if d.unpairIf(func(c *ConfigData) bool { return c.MainID == st.MainID && c.BoundSID == st.BoundSID }, keepNewInvite(st.MainID, st.BoundSID)) == nil {
+			log.Print("这次配对以前已经解除过（恢复过更早的设置？）：已再次解除，不会接活")
+		}
+	}
 	if st.PairPending && pendingExpired(st) {
 		// 在写盘的同一把锁里再核对一次：刚好这时收到了确认，就不能把刚配好的解除
-		if d.unpairIf(func(c *ConfigData) bool { return c.PairPending && c.BoundSID == st.BoundSID && pendingExpired(*c) }) == nil {
+		if d.unpairIf(func(c *ConfigData) bool { return c.PairPending && c.BoundSID == st.BoundSID && pendingExpired(*c) }, keepNewInvite(st.MainID, st.BoundSID)) == nil {
 			log.Print("指挥电脑一直没确认这次配对，已自动解除。需要的话在指挥电脑上重新加这台")
 		}
 	}
@@ -791,6 +796,30 @@ func (d *Daemon) meshCheckRevoked() {
 	log.Print("设置里的帮手互派授权以前已经关掉过（恢复过旧备份？）：已关闭，需要的话请重新打开")
 }
 
+// keepNewInvite：解除旧配对时，同一台指挥电脑新发的、还有效的邀请留着（离线移除后直接用新邀请重装、旧配对超时等情况）。
+func keepNewInvite(mainID, oldSID string) func(c *ConfigData, inv *Invite) {
+	return func(c *ConfigData, inv *Invite) {
+		if inv != nil && inv.MainID == mainID && inv.SID != oldSID && validInvite(inv) {
+			c.Invite = inv
+		}
+	}
+}
+
+// recordUnpaired（帮手）：记下"和这台指挥电脑的这次配对已经解除"，放在设置备份之外（撤销记录文件里）。
+// 之后恢复了更早的设置（比如安装中断后恢复），也不会重新接这次配对的活。
+func recordUnpaired(mainID, sid string) error {
+	if mainID == "" {
+		return nil
+	}
+	return addRevoked("unpaired " + mainID + " " + or(sid, "-"))
+}
+
+// unpairedBefore：这次配对以前解除过吗？记录读不了时按"解除过"处理（先不接活，不删设置）。
+func unpairedBefore(mainID, sid string) bool {
+	m, err := revoked()
+	return err != nil || m["unpaired "+mainID+" "+or(sid, "-")]
+}
+
 // unpairSelf（帮手）：不再当任何电脑的帮手。from 不为空时，只有它是当前的指挥电脑才算数（在写盘的同一把锁里核对）。
 func (d *Daemon) unpairSelf(from string) error {
 	return d.unpairIf(func(c *ConfigData) bool { return from == "" || c.MainID == from })
@@ -806,6 +835,9 @@ func (d *Daemon) unpairIf(ok func(c *ConfigData) bool, keep ...func(c *ConfigDat
 			return errNotMain
 		}
 		inv := c.Invite
+		if err := recordUnpaired(c.MainID, c.BoundSID); err != nil {
+			log.Printf("记不下「已解除配对」（恢复更早的设置时可能认不出）：%v", err)
+		}
 		resetHelper(c)
 		for _, k := range keep {
 			k(c, inv)
@@ -975,7 +1007,9 @@ func (d *Daemon) peerHelpers(w http.ResponseWriter, r *http.Request) {
 			return errOldList // 上一轮配对时发出、现在才到的消息
 		}
 		if pendingExpired(*cf) {
+			inv := cf.Invite
 			resetHelper(cf) // 等确认等太久了：这次配对作废（不能先收名单再"复活"）
+			keepNewInvite(c.ID, q.SID)(cf, inv)
 			gone = true
 			return nil
 		}
@@ -1049,12 +1083,7 @@ func (d *Daemon) peerUnpair(w http.ResponseWriter, r *http.Request) {
 			return false
 		}
 		return true
-	}, func(c *ConfigData, inv *Invite) {
-		// 解除的是旧配对；同一台指挥电脑新发的、还有效的邀请留着（离线移除后直接用新邀请重装的情况）
-		if inv != nil && inv.MainID == from && inv.SID != q.SID && validInvite(inv) {
-			c.Invite = inv
-		}
-	})
+	}, keepNewInvite(from, q.SID))
 	if stale {
 		writeErr(w, 409, "这是上一次配对的解除请求，不算数")
 		return
