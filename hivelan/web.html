@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HiveLAN</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath fill='%231d2233' d='M11 1l8 4.5v9L11 19l-8-4.5v-9ZM29 1l8 4.5v9L29 19l-8-4.5v-9ZM20 17l8 4.5v9L20 35l-8-4.5v-9Z'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns=%22http%3A//www.w3.org/2000/svg%22%20viewBox=%220%200%2016%2016%22%3E%3Ctitle%3EHiveLAN%3C/title%3E%3Cpath%20fill=%22%231d2233%22%20d=%22M8%200L15%204V12L8%2016%201%2012V4Z%22/%3E%3Cpath%20fill=%22%23f5a524%22%20d=%22M10%206L9%203.5%2011%204.5%2012%203%2012.5%205%2014%204%2013%206Z%22/%3E%3Cpath%20fill=%22%23fffcf5%22%20d=%22M8%206.6C2%207%203%203%205%204Q6%204%208%206.6M8.5%206.5Q5%202%208%202.6Q9%203%208.5%206.5%22/%3E%3Cpath%20fill=%22%23f5a524%22%20d=%22M2%209.5L4%208Q5%207%206%207Q5%209%206%2012Q4%2012%204%2010ZM7.5%207H9Q8%209.5%209%2012H7.5Q6.5%2010%207.5%207%22/%3E%3Ccircle%20cx=%2211.5%22%20cy=%229.5%22%20r=%222.5%22%20fill=%22%23fffcf5%22/%3E%3Ccircle%20cx=%2212%22%20cy=%229%22%20r=%22.75%22%20fill=%22%231d2233%22/%3E%3C/svg%3E">
 <style>
   :root {
     --honey-50:#fffcf5; --honey-100:oklch(97% .04 88); --honey-200:oklch(94% .08 87);
@@ -20,12 +20,10 @@
     --text:var(--ink-900); --text-secondary:var(--ink-600); --disabled:var(--ink-400);
     --border:var(--ink-200); --outline:var(--ink-300); --track:var(--ink-100);
     --action:var(--honey-500); --action-hover:var(--honey-600);
-    --focus:#5b5bd6; --link:#4848bb; --selected:#efefff; --pressed:#dcdcff;
-    --success:#116744; --positive:#e7f6ed; --danger:#ad3030; --negative:#fff2ef;
-    --warning:var(--honey-800); --notice:var(--honey-100); --other:var(--ink-500);
-    --coat:var(--honey-300); --royal:var(--honey-500); --blush:#e89665;
-    --wing:var(--selected); --wax:var(--honey-200); --fill:var(--honey-500);
-    --shadow:0 4px 16px rgb(93 63 19 / .045); --shade:rgb(44 35 27 / .38);
+    --focus:var(--ink-800); --link:#4848bb; --selected:var(--ink-100); --pressed:var(--ink-200);
+    --success:var(--text); --positive:var(--inset); --danger:#ad3030;
+    --warning:var(--text); --notice:var(--inset); --other:var(--ink-500);
+    --fill:var(--honey-500); --shade:rgb(44 35 27 / .38);
     --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s6:24px; --s8:32px;
     --s12:48px; --s16:64px; --s24:96px; --s32:128px;
     --note:12px; --small:14px; --body:16px; --sub:20px; --title:25px; --large:31px;
@@ -65,15 +63,10 @@
   .logo { font-size:var(--title); font-weight:600; flex:none }
   .logo svg { width:var(--btn); height:var(--btn) }
   .dot,.legend span::before { flex:none; width:var(--s2); height:var(--s2); border-radius:50%; background:var(--other) }
-  .dot.on { background:var(--success); box-shadow:0 0 0 var(--s1) var(--positive) }
-  .grid,.lower { display:grid; grid-template-columns:minmax(0,1.85fr) minmax(376px,1fr); gap:var(--gap); align-items:start }
-  #right { grid-area:1/2/3 }
-  @media (min-width:961px) {
-    .grid:has(.done-card) #right { grid-row:1 }
-    .grid:has(.done-card) .resources { grid-column:1/-1 }
-  }
-  .lower { margin-top:var(--gap) }
-  .panel,.sheet { background:var(--surface-raised); border:1px solid var(--border); border-radius:var(--card); padding:var(--pad); box-shadow:var(--shadow) }
+  .dot.on { background:var(--success) }
+  .grid { display:grid; grid-template-columns:minmax(0,1.48fr) minmax(376px,1fr); gap:var(--gap); align-items:start }
+  .hive-column,.lower { display:grid; gap:var(--gap) }
+  .panel,.sheet { background:var(--surface-raised); border:1px solid var(--border); border-radius:var(--card); padding:var(--pad) }
   footer { margin-top:var(--s6); font-size:var(--note) }
 
   /* 蜂巢 */
@@ -81,7 +74,7 @@
   .overview .heading { margin-bottom:var(--s1) }
   #workerCount { font-weight:600; font-size:var(--small) }
   .topo { position:relative; overflow-x:auto; padding:var(--s4) var(--s1); margin:var(--s3) calc(-1 * var(--pad)) 0 }
-  #svg { position:absolute; inset:0; color:var(--border); opacity:.65; mask-image:linear-gradient(transparent, var(--text) 32%, var(--text) 68%, transparent) }
+  #svg { position:absolute; inset:0; color:var(--border); opacity:.48 }
   #cells { position:relative; margin:auto }
   .slot { position:absolute; transform:translate(-50%,-50%) }
   .node {
@@ -91,36 +84,39 @@
   }
   .comb,.rim { position:absolute; inset:0; width:100%; height:100%; z-index:-1 }
   .comb { background:var(--base); clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%) }
-  .nectar { position:absolute; bottom:0; width:100%; background:linear-gradient(var(--wax),var(--fill)) }
-  .rim { overflow:visible; fill:none; stroke:var(--edge); stroke-width:2; stroke-linejoin:round }
-  .bee { width:40%; height:32%; flex:none }
+  .nectar { position:absolute; inset:auto 0 0; height:30%; color:var(--fill) }
+  .nectar svg { position:absolute; bottom:0; width:100%; fill:currentColor }
+  .rim { overflow:visible; fill:none; stroke:var(--edge); stroke-width:1.5; stroke-linejoin:round }
+  .bee { width:38%; height:31%; flex:none; stroke:var(--text); fill:var(--text); stroke-width:2; stroke-linecap:round; stroke-linejoin:round }
   .nm { max-width:94%; text-overflow:ellipsis; overflow:hidden; font-weight:600 }
   .ns { font-size:var(--small) }
-  .queen { --base:var(--notice); --edge:var(--text); font-size:var(--body) }
-  .queen .bee { width:48%; height:37% }
-  .busy { --edge:var(--blush) }
-  .offline { filter:grayscale(1); --base:var(--track); --coat:var(--outline) }
-  .pending { --edge:var(--focus); --base:var(--selected) }
+  .queen { --base:var(--text); --edge:var(--text); color:var(--surface); font-size:var(--body) }
+  .queen .bee { width:54%; height:38% }
+  .offline.queen .bee { filter:grayscale(1) }
+  .offline .bee { stroke:var(--other); fill:var(--other) }
+  .pending { --edge:var(--text-secondary) }
+  .pending.queen { --edge:var(--surface) }
   .pending .rim { stroke-dasharray:6 5 }
-  .alert { --edge:var(--danger); --base:var(--negative) }
-  .alert .ns { color:var(--danger); font-weight:600 }
+  .alert { --edge:var(--danger) }
+  .alert:not(.queen) .ns { color:var(--danger) }
   .compact .node,.compact .ns { font-size:var(--note) }
   .compact .bee { height:28% }
   .compact .queen .bee { height:32% }
   @media (prefers-reduced-motion:no-preference) {
-    .busy .wings { transform-origin:50% 62%; animation:flap .8s ease-in-out infinite }
+    .busy .wings { transform-origin:52% 46%; animation:flap .8s ease-in-out infinite }
     @keyframes flap { 50% { transform:scale(.93,.65) } }
   }
 
   /* 资源占用 */
-  .fleet { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,208px),1fr)); gap:var(--s4) }
-  .pc,.agent,.copy,.acard,.job pre { padding:var(--s3); border:1px solid var(--border); background:var(--inset); border-radius:var(--inner) }
+  .fleet { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,192px),1fr)); gap:var(--s4) }
+  .pc,.agent,.copy,.acard,.job pre { padding:var(--s3); border:1px solid var(--border); border-radius:var(--inner) }
+  .copy,.job pre { background:var(--inset) }
   .pc h4,.agent,.run,.row,.ast,.err { font-size:var(--small) }
-  .sub,.legend,.lbl,.role,.chip,.where { font-size:var(--note) }
+  .sub,.legend,.lbl,.role,.chip { font-size:var(--note) }
   .sub,.why,.prompt,.res,.dd,.sheet .sub2 { margin-top:var(--s1) }
   .chips,.meter,.copy + .hint { margin-top:var(--s2) }
-  .chip,.role,.where { padding:var(--s1) var(--s2); border-radius:var(--tight); background:var(--track); color:var(--text-secondary); flex:none }
-  .main,.here { color:var(--link); background:var(--selected) }
+  .chip,.role { padding:var(--s1) var(--s2); border-radius:var(--tight); background:var(--track); color:var(--text-secondary); flex:none }
+  .main { color:var(--text) }
   .chip.ok { color:var(--success); background:var(--positive) }
   .chip.ok::before { content:"✓ " }
   .lbl { display:flex; justify-content:space-between; gap:var(--s1); margin-bottom:var(--s1) }
@@ -130,7 +126,7 @@
   .bar,.track { display:flex; height:var(--s2); border-radius:var(--round); overflow:hidden; background:var(--track) }
   .track { flex:1 }
   .legend span::before { content:""; display:inline-block; margin-right:var(--s1) }
-  .bar .hive,.legend .l1::before,.fill { background:var(--focus) }
+  .bar .hive,.legend .l1::before,.fill { background:var(--text) }
   .bar .other { background:var(--other) }
 
   /* 操作与引导 */
@@ -139,6 +135,7 @@
   a { display:inline-flex; align-items:center }
   button { border:0; background:none; padding:0 }
   summary { padding:var(--s2) 0; font-size:var(--small); font-weight:600 }
+  .btn,summary { color:var(--text) }
   .btn,.link { font-size:var(--small); border-radius:var(--inner) }
   .btn { display:inline-flex; align-items:center; justify-content:center; text-align:center; text-decoration:none; font-weight:600; padding:0 var(--s4); background:var(--selected); flex:none }
   .btn.ghost { border:1px solid var(--border); background:var(--surface-raised) }
@@ -153,22 +150,30 @@
   }
   :is(.btn.honey,#fsubmit,#pendCheck,#right .active a.btn,#right [data-act="login"]):not(.link):hover { background:var(--action-hover) }
 
-  body:has(#manual[open],#pendCheck:not([hidden])) #right .btn:not(.ghost) { color:var(--link); background:var(--selected) }
+  body:has(#manual[open],#pendCheck:not([hidden])) #right .btn:not(.ghost) { color:var(--text); background:var(--selected) }
   body:has(#manual[open],#pendCheck:not([hidden])) #right .btn:not(.ghost):hover { background:var(--pressed) }
   .btn[data-act="cancelJob"],.btn[data-act="unpair"],.btn[data-act^="remove"],.btn[data-act="unproject"],#fdiscard { color:var(--danger); border:0 }
   :focus-visible { outline:3px solid var(--focus); outline-offset:var(--s1) }
   :is(button,input,textarea,select):disabled { cursor:not-allowed; opacity:.55 }
   .steps,.body,.agent,.run,.done-card { display:flex; flex-direction:column; gap:var(--s3) }
   .step,.ast { display:flex; gap:var(--s3) }
-  .step.active + .step,.body,.asteps,.acard,.atip,.job + .job { margin-top:var(--s4) }
+  .body,.asteps,.acard,.atip,.job + .job { margin-top:var(--s4) }
   .circ { display:grid; place-items:center; border-radius:50%; background:var(--track); width:var(--s8); height:var(--s8); flex:none; font-weight:600; font-size:var(--small) }
-  .active .circ { color:var(--link); background:var(--selected) }
-  .done .circ { background:var(--positive); color:var(--success); width:var(--s6); height:var(--s6) }
-  .done .why,.done .body { display:none }
-  .done .t { font-size:var(--small); color:var(--text-secondary); font-weight:400 }
-  .where { display:inline-block; margin-left:var(--s2); white-space:nowrap }
+  .active .circ { color:var(--text); background:var(--selected) }
   .copy code { flex:1; font-size:var(--small) }
-  .bigcode { font:600 var(--sub) var(--mono) }
+  .bigcode { display:block; font:600 var(--title) var(--mono); letter-spacing:.06em; text-align:center; user-select:all }
+  .pc summary,.agent summary { color:var(--link) }
+  .pc .legend { margin-top:var(--s2); flex-wrap:wrap }
+  .job .head { margin-bottom:var(--s2) }
+  .agent a.btn { width:100% }
+  .pc { display:flex; flex-direction:column }
+  .pc h4 { flex-wrap:wrap }
+  .pc details { margin-top:auto }
+  .pc .chips { margin-bottom:var(--s2) }
+  .agent:has(.bigcode) { border:0; padding:0 }
+  .job .prompt { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2 }
+  .job:has(details[open]) .prompt { display:block }
+  .job summary { color:var(--link) }
   .found,.agent.ok { color:var(--success); background:var(--positive) }
   .run div::before { content:"○ "; color:var(--text-secondary) }
   .run div.on::before { content:"✓ "; color:var(--success) }
@@ -182,8 +187,8 @@
   .job + .job { padding-top:var(--s4) }
   .st { margin-left:auto; font-weight:600 }
   .prompt,.res,.job pre { white-space:pre-wrap }
-  .prompt,.res { max-height:3.1em; overflow:hidden }
-  .res { max-height:4.65em }
+  .prompt { overflow:hidden }
+
   .job pre { max-height:320px; overflow:auto; font-size:var(--small) }
   label,form details,.actions,#adv,#acceptSettings > div,.fold .ptitle { display:block; margin-top:var(--s4); font-size:var(--small) }
   .review,.actions,#acceptSettings > .row { display:flex; min-height:var(--btn) }
@@ -211,14 +216,16 @@
   .atip { background:var(--selected); font-size:var(--small) }
 
   @media (max-width:960px) {
-    .grid,.lower { grid-template-columns:1fr }
-    #right { grid-area:auto }
+    .grid { grid-template-columns:1fr }
+    .hive-column,.lower { display:contents }
+    .overview { order:-2 }
+    #right { order:-1 }
     .wrap { max-width:800px }
   }
   @media (max-width:600px) {
     :root { --pad:var(--s4); --gap:var(--s4); --indent:0px }
     .wrap { padding:var(--s4) var(--s3) var(--s6) }
-    .top { flex-direction:column; align-items:start }
+    .top { flex-wrap:wrap }
     .who { font-size:var(--note); padding-left:var(--s1) }
     .logo { font-size:var(--sub) }
     .logo svg { width:var(--s8); height:var(--s8) }
@@ -231,39 +238,44 @@
 </head>
 <body>
   <svg class="sprites" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-    <symbol id="logo" viewBox="0 0 40 40">
-      <g fill="currentColor">
-        <path id="tile" d="M11 1l8 4.5v9L11 19l-8-4.5v-9Z"/>
-        <use href="#tile" x="18" y="0"/><use href="#tile" x="9" y="16"/>
+    <defs>
+      <path id="hl-wings" fill="#fffcf5" fill-opacity=".93" d="M26 22C34 2 17 2 20 13L24 22Z M25 22C15 1 1 13 12 20Q17 23 25 22Z"/>
+      <path id="hl-flight" fill="#fffcf5" fill-opacity=".93" d="M26 22C35 2 20 0 21 11L24 22Z M25 22C21 -5 3 5 13 16Q17 20 25 22Z"/>
+      <g id="hl-feelers" fill="none">
+        <path d="M32 20Q32 15 29 13M38 20Q39 14 43 13"/>
+        <circle cx="29" cy="13" r=".8"/><circle cx="43" cy="13" r=".8"/>
+      </g>
+      <g id="hl-body">
+        <path d="M6 27L1 29 6 31Z"/>
+        <g fill="#fffcf5"><ellipse cx="20" cy="29" rx="15" ry="10"/></g>
+        <path stroke="none" d="M13 20Q8 29 13 38L18 39Q13 29 18 19Z M21 19Q16 29 21 39L25 38Q20 29 25 20Z"/>
+        <g fill="#fffcf5"><circle cx="35" cy="28" r="9"/></g>
+      </g>
+      <circle id="hl-smile" cx="38" cy="27" r="1.8" stroke="none"/>
+      <g id="hl-royal">
+        <path d="M1 29L7 26C16 15 39 15 41 28C41 41 15 43 7 32Z" fill="#f5a524"/>
+        <path stroke="none" d="M15 21Q9 29 15 37L20 39Q14 29 20 19Z M25 18Q19 29 25 39L30 38Q24 29 30 18Z"/>
+        <circle cx="43" cy="28" r="9.5" fill="#fffcf5"/>
+      </g>
+      <path id="hl-tiara" fill="#f5a524" d="M35 16L32 5 40 10 43 3 47 10 54 5 51 16Z"/>
+    </defs>
+    <symbol id="logo" viewBox="0 0 64 64">
+      <path id="tile" d="M32 1L59 16.5V47.5L32 63 5 47.5V16.5Z" stroke="#1d2233" fill="#1d2233" stroke-width="2" stroke-linejoin="round"/>
+      <g transform="translate(7 11) scale(.9)">
+        <g stroke="#1d2233" fill="#1d2233" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <use href="#hl-wings" transform="translate(11 2) scale(.88)"/>
+          <use href="#hl-royal"/>
+          <circle cx="46" cy="27" r="1.9" stroke="none"/>
+          <use href="#hl-tiara"/>
+        </g>
       </g>
     </symbol>
-    <symbol id="wings" viewBox="0 0 80 72">
-      <g fill="var(--wing)" stroke="var(--text)" stroke-width="2">
-        <path d="M27 45C-5 52 1 8 18 23Q25 29 27 45Z"/>
-        <path d="M53 45C85 52 79 8 62 23Q55 29 53 45Z"/>
-      </g>
-    </symbol>
-    <symbol id="bee" viewBox="0 0 80 72">
-      <g stroke="var(--text)" stroke-width="2" stroke-linejoin="round" fill="var(--coat)">
-        <path d="M36 61l4 8 4-8M31 26Q30 17 24 16M49 26Q50 17 56 16"/>
-        <circle cx="24" cy="16" r="2" fill="var(--text)"/><circle cx="56" cy="16" r="2" fill="var(--text)"/>
-        <ellipse cx="40" cy="48" rx="15" ry="16"/>
-        <path d="M25 46Q40 54 55 46M27 55Q40 62 53 55" fill="none" stroke-width="4"/>
-        <rect x="20" y="20" width="40" height="27" rx="14"/>
-      </g>
-      <path d="M37 37q3 4 6 0" fill="none" stroke="var(--text)" stroke-width="2" stroke-linecap="round"/>
-    </symbol>
-    <symbol id="awake" viewBox="0 0 80 72" fill="var(--text)">
-      <ellipse cx="31" cy="33" rx="2" ry="3"/><ellipse cx="49" cy="33" rx="2" ry="3"/>
-      <path d="M26 38h4m20 0h4" stroke="var(--blush)" stroke-width="3" stroke-linecap="round"/>
-    </symbol>
-    <symbol id="crown" viewBox="0 0 80 72">
-      <path d="M30 19L26 7l9 5 5-10 5 10 9-5-4 12Z" fill="var(--royal)" stroke="var(--text)" stroke-linejoin="round" stroke-width="2"/>
-    </symbol>
-    <symbol id="sleep" viewBox="0 0 80 72">
-      <path d="M28 33q3 4 6 0m12 0q3 4 6 0M61 15h6l-6 6h6m1-17h9l-9 9h9" stroke="var(--text)" stroke-width="2" fill="none"/>
-    </symbol>
-    <symbol id="attention" viewBox="0 0 80 72">
+    <use id="wings" href="#hl-wings"/>
+    <use id="bee" href="#hl-body"/>
+    <use id="awake" href="#hl-smile"/>
+    <use id="crown" href="#hl-tiara"/>
+    <path id="sleep" fill="none" d="M35 27q2.5 4 5 0M3 4h6l-6 7h6M12 3h4l-4 4h4"/>
+    <symbol id="attention" viewBox="0 0 80 72" stroke="none">
       <circle cx="68" cy="17" r="11" fill="var(--danger)"/>
       <path d="M68 11v7m0 4v.5" stroke="var(--surface-raised)" stroke-width="3" stroke-linecap="round"/>
     </symbol>
@@ -271,71 +283,73 @@
 <div class="wrap">
   <header class="top">
     <div class="logo"><svg aria-hidden="true"><use href="#logo"/></svg>HiveLAN</div>
-    <div class="who"><span class="dot" id="whoDot"></span><span id="who">正在连接…</span></div>
+    <div class="who"><span class="dot" id="whoDot"></span><span id="who">正在连接…</span><span id="workerCount"></span></div>
   </header>
   <div class="grid">
-    <section class="panel overview">
-      <div class="heading"><h1>我的蜂巢</h1><span id="workerCount"></span></div>
-      <div class="cap">指挥电脑（蜂王）派活<span id="meshCap" hidden> · 帮手之间也能互相派活</span></div>
-      <div class="topo" id="topo">
-        <svg id="svg" aria-hidden="true" width="100%" height="100%">
-          <defs><pattern id="honeycomb" width="96" height="166" patternUnits="userSpaceOnUse">
-            <path d="M0 28L48 0l48 28v55l-48 28L0 83V28M48 111v55" fill="none" stroke="currentColor"/>
-          </pattern></defs>
-          <rect width="100%" height="100%" fill="url(#honeycomb)"/>
-        </svg>
-        <div id="cells"></div>
-      </div>
-      <div class="hint" id="panHint" hidden>左右滑动查看全部工蜂</div>
-    </section>
-    <div class="panel" id="right"></div>
-    <section class="panel resources">
-      <div class="heading"><h2>电脑占用</h2>
-        <div class="legend"><span class="l1">派的活</span><span class="l2">电脑自己的</span></div>
-      </div>
-      <div class="fleet" id="fleet"></div>
-    </section>
-  </div>
-  <div class="lower" id="lower">
-    <div class="panel">
-      <div class="pend" id="pend" hidden><span id="pendMsg">上一个活还没确认，可能已经在那台电脑上运行。</span><button class="btn sm" type="button" id="pendCheck">帮我确认</button><button class="link" type="button" id="fdiscard">不等了，当新活派</button></div>
-      <p class="ptitle">最近的活</p>
-      <div id="jobs"><div class="hint">还没有活。连好电脑后，直接对你的 Codex / Claude / Antigravity 说"把这个放到帮手电脑上做"。</div></div>
-    </div>
-    <div class="panel">
-      <p class="ptitle">更多</p>
-      <details class="fold" id="manual">
-        <summary>手动派一个活</summary>
-        <form id="f">
-          <label for="prompt">要做什么？</label><textarea id="prompt" required placeholder="写完整：目标、材料、怎么算做完。"></textarea>
-          <label>派给哪台<select id="computer"></select></label>
-          <label>用哪个 AI<select id="agent"><option value="auto">自动</option><option value="codex">Codex</option><option value="claude">Claude</option><option value="antigravity">Antigravity</option></select></label>
-          <label class="review"><input type="checkbox" id="review"> 独立评审（只看你给的问题和材料；Codex、Claude 只读，实验支持的 Antigravity 尽量限制、不保证只读）</label>
-          <details><summary>在某个代码仓库或项目里做</summary>
-            <label>git 仓库地址<input id="repo" placeholder="https://github.com/…"></label>
-            <label>版本（可选）<input id="commit" placeholder="提交编号"></label>
-            <label>或者：那台电脑登记过的项目名<input id="project"></label>
-          </details>
-          <div class="actions"><button class="btn" type="submit" id="fsubmit">派出去</button><span class="err" id="ferr"></span></div>
-        </form>
-      </details>
-      <details class="fold">
-        <summary>设置</summary>
-        <p class="ptitle" id="groupTitle">我的帮手电脑</p>
-        <div id="groupList" class="hint">还没有。</div>
-        <div id="acceptSettings" hidden>
-        <div class="row"><span>暂停接活（指挥电脑暂时不能派活过来）</span><button class="btn ghost sm" id="pauseBtn"></button></div>
-        <p class="ptitle">登记的项目（派来的活可以在这些文件夹里干）</p>
-        <div id="projectList" class="hint">还没有。</div>
-        <label for="pname">项目名</label><input id="pname" placeholder="项目名，例如 my-app">
-        <label for="pdir">项目文件夹</label><input id="pdir" placeholder="这台电脑上的文件夹，例如 ~/code/my-app">
-        <div><button class="btn sm" id="paddBtn" type="button">登记</button> <span class="err" id="perr"></span></div>
+    <div class="hive-column">
+      <section class="panel overview">
+        <div class="heading"><h1>我的蜂巢</h1></div>
+        <div class="cap"><span id="meshCap" hidden>帮手之间也能互相派活</span></div>
+        <div class="topo" id="topo">
+          <svg id="svg" aria-hidden="true" width="100%" height="100%">
+            <defs><pattern id="honeycomb" width="96" height="166" patternUnits="userSpaceOnUse">
+              <path d="M0 28L48 0l48 28v55l-48 28L0 83V28M48 111v55" fill="none" stroke="currentColor"/>
+            </pattern></defs>
+            <rect width="100%" height="100%" fill="url(#honeycomb)"/>
+          </svg>
+          <div id="cells"></div>
         </div>
-        <div id="adv" hidden><button class="btn ghost sm" id="advBtn" type="button">⚙️ 高级设置（一般用不到）</button></div>
-      </details>
+        <div class="hint" id="panHint" hidden>左右滑动查看全部工蜂</div>
+      </section>
+      <section class="panel resources">
+        <div class="heading"><h2>电脑占用</h2></div>
+        <div class="fleet" id="fleet"></div>
+      </section>
+    </div>
+    <div class="lower" id="lower">
+      <div class="panel" id="right"></div>
+      <div class="panel">
+        <div class="pend" id="pend" hidden><span id="pendMsg">上一个活还没确认，可能已经在那台电脑上运行。</span><button class="btn sm" type="button" id="pendCheck">帮我确认</button><button class="link" type="button" id="fdiscard">不等了，当新活派</button></div>
+        <p class="ptitle">最近的活</p>
+        <div id="jobs"><div class="hint">还没有活。</div></div>
+      </div>
+      <div class="panel">
+        <p class="ptitle">更多</p>
+        <details class="fold" id="manual">
+          <summary>手动派一个活</summary>
+          <form id="f">
+            <label for="prompt">要做什么？</label><textarea id="prompt" required placeholder="写完整：目标、材料、怎么算做完。"></textarea>
+            <label>派给哪台<select id="computer"></select></label>
+            <label>用哪个 AI<select id="agent"><option value="auto">自动</option><option value="codex">Codex</option><option value="claude">Claude</option><option value="antigravity">Antigravity</option></select></label>
+            <label class="review"><input type="checkbox" id="review"> 独立评审（只看你给的问题和材料；Codex、Claude 只读，实验支持的 Antigravity 尽量限制、不保证只读）</label>
+            <details><summary>在某个代码仓库或项目里做</summary>
+              <label>git 仓库地址<input id="repo" placeholder="https://github.com/…"></label>
+              <label>版本（可选）<input id="commit" placeholder="提交编号"></label>
+              <label>或者：那台电脑登记过的项目名<input id="project"></label>
+            </details>
+            <div class="actions"><button class="btn" type="submit" id="fsubmit">派出去</button><span class="err" id="ferr"></span></div>
+          </form>
+        </details>
+        <details class="fold">
+          <summary>设置</summary>
+          <div class="hint" id="account"></div>
+          <div class="hint">HiveLAN <span id="ver"></span></div>
+          <p class="ptitle" id="groupTitle">我的帮手电脑</p>
+          <div id="groupList" class="hint">还没有。</div>
+          <div id="acceptSettings" hidden>
+          <div class="row"><span>暂停接活</span><button class="btn ghost sm" id="pauseBtn"></button></div>
+          <p class="ptitle">可接活的项目</p>
+          <div id="projectList" class="hint">还没有。</div>
+          <label for="pname">项目名</label><input id="pname" placeholder="项目名，例如 my-app">
+          <label for="pdir">项目文件夹</label><input id="pdir" placeholder="这台电脑上的文件夹，例如 ~/code/my-app">
+          <div><button class="btn sm" id="paddBtn" type="button">登记</button> <span class="err" id="perr"></span></div>
+          </div>
+          <div id="adv" hidden><button class="btn ghost sm" id="advBtn" type="button">高级设置</button></div>
+        </details>
+      </div>
     </div>
   </div>
-  <footer>HiveLAN <span id="ver"></span> · 只有你自己的电脑能连进来 · 本页只在这台电脑上能打开</footer>
+  <footer>只有你自己的电脑能连进来，本页仅限本机打开。</footer>
 </div>
 <div class="modal" id="advModal" hidden><div class="sheet" id="advSheet"></div></div>
 <div class="confetti" id="confetti"></div>
