@@ -209,7 +209,8 @@ func cleanRepoURL(u string) string {
 func (d *Daemon) installSentence(invite string) (string, string) {
 	repo := d.repoURL()
 	say := fmt.Sprintf("帮我安装 HiveLAN，邀请码 %s ，仓库 %s （照仓库里 SKILL.md 的说明做）", invite, repo)
-	cmd := fmt.Sprintf("git clone %s ~/HiveLAN-src && bash ~/HiveLAN-src/scripts/install.sh --invite %s", repo, invite)
+	// 上次装到一半（源码已经下好了）也能直接重来：有就更新，没有才下载
+	cmd := fmt.Sprintf("{ git -C ~/HiveLAN-src pull -q --ff-only 2>/dev/null || git clone %s ~/HiveLAN-src; } && bash ~/HiveLAN-src/scripts/install.sh --invite %s", repo, invite)
 	return say, cmd
 }
 

@@ -990,3 +990,12 @@ func TestAntigravityResultAndMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestOrcaHelpers(t *testing.T) {
+	if n := orcaFolderName("hivelan-Agent的MacBook Pro"); n != "HiveLAN-Agent-MacBook-Pro" {
+		t.Fatalf("项目文件夹名：%s", n)
+	}
+	if !orcaLinkRe.MatchString("orca://pair?code=abc123def456") || orcaLinkRe.MatchString("orca://pair?code=abc; rm -rf ~") || orcaLinkRe.MatchString("https://x/pair?code=12345678") {
+		t.Fatal("访问链接格式检查不对")
+	}
+}

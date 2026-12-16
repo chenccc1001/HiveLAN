@@ -179,6 +179,7 @@ func (d *Daemon) peerHandler() http.Handler {
 	mux.HandleFunc("POST /peer/helpers", d.peerHelpers)
 	mux.HandleFunc("POST /peer/unpair", d.peerUnpair)
 	mux.HandleFunc("POST /peer/agent-login", d.peerAgentLogin)
+	mux.HandleFunc("POST /peer/orca-folder", d.peerOrcaFolder)
 	mux.HandleFunc("POST /peer/recheck", func(w http.ResponseWriter, r *http.Request) { // 指挥电脑请这台马上重新查 AI 登录没有
 		forgetLoginStatus()
 		writeJSON(w, 200, map[string]bool{"ok": true})
@@ -1066,6 +1067,7 @@ func (d *Daemon) localHandler() http.Handler {
 		writeJSON(w, 200, map[string]any{"ok": true, "at": time.Now()})
 	})
 
+	d.orcaRoutes(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")

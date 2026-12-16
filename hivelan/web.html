@@ -155,6 +155,28 @@
   textarea { min-height: 80px; resize: vertical; }
   .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12.5px; padding: 4px 0; }
   .banner { border-radius: 14px; padding: 12px 14px; margin-bottom: 14px; background: var(--honeybg); border: 1px solid #f6dfa9; font-size: 13px; }
+  .modal { position: fixed; inset: 0; background: rgba(20,22,40,.35); display: flex; justify-content: center; align-items: flex-start; padding: 40px 16px; overflow: auto; z-index: 50; }
+  .modal[hidden] { display: none; }
+  .sheet { background: #f6f7fb; border-radius: 18px; padding: 22px; width: 100%; max-width: 620px; box-shadow: 0 20px 60px rgba(20,22,40,.25); }
+  .sheet h2 { margin: 0; font-size: 19px; }
+  .sheet .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+  .acard { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin-top: 12px; }
+  .acard.open { border: 2px solid var(--vio); }
+  .acard .top2 { display: flex; align-items: center; gap: 12px; }
+  .acard .ic { font-size: 24px; }
+  .acard .tt { font-weight: 600; font-size: 15px; }
+  .acard .dd { color: var(--ink2); font-size: 12.5px; margin-top: 2px; }
+  .acard .top2 > :last-child { margin-left: auto; flex: none; }
+  .sw { width: 44px; height: 24px; border-radius: 12px; background: #d1d5db; position: relative; border: 0; cursor: pointer; padding: 0; }
+  .sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; }
+  .sw.on { background: #1fa971; } .sw.on::after { left: 23px; }
+  .ast { display: flex; gap: 10px; padding: 9px 0; border-top: 1px dashed var(--line); font-size: 13px; }
+  .ast:first-child { border-top: 0; }
+  .ast .m { width: 18px; flex: none; font-weight: 700; color: #9aa1b2; }
+  .ast.ok .m { color: #1fa971; } .ast.now .m { color: var(--vio); }
+  .asteps { margin: 12px 0 0 36px; }
+  .atip { background: #eef0ff; border-radius: 10px; padding: 10px 12px; margin: 12px 0 0 36px; font-size: 12.5px; }
+  .sub2 { color: var(--ink2); font-size: 12.5px; }
   footer { margin-top: 22px; font-size: 11.5px; color: var(--ink3); text-align: center; }
 </style>
 </head>
@@ -213,17 +235,13 @@
         <input id="pdir" placeholder="这台电脑上的文件夹，例如 ~/code/my-app">
         <div style="margin-top:8px"><button class="btn sm" id="paddBtn" type="button">登记</button> <span class="err" id="perr"></span></div>
         </div>
-        <details class="fold" id="adv" style="margin-top:12px" hidden>
-          <summary>高级设置（一般用不到）</summary>
-          <div class="row"><span>帮手之间互相派活<br><span class="hint">默认关：只有这台能派活。打开后，帮手上的 AI 也能把活派给别的帮手——适合把"指挥用的 AI"放在另一台电脑上的用法。</span></span><button class="btn ghost sm" id="meshBtn" type="button"></button></div>
-          <div class="hint" id="meshPending"></div>
-          <div class="hint" style="margin-top:6px">想用手机、或把屏幕和 AI 放在不同电脑上？见项目说明里的「进阶：极致轻量的用法」。</div>
-        </details>
+        <div id="adv" style="margin-top:14px" hidden><button class="btn ghost sm" id="advBtn" type="button">⚙️ 高级设置（一般用不到）</button></div>
       </details>
     </div>
   </div>
   <footer>HiveLAN <span id="ver"></span> · 只有你自己的电脑能连进来 · 本页只在这台电脑上能打开</footer>
 </div>
+<div class="modal" id="advModal" hidden><div class="sheet" id="advSheet"></div></div>
 <div class="confetti" id="confetti"></div>
 <div class="toast" id="toast"></div>
 <script src="/app.js"></script>

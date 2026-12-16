@@ -72,12 +72,13 @@ type ConfigData struct {
 	MeshRevoked []string  `json:"mesh_revoked,omitempty"`
 	MeshSeen    time.Time `json:"mesh_seen,omitempty"` // 帮手：最近一次收到指挥电脑名单的时间。互相派活的授权只在这之后 24 小时内有效
 	// 帮手：握手完成、但还没收到指挥电脑"已记下你"的确认（第一份名单）。这期间不接活，30 分钟没确认就自己解除
-	PairPending bool            `json:"pair_pending,omitempty"`
-	PairAt      time.Time       `json:"pair_at,omitempty"`   // 高级设置：帮手之间互相派活。默认关；指挥电脑决定，随名单下发
-	GroupVer    int64           `json:"group_ver,omitempty"` // 名单版本：指挥电脑每改一次加一
-	Helpers     []TrustedDevice `json:"helpers,omitempty"`   // 指挥电脑：已配对的帮手
-	Pair        *PairRecord     `json:"pair,omitempty"`      // 指挥电脑：正在加的电脑
-	RepoURL     string          `json:"repo_url,omitempty"`  // 安装来源（用来生成"帮我装"那句话）
+	PairPending bool              `json:"pair_pending,omitempty"`
+	PairAt      time.Time         `json:"pair_at,omitempty"`    // 高级设置：帮手之间互相派活。默认关；指挥电脑决定，随名单下发
+	GroupVer    int64             `json:"group_ver,omitempty"`  // 名单版本：指挥电脑每改一次加一
+	Helpers     []TrustedDevice   `json:"helpers,omitempty"`    // 指挥电脑：已配对的帮手
+	Pair        *PairRecord       `json:"pair,omitempty"`       // 指挥电脑：正在加的电脑
+	RepoURL     string            `json:"repo_url,omitempty"`   // 安装来源（用来生成"帮我装"那句话）
+	OrcaNames   map[string]string `json:"orca_names,omitempty"` // 高级设置：帮手编号 → 它在 Orca 里的名字（用户已经自己连过的）
 
 	Schema int `json:"schema,omitempty"` // 设置文件格式版本
 }
@@ -178,7 +179,7 @@ func (c *Config) update(fn func(c *ConfigData) error) error {
 	c.Role, c.MainID, c.BoundSID, c.Invite = n.Role, n.MainID, n.BoundSID, n.Invite
 	c.Group, c.GroupVer, c.Mesh, c.Helpers, c.Pair, c.Schema = n.Group, n.GroupVer, n.Mesh, n.Helpers, n.Pair, n.Schema
 	c.MeshSeen, c.PairPending, c.PairAt = n.MeshSeen, n.PairPending, n.PairAt
-	c.MeshGrant, c.MeshRevoked = n.MeshGrant, n.MeshRevoked
+	c.MeshGrant, c.MeshRevoked, c.OrcaNames = n.MeshGrant, n.MeshRevoked, n.OrcaNames
 	return nil
 }
 
