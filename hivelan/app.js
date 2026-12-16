@@ -85,32 +85,86 @@ function meter(label, hive, other, right) {
   return html`<div class="meter"><div class="lbl"><span>${label} <b>${Math.round(hive + other)}%</b></span><span>${right}</span></div>
     <div class="bar"><i class="hive" style="width:${hive.toFixed(1)}%"></i><i class="other" style="width:${other.toFixed(1)}%"></i></div></div>`;
 }
+// 配对和试跑共用一个巢格。收起引导不会把尚未试跑成功的电脑算作工蜂。
+function connectionIssue(c) {
+  const sources = [c];
+  if (c?.self && S.role === "helper") sources.push(S);
+  if (c?.id && c.id === P.paired?.id && P.active) sources.push(P, P.paired, P.computer);
+  if (c?.id) sources.push(S.helpers?.find(h => h.id === c.id));
+  if (sources.some(x => ["verify", "revoked"].includes(x?.bind))) return "需要重新连接";
+  if (sources.some(x => x?.bind === "unknown")) return "请检查权限";
+  if (sources.some(x => x?.needs_upgrade)) return "需要升级";
+  return "";
+}
+function joining(c) {
+  if (connectionIssue(c)) return false;
+  if (S.role === "helper") return c.self && !leaving() && (S.pair_pending || !S.main_id);
+  return P.active && P.paired && P.paired.id === c.id && P.test?.status !== "ok";
+}
+function joiningStatus() {
+  const t = P.test;
+  if (t?.unsure || t?.status === "unknown") return "试跑待确认";
+  if (["wrong", "failed"].includes(t?.status)) return "试跑失败";
+  return ["queued", "running", "saving", "canceling"].includes(t?.status) ? "正在试跑" : "正在加入…";
+}
+
+// 四个固定水位。低档在字行下方，高档在字行上方，切档时液面也不会划过文字。
+function workload(info) {
+  if (!info?.running) return { status: info?.paused ? "暂停接活" : "闲着", level: 0 };
+  const cpu = (info.load1 || 0) / Math.max(1, info.cpus || 1);
+  const load = Math.max(cpu, info.max_jobs > 0 ? info.running / info.max_jobs : 0);
+  if (load >= .95) return { status: "满负荷", level: 100 };
+  if (load >= .5) return { status: "很忙", level: 60 };
+  return { status: "有点忙", level: 16 };
+}
+
+// 按字宽预算保留首尾，避免不同电脑只差最后一个字母时无法区分。
+function compactName(name, budget = 10) {
+  const chars = Array.from(name);
+  const units = ch => /[ -~]/.test(ch) && !/[WM@]/.test(ch) ? .65 : 1;
+  if (chars.reduce((sum, ch) => sum + units(ch), 0) <= budget) return name;
+  let end = chars.pop(), start = chars.shift();
+  let left = budget - 1 - units(start) - units(end);
+  while (chars.length) {
+    const head = start.length <= end.length;
+    const next = head ? chars.shift() : chars.pop();
+    if ((left -= units(next)) < 0) break;
+    if (head) start += next;
+    else end = next + end;
+  }
+  return start + "…" + end;
+}
+
 function pcCard(c, roleName) {
+  const name = nameOf(c);
+  const issue = connectionIssue(c);
+  const status = issue || (joining(c) ? joiningStatus() : "");
+  const details = html`<details data-pc="${c.id}"><summary>详细</summary><div class="sub">${name}</div>`;
   const i = c.info;
   const cls = roleName === "指挥" ? "main" : roleName === "帮手" ? "help" : "none";
   const sub = !c.online ? "不在线" : i ? `${i.os || ""}${c.self ? " · 这台" : c.latency_ms ? ` · ${c.latency_ms} 毫秒` : ""}` : c.error || "";
-  let body = html`<div class="sub">${sub}</div>`;
+  let body = html`<div class="sub">${status || sub}</div>${details}</details>`;
   if (c.online && i && (c.self || (c.member && i.trusts_you))) {
     const load = (i.load1 / Math.max(1, i.cpus)) * 100; // 系统负载（不能和进程 CPU 相减，分开显示）
     const hiveCPU = i.hive_cpu || 0;
     const hiveMem = i.mem_total_gb ? ((i.hive_mem_gb || 0) / i.mem_total_gb) * 100 : 0;
     const ag = (i.agents || []).filter((a) => a.installed);
     const usable = ag.filter(ready);
-    const status = i.paused ? "暂停接活" : i.running ? `正在干 ${i.running} 个活` : usable.length ? "闲着" : "暂无可用的 AI";
-    body = html`<div class="sub">${status}</div>
+    const label = usable.length || i.running || i.paused ? workload(i).status : "暂无可用的 AI";
+    body = html`<div class="sub">${status || label}</div>
       <div class="chips">${usable.map((a) => html`<span class="chip ok">${AGN[a.name] || a.name}</span>`)}</div>
-      <details data-pc="${c.id}"><summary>详细</summary>
-      <div class="sub">${sub}</div>
+      ${details}
+      <div class="sub">${sub} · ${i.running || 0} 个活</div>
       ${ag.length ? ag.filter((a) => !ready(a)).map((a) => html`<div class="sub">${AGN[a.name] || a.name} ${!a.allowed ? "不开放" : a.logged_in === "no" ? "没登录" : "登录未确认"}</div>`) : html`<div class="sub">没安装 AI</div>`}
       <div class="legend"><span class="l1">派的活</span><span class="l2">电脑自己的</span></div>
       ${meter("CPU 负载", 0, load, `${i.cpus} 核${hiveCPU >= 1 ? ` · 派活约 ${Math.round(hiveCPU)}%` : ""}`)}
       ${meter("内存（含显存，估算）", hiveMem, i.mem_used_pct - hiveMem, `${i.mem_total_gb} GB`)}
       </details>`;
   } else if (c.online && i) {
-    body = html`<div class="hint">${i.role === "main" ? "指挥电脑：只派活，不接活" : i.awaiting_pair ? "装好了，正在配对" : c.member ? "正在同步…" : "不在你的组里"}</div><details data-pc="${c.id}"><summary>详细</summary><div class="sub">${sub}</div></details>`;
+    body = html`<div class="hint">${status || (i.role === "main" ? "指挥电脑：只派活，不接活" : i.awaiting_pair ? "装好了，正在配对" : c.member ? "正在同步…" : "不在你的组里")}</div>${details}<div class="sub">${sub}</div></details>`;
   }
   return html`<div class="pc ${c.online ? "" : "off"}">
-    <h4>${nameOf(c)}<span class="role ${cls}">${cls === "main" ? "蜂王" : cls === "help" ? "工蜂" : roleName}</span></h4>${body}</div>`;
+    <h4>${compactName(name)}<span class="role ${cls}">${cls === "main" ? "蜂王" : cls === "help" ? "工蜂" : roleName}</span></h4>${body}${issue && c.error ? html`<div class="err">${c.error}</div>` : ""}</div>`;
 }
 function renderFleet() {
   const { main, helpers, others, role } = groups();
@@ -131,33 +185,23 @@ function renderFleet() {
 }
 
 // ---------- 蜂巢 ----------
-function hiveCell(c, queen, pending) {
+function hiveCell(c, queen, pending, budget) {
   const info = c?.info;
-  const offline = c?.online === false;
-  const reconnect = c?.bind === "revoked" || c?.bind === "verify";
+  const issue = connectionIssue(c);
   const check = !queen && !c?.self && S.role !== "helper" && !c?.member;
-  const running = Math.max(0, Number(info?.running) || 0);
-  let state = running ? "busy" : "idle";
-  if (check) state = "alert";
-  if (offline) state = "offline";
-  if (reconnect) state = "alert";
-  if (pending) state = "pending";
+  const state = issue ? "alert" : pending ? "pending" : c?.online === false ? "offline" :
+    check ? "alert" : info?.running ? "busy" : "idle";
+  const load = workload(info);
+  const level = state === "busy" ? load.level : 0;
   const status = {
-    pending: "正在加入…", offline: "没开机/没联网",
-    alert: reconnect ? "请重新加为帮手" : "请检查目录权限",
-    busy: `正在干 ${running} 个活`, idle: !info && !c?.self ? "等待回应" : info?.paused ? "暂停接活" : "闲着"
+    pending: joiningStatus(), offline: "未联网或关机",
+    alert: issue || "请检查目录权限", busy: load.status,
+    idle: !info && !c?.self ? "等待回应" : load.status
   }[state];
-  // 与电脑卡片使用同一系统负载口径。缺少并发上限时不推算任务占比。
-  const cpu = (Number(info?.load1) || 0) / Math.max(1, Number(info?.cpus) || 1);
-  const jobs = info?.max_jobs > 0 ? running / info.max_jobs : 0;
-  const load = state === "busy" || state === "idle" ? Math.min(1, Math.max(cpu, jobs, running ? .12 : 0)) : 0;
-  // 空格和满格把波峰、波谷移出边界。
-  const line = load >= .95 ? -2 : load > 0 ? 100 - load * 100 : 102;
   const name = nameOf(c) || (queen ? "指挥电脑" : "新电脑");
-  const labels = html`<span class="nm">${name}</span><span class="ns">${queen && state === "idle" ? "蜂王 · " : ""}${status}</span>`;
-  return html`<div class="node ${queen ? "queen" : ""} ${state}" title="${name}" data-pc="${c?.id}" style="--line:${line}%">
+  return html`<div class="node ${queen ? "queen" : ""} ${state} ${level >= 60 ? "high" : ""}" title="${name}" data-pc="${c?.id}" style="--line:${level === 100 ? -2 : 100 - level}%">
     <div class="comb"></div>
-    <div class="comb liquid" aria-hidden="true"><div class="nectar">${queen ? html`<i class="bee"></i>${labels}` : ""}</div></div>
+    ${level ? html`<div class="comb liquid" aria-hidden="true"><div class="nectar"></div></div>` : ""}
     <svg class="rim" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
       <polygon points="50,0 100,25 100,75 50,100 0,75 0,25" vector-effect="non-scaling-stroke"/>
     </svg>
@@ -170,16 +214,22 @@ function hiveCell(c, queen, pending) {
         <use href="${state === "offline" ? "#sleep" : "#awake"}"/>`}
       ${state === "alert" ? html`<use href="#attention"/>` : ""}
     </svg>
-    ${labels}
+    <span class="nm">${compactName(name, budget)}</span>
+    <span class="ns">${queen && state === "idle" ? "蜂王 · " : ""}${status}</span>
   </div>`;
 }
 
 // 轴坐标 (q, r) 从左侧起沿六条边绕行。按对边交替放置，让少量工蜂也能围住蜂王。
-function ring(radius) {
+function ring(radius, count) {
   const sides = [[-1,0], [0,-1], [1,-1], [1,0], [0,1], [-1,1]];
   const points = [];
-  for (let k = 0; k < radius; k++) {
-    for (const i of [0, 3, 5, 2, 1, 4]) {
+  // 外圈先填靠近中心的边中点，最左、最右的尖角留到最后，减少手机横滑。
+  let order = radius === 1 ? [0, 3, 5, 2, 1, 4] : [1, 4, 2, 5, 0, 3];
+  if (count === 3) order = [0, 2, 4];
+  if (count === 4) order = [1, 2, 5, 4];
+  for (let step = 0; step < radius; step++) {
+    const k = (step + Math.floor(radius / 2)) % radius;
+    for (const i of order) {
       const [q, r] = sides[i], [dq, dr] = sides[(i + 2) % 6];
       points.push([q * radius + dq * k, r * radius + dr * k]);
     }
@@ -190,55 +240,50 @@ function ring(radius) {
 function renderTopo() {
   const box = $("topo"), stage = $("cells");
   const { main, helpers, role } = groups();
-  const pairing = role !== "helper" && guiding() && !(P.test && P.test.status === "ok");
-  const nodes = [hiveCell(main, true, role === "helper" && !main)];
-  for (const c of helpers) {
-    if (pairing && c.id === P.paired?.id) continue;
-    nodes.push(hiveCell(c, false, c.self && role === "helper" && (S.pair_pending || !S.main_id)));
+  const workers = helpers.slice();
+  if (role !== "helper" && guiding() && P.test?.status !== "ok" &&
+      !workers.some(c => c.id === P.paired?.id)) {
+    workers.push(P.paired || { name: P.found?.name, placeholder: true });
   }
-  if (pairing) {
-    const name = P.paired ? nameById(P.paired.id, P.paired.name) : P.found?.name;
-    nodes.push(hiveCell({ name }, false, true));
-  }
-  $("workerCount").textContent = S.net.state === "running" ? `· ${nodes.length - 1} 只工蜂` : "";
+  const pending = c => c.placeholder || joining(c);
+  const joined = workers.filter(c => !pending(c));
+  const count = workers.length - joined.length;
+  $("workerCount").textContent = S.net.state === "running"
+    ? `· ${joined.length} 只工蜂${count ? ` · ${count} 台加入中` : ""}` : "";
+  const busy = joined.filter(c => c.online && c.info?.running && !connectionIssue(c) && (c.self || c.member));
+  $("busySummary").hidden = joined.length < 3 || !busy.length;
+  $("idleSummary").hidden = joined.length < 3 || !!busy.length;
+  $("busyCount").textContent = `${busy.length} 只在忙`;
+  $("busyNames").textContent = busy.map(nameOf).join("、");
   $("meshCap").hidden = !S.mesh;
 
   const coords = [[0, 0]];
-  if (nodes.length === 3) coords.push([-1, 1], [0, 1]);
-  for (let radius = 1; coords.length < nodes.length; radius++) coords.push(...ring(radius));
-  const points = coords.slice(0, nodes.length).map(([q, r]) => [q + r / 2, r * .75]);
+  for (let radius = 1; coords.length <= workers.length; radius++) coords.push(...ring(radius, workers.length));
+  const points = coords.slice(0, workers.length + 1).map(([q, r]) => [q + r / 2, r * .75]);
+  // 所有巢格共用正六边形的宽高和边线，按中心对称留空，增减工蜂不会挪偏蜂王。
   const xMax = Math.max(...points.map(([x]) => Math.abs(x)));
-  const ys = points.map(([, y]) => y), top = Math.min(...ys), bottom = Math.max(...ys);
-  const width = Math.max(104, Math.min(204, (box.clientWidth - 8) / (2 * xMax + 1)));
-  const height = Math.max(160, width * 1.16);
-  const total = (2 * xMax + 1) * width;
+  const yMax = Math.max(...points.map(([, y]) => Math.abs(y)));
+  const columns = 2 * xMax + 1;
+  const span = workers.length ? Math.max(3, columns) : 1;
+  const width = Math.max(86, Math.min(192, (box.clientWidth - 16) / span));
+  const height = width * 2 / Math.sqrt(3);
+  const total = columns * width;
   const viewport = box.clientWidth + "/" + total;
   const recenter = stage.dataset.viewport !== viewport;
   stage.dataset.viewport = viewport;
   stage.style.width = total + "px";
-  stage.style.height = (bottom - top + 1) * height + "px";
+  stage.style.height = (2 * yMax + 1) * height + "px";
   stage.classList.toggle("compact", width < 150);
+  stage.classList.toggle("narrow", width < 108);
+  const budget = Math.floor(width * .86 / (width < 150 ? 12 : 16));
+  const nodes = [hiveCell(main, true, role === "helper" && !main, budget),
+    ...workers.map(c => hiveCell(c, false, pending(c), budget))];
   const cells = html`${nodes.map((node, i) => {
     const [x, y] = points[i];
-    const scale = i === 0 ? 1 : .91;
-    return html`<div class="slot" style="left:${(x + xMax + .5) * width}px;top:${(y - top + .5) * height}px;width:${width * scale}px;height:${height * scale}px">${node}</div>`;
+    return html`<div class="slot" style="left:${(x + xMax + .5) * width}px;top:${(y + yMax + .5) * height}px;width:${width}px;height:${height}px">${node}</div>`;
   })}`;
   if (stage._view !== cells.s) {
-    // 刷新会重建巢格，按电脑 ID 从上一次的液面继续过渡。
-    const previous = new Map();
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      for (const node of stage.querySelectorAll(".node[data-pc]")) {
-        if (node.dataset.pc) previous.set(node.dataset.pc, getComputedStyle(node.querySelector(".nectar")).clipPath);
-      }
-    }
     put(stage, cells);
-    for (const node of stage.querySelectorAll(".node[data-pc]")) {
-      const from = previous.get(node.dataset.pc);
-      if (!from) continue;
-      const nectar = node.querySelector(".nectar");
-      const to = getComputedStyle(nectar).clipPath;
-      if (from !== to) nectar.animate([{ clipPath: from }, { clipPath: to }], { duration: 550, easing: "ease-in-out" });
-    }
     stage._view = cells.s;
   }
   if (recenter) box.scrollLeft = (box.scrollWidth - box.clientWidth) / 2;
@@ -261,7 +306,7 @@ function curStep() {
 }
 const minsLeft = () => Math.max(0, Math.ceil((new Date(P.expires).getTime() - Date.now()) / 60000));
 const waitedLong = () => P.created && Date.now() - new Date(P.created).getTime() > 90 * 1000;
-function helperCount() { return groups().helpers.length; }
+function helperCount() { return groups().helpers.filter(c => !joining(c)).length; }
 function headline() {
   const n = helperCount(), hs = groups().helpers;
   const stale = hs.filter((c) => c.bind === "revoked" || c.bind === "verify").length, stuck = hs.filter((c) => !c.member && c.bind !== "revoked" && c.bind !== "verify").length;
@@ -355,10 +400,12 @@ function rightView() {
   const blocked = candidates.find(c => ["verify", "revoked", "unknown"].includes(c?.bind))
     || candidates.find(c => c?.needs_upgrade);
   if (blocked) {
-    const name = nameOf(blocked === P ? paired : blocked) || "这台帮手";
+    const target = blocked === P ? paired : blocked;
+    const name = (target?.id && nameById(target.id, target.name)) || nameOf(target) || "这台帮手";
     if (blocked.bind === "unknown") return html`<div class="banner">暂时核对不了「${name}」的权限，请检查配对撤销记录能否读取。</div>`;
     if (blocked.bind === "revoked" || blocked.bind === "verify") {
-      return html`<div class="banner">「${name}」需要重新连接。<button class="btn honey" data-act="reconnect">生成新邀请</button>
+      return html`<div class="banner">需要重新连接${target?.error ? html`<div class="err">${target.error}</div>` : ""}
+        <button class="btn honey" data-act="reconnect">重新连接${name}</button>
         ${startErr ? html`<div class="err">${startErr}</div>` : ""}</div>`;
     }
     return html`<div class="banner">请在「${name}」上对 AI 说「把这台电脑的 HiveLAN 升级到最新版」。</div>`;
@@ -373,7 +420,16 @@ function rightView() {
   }
   if (!guiding()) {
     const resume = P.active && P.hidden && P.paired && !(P.test && P.test.status === "ok");
-    return html`${resume ? html`<div class="banner">「${nameById(P.paired.id, P.paired.name)}」还没设置完。<button class="btn sm" data-act="resume">继续设置</button></div>` : ""}<div class="steps">
+    const reminder = resume ? html`<div class="banner">「${nameById(P.paired.id, P.paired.name)}」还没设置完。<button class="btn sm" data-act="resume">继续设置</button></div>` : "";
+    if (groups().helpers.some(c => c.member && !joining(c))) {
+      return html`<div class="dispatch">
+        <button class="btn honey" data-act="dispatch" aria-controls="manual">派一个活</button>
+        <button class="btn ghost" data-act="start">再加一台帮手</button>
+      </div>
+      ${reminder}
+      ${startErr ? html`<div class="err">${startErr}</div>` : ""}`;
+    }
+    return html`${reminder}<div class="steps">
       <div class="step active"><span class="circ">＋</span>
         <div style="flex:1"><div class="t big">${h.q}</div><div class="why" style="margin-top:var(--s1)">${h.s}</div>
         <div class="body"><button class="btn honey" data-act="start">${helperCount() ? "再加一台帮手电脑" : "添加第一台帮手电脑"}</button>
@@ -397,7 +453,7 @@ function rightView() {
 }
 function sayBox() {
   const s = P.test && P.test.agent === "antigravity" ? "把这个活放到帮手电脑上，用 Antigravity 做" : "把这个活放到帮手电脑上做";
-  return html`<div class="copy"><code>“${s}”</code><button class="btn sm ghost" data-copy="${s}">复制</button></div>`;
+  return html`<div class="copy"><code>“${s}”</code><button class="btn honey" data-copy="${s}">复制派活说法</button></div>`;
 }
 function doneView() {
   return html`<div class="done-card">
@@ -405,7 +461,7 @@ function doneView() {
     ${P.test && P.test.warning ? html`<div class="err">⚠️ 答案对了、电脑已经连通，但试跑时有操作没有执行（${P.test.warning}）。真正干活时可能需要在那台电脑上给它更多权限。</div>` : ""}
     <div class="hint">以后直接对这台电脑上的 AI 说：</div>
     ${sayBox()}
-    <button class="btn honey" data-act="start">再叫一台电脑来帮忙</button>
+    <button class="btn ghost" data-act="start">再加一台帮手</button>
     ${startErr ? html`<div class="err">${startErr}</div>` : ""}
     <button class="link" data-act="cancel">好了，先这样</button></div>`;
 }
@@ -588,9 +644,10 @@ function showPend() {
   $("fsubmit").disabled = busy || !!ids.length;
   const records = pendRecords();
   const cards = html`${ids.map((id, i) => {
-    const card = html`<span data-request-id="${id}" id="pendMsg${i || ""}">${id} · ${notes.get(id) || (records[id]?.conflict ? "编号冲突，对应另一个活，点「不等了」继续。" : "还没确认，可能已经在那台电脑上运行。")}</span>
+    const card = html`<span data-request-id="${id}" id="pendMsg${i || ""}">${notes.get(id) || (records[id]?.conflict ? "编号冲突，对应另一个活，点「放弃确认」继续。" : "上个活可能已经在运行，先确认一下，避免重复派活。")}</span>
     <button class="btn sm" type="button" id="pendCheck${i || ""}" data-confirm="${id}" ${busy ? "disabled" : ""}>帮我确认</button>
-    <button class="link" type="button" id="fdiscard${i || ""}" data-abandon="${id}" ${busy ? "disabled" : ""}>不等了，当新活派</button>`;
+    <button class="link" type="button" id="fdiscard${i || ""}" data-abandon="${id}" ${busy ? "disabled" : ""}>放弃确认（原来的活可能继续）</button>
+    <details><summary>查看编号</summary>${id}</details>`;
     return ids.length === 1 ? card : html`<div class="pend" data-request-id="${id}">${card}</div>`;
   })}`;
   if ($("pend")._view !== cards.s) { put($("pend"), cards); $("pend")._view = cards.s; }
@@ -603,7 +660,7 @@ async function applyResult({ id, state, h }) {
   if (dead || !id || resolved.has(id) || !["sent", "not_sent", "abandoned", "conflict"].includes(state)) return;
   notes.delete(id);
   if (state === "conflict") {
-    notes.set(id, "编号冲突，对应另一个活，点「不等了」继续。");
+    notes.set(id, "编号冲突，对应另一个活，点「放弃确认」继续。");
   } else {
     resolved.add(id);
     legacy.delete(id);
@@ -726,7 +783,7 @@ async function checkRequest(id, abandon) {
     const state = abandon ? "abandoned" : r.state;
     if (["sent", "not_sent", "conflict", "abandoned"].includes(state)) {
       await finishRequest(id, state, h);
-      if (state === "conflict" && r.error && !resolved.has(id)) notes.set(id, r.error + "（点「不等了」继续）");
+      if (state === "conflict" && r.error && !resolved.has(id)) notes.set(id, r.error + "（点「放弃确认」继续）");
       if (state === "sent") toast("确认了，这个活已经派出去了");
     } else notes.set(id, "还确认不了：" + (r.error || "过一会儿再点「帮我确认」"));
   } catch (err) {
@@ -854,6 +911,11 @@ async function pairAction(t, d) {
 document.addEventListener("click", async (e) => {
   const t = e.target.closest("button"); if (!t) return;
   const d = t.dataset;
+  if (d.act === "dispatch") {
+    $("manual").open = true;
+    $("prompt").focus();
+    return;
+  }
   if (d.copy) return copy(d.copy);
   if (d.confirm || d.abandon) return checkRequest(d.confirm || d.abandon, !!d.abandon);
   try {

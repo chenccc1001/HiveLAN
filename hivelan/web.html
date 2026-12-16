@@ -64,8 +64,27 @@
   .logo svg { width:var(--btn); height:var(--btn) }
   .dot,.legend span::before { flex:none; width:var(--s2); height:var(--s2); border-radius:50%; background:var(--other) }
   .dot.on { background:var(--success) }
-  .grid { display:grid; grid-template-columns:minmax(0,1.48fr) minmax(376px,1fr); gap:var(--gap); align-items:start }
+  .grid { grid-template-rows:auto 1fr; display:grid; grid-template-columns:minmax(0,1.48fr) minmax(376px,1fr); gap:var(--gap); align-items:start }
   .hive-column,.lower { display:grid; gap:var(--gap) }
+  .controls,.lower { grid-column:2 }
+  .hive-column { grid-area:1 / 1 / 3 / 2 }
+  .controls,#right { display:grid; gap:var(--s3) }
+  body:not(:has(#right [data-act="reconnect"])) #addOther { display:none }
+  .controls .banner,.controls .pend { margin:0 }
+  .controls .banner .btn { display:flex; margin-top:var(--s3); width:100% }
+  .dispatch { display:flex; flex-wrap:wrap; gap:var(--s2); align-items:center }
+  .dispatch .honey { flex:auto }
+  #ferr:empty,
+  .controls:has(.dispatch) #manual:not([open]),
+  .controls:has(#manual[open],#pend:not([hidden])) .dispatch,
+  #pend:not([hidden]) ~ #manual:not([open]) { display:none }
+  .controls:has(#manual[open],#pend:not([hidden])) #right:has(.dispatch:only-child) { display:none }
+  #pend > .pend { padding:0; width:100% }
+  #pend > .pend + .pend { border-top:1px solid var(--border); padding-top:var(--s3) }
+  #pend [data-request-id],#pend details { width:100% }
+  #pend summary { color:var(--text-secondary) }
+  .done-card .copy { flex-direction:column; align-items:stretch }
+  .done-card .copy code { flex:auto }
   .panel,.sheet { background:var(--surface-raised); border:1px solid var(--border); border-radius:var(--card); padding:var(--pad) }
   footer { margin-top:var(--s6); font-size:var(--note) }
 
@@ -73,29 +92,28 @@
   .overview { overflow:hidden }
   .overview .heading { margin-bottom:var(--s1) }
   #workerCount { font-weight:600; font-size:var(--small) }
-  .topo { position:relative; overflow-x:auto; padding:var(--s4) var(--s1); margin:var(--s3) calc(-1 * var(--pad)) 0 }
-  #svg { position:absolute; inset:0; color:var(--border); opacity:.48 }
+  .topo { position:relative; overflow-x:auto; padding:var(--s4) var(--s2); margin:var(--s3) calc(-1 * var(--pad)) 0 }
+  #busySummary { text-align:right }
+  #busyNames { max-width:24em }
   #cells { position:relative; margin:auto }
   .slot { position:absolute; transform:translate(-50%,-50%) }
   .node {
     --base:var(--surface); --edge:var(--outline);
     display:flex; align-items:center; justify-content:center; flex-direction:column;
-    width:100%; height:100%; isolation:isolate; white-space:nowrap; font-size:var(--small);
+    width:100%; height:100%; isolation:isolate; line-height:1.3; white-space:nowrap; font-size:var(--small);
   }
   .comb,.rim { position:absolute; inset:0; width:100%; height:100%; z-index:-1 }
   .comb { background:var(--base); clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%) }
-  /* 液面和蜂王的深色文字一起裁切，波浪经过字行时两侧都保持对比度。 */
   .nectar {
-    position:absolute; inset:0; z-index:-1; background:var(--fill); color:var(--text);
-    display:flex; align-items:center; justify-content:center; flex-direction:column;
+    position:absolute; inset:0; background:var(--fill);
     clip-path:polygon(0 var(--line), 12% calc(var(--line) - 1%), 25% calc(var(--line) - 1.4%),
       38% calc(var(--line) - 1%), 50% var(--line), 62% calc(var(--line) + 1%),
       75% calc(var(--line) + 1.4%), 88% calc(var(--line) + 1%), 100% var(--line), 100% 100%, 0 100%);
   }
   .liquid { background:transparent }
-  .queen .liquid { z-index:1 }
-  .queen svg.bee,.queen .rim { z-index:2 }
-  .rim { overflow:visible; fill:none; stroke:var(--edge); stroke-width:1.5; stroke-linejoin:round }
+  .queen.high { color:var(--text) }
+  .queen .rim,.alert .rim,.pending .rim { z-index:1 }
+  .rim { overflow:visible; fill:none; stroke:var(--edge); stroke-width:1; stroke-linejoin:round }
   .bee { width:38%; height:31%; flex:none; stroke:var(--text); fill:var(--text); stroke-width:2; stroke-linecap:round; stroke-linejoin:round }
   .nm { max-width:94%; text-overflow:ellipsis; overflow:hidden; font-weight:600 }
   .ns { font-size:var(--small) }
@@ -111,6 +129,8 @@
   .compact .node,.compact .ns { font-size:var(--note) }
   .compact .bee { height:28% }
   .compact .queen .bee { height:32% }
+  .narrow .node { line-height:1.2 }
+  .narrow .bee,.narrow .queen .bee { height:26% }
   @media (prefers-reduced-motion:no-preference) {
     .busy .wings { transform-origin:52% 46%; animation:flap .8s ease-in-out infinite }
     @keyframes flap { 50% { transform:scale(.93,.65) } }
@@ -159,9 +179,9 @@
   }
   :is(.btn.honey,#fsubmit,#pendCheck,#right .active a.btn,#right [data-act="login"]):not(.link):hover { background:var(--action-hover) }
 
-  body:has(#manual[open],#pendCheck:not([hidden])) #right .btn:not(.ghost) { color:var(--text); background:var(--selected) }
-  body:has(#manual[open],#pendCheck:not([hidden])) #right .btn:not(.ghost):hover { background:var(--pressed) }
-  .btn[data-act="cancelJob"],.btn[data-act="unpair"],.btn[data-act^="remove"],.btn[data-act="unproject"],#fdiscard { color:var(--danger); border:0 }
+  body:has(#manual[open],#pend:not([hidden])) #right .btn:not(.ghost) { color:var(--text); background:var(--selected) }
+  body:has(#manual[open],#pend:not([hidden])) #right .btn:not(.ghost):hover { background:var(--pressed) }
+  .btn[data-act="cancelJob"],.btn[data-act="unpair"],.btn[data-act^="remove"],.btn[data-act="unproject"],[data-abandon] { color:var(--danger); border:0 }
   :focus-visible { outline:3px solid var(--focus); outline-offset:var(--s1) }
   :is(button,input,textarea,select):disabled { cursor:not-allowed; opacity:.55 }
   .steps,.body,.agent,.run,.done-card { display:flex; flex-direction:column; gap:var(--s3) }
@@ -225,11 +245,13 @@
   .atip { background:var(--selected); font-size:var(--small) }
 
   @media (max-width:960px) {
-    .grid { grid-template-columns:1fr }
+    .grid { grid-template-columns:minmax(0,1fr); grid-template-rows:auto }
+    .controls,.lower,.hive-column { grid-area:auto }
     .hive-column,.lower { display:contents }
-    .overview { order:-2 }
-    #right { order:-1 }
     .wrap { max-width:800px }
+  }
+  @media (max-width:420px) and (min-height:720px) {
+    .grid:has(#pend:not([hidden])) .overview:not(:has(.slot:nth-child(8))) { order:-1 }
   }
   @media (max-width:600px) {
     :root { --pad:var(--s4); --gap:var(--s4); --indent:0px }
@@ -295,17 +317,34 @@
     <div class="who"><span class="dot" id="whoDot"></span><span id="who">正在连接…</span><span id="workerCount"></span></div>
   </header>
   <div class="grid">
+    <section class="panel controls">
+      <div class="pend" id="pend" hidden></div>
+      <div id="right"></div>
+      <details class="fold" id="manual">
+        <summary>手动派一个活</summary>
+        <form id="f">
+          <label for="prompt">要做什么？</label><textarea id="prompt" required placeholder="写完整：目标、材料、怎么算做完。"></textarea>
+          <label>派给哪台<select id="computer"></select></label>
+          <label>用哪个 AI<select id="agent"><option value="auto">自动</option><option value="codex">Codex</option><option value="claude">Claude</option><option value="antigravity">Antigravity</option></select></label>
+          <label class="review"><input type="checkbox" id="review"> 独立评审（只看你给的问题和材料；Codex、Claude 只读，实验支持的 Antigravity 尽量限制、不保证只读）</label>
+          <details><summary>在某个代码仓库或项目里做</summary>
+            <label>git 仓库地址<input id="repo" placeholder="https://github.com/…"></label>
+            <label>版本（可选）<input id="commit" placeholder="提交编号"></label>
+            <label>或者：那台电脑登记过的项目名<input id="project"></label>
+          </details>
+          <div class="actions"><button class="btn" type="submit" id="fsubmit">派出去</button></div>
+        </form>
+      </details>
+      <div class="err" id="ferr" role="alert"></div>
+    </section>
     <div class="hive-column">
       <section class="panel overview">
-        <div class="heading"><h1>我的蜂巢</h1></div>
+        <div class="heading"><h1>我的蜂巢</h1>
+          <span id="idleSummary" class="hint" hidden>暂无工蜂在忙</span>
+          <details id="busySummary" hidden><summary id="busyCount"></summary><div id="busyNames" class="hint"></div></details>
+        </div>
         <div class="cap"><span id="meshCap" hidden>帮手之间也能互相派活</span></div>
         <div class="topo" id="topo">
-          <svg id="svg" aria-hidden="true" width="100%" height="100%">
-            <defs><pattern id="honeycomb" width="96" height="166" patternUnits="userSpaceOnUse">
-              <path d="M0 28L48 0l48 28v55l-48 28L0 83V28M48 111v55" fill="none" stroke="currentColor"/>
-            </pattern></defs>
-            <rect width="100%" height="100%" fill="url(#honeycomb)"/>
-          </svg>
           <div id="cells"></div>
         </div>
         <div class="hint" id="panHint" hidden>左右滑动查看全部工蜂</div>
@@ -316,31 +355,15 @@
       </section>
     </div>
     <div class="lower" id="lower">
-      <div class="panel" id="right"></div>
       <div class="panel">
-        <div class="pend" id="pend" hidden><span id="pendMsg">上一个活还没确认，可能已经在那台电脑上运行。</span><button class="btn sm" type="button" id="pendCheck">帮我确认</button><button class="link" type="button" id="fdiscard">不等了，当新活派</button></div>
         <p class="ptitle">最近的活</p>
         <div id="jobs"><div class="hint">还没有活。</div></div>
       </div>
       <div class="panel">
         <p class="ptitle">更多</p>
-        <details class="fold" id="manual">
-          <summary>手动派一个活</summary>
-          <form id="f">
-            <label for="prompt">要做什么？</label><textarea id="prompt" required placeholder="写完整：目标、材料、怎么算做完。"></textarea>
-            <label>派给哪台<select id="computer"></select></label>
-            <label>用哪个 AI<select id="agent"><option value="auto">自动</option><option value="codex">Codex</option><option value="claude">Claude</option><option value="antigravity">Antigravity</option></select></label>
-            <label class="review"><input type="checkbox" id="review"> 独立评审（只看你给的问题和材料；Codex、Claude 只读，实验支持的 Antigravity 尽量限制、不保证只读）</label>
-            <details><summary>在某个代码仓库或项目里做</summary>
-              <label>git 仓库地址<input id="repo" placeholder="https://github.com/…"></label>
-              <label>版本（可选）<input id="commit" placeholder="提交编号"></label>
-              <label>或者：那台电脑登记过的项目名<input id="project"></label>
-            </details>
-            <div class="actions"><button class="btn" type="submit" id="fsubmit">派出去</button><span class="err" id="ferr"></span></div>
-          </form>
-        </details>
         <details class="fold">
           <summary>设置</summary>
+          <button id="addOther" class="btn ghost" data-act="start">加一台帮手电脑</button>
           <div class="hint" id="account"></div>
           <div class="hint">HiveLAN <span id="ver"></span></div>
           <p class="ptitle" id="groupTitle">我的帮手电脑</p>
