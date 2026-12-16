@@ -171,7 +171,7 @@ func loadConfigOpt(create bool) (*Config, error) {
 	return cfg, nil
 }
 
-// Save 原子写入：先写临时文件再替换，避免写一半时断电把设置弄坏。只在启动时（还没有并发）直接调用。
+// Save 先写完临时文件再发布。只在启动时（还没有并发）直接调用。
 func (c *Config) Save() error { return saveData(&c.ConfigData) }
 
 func saveData(d *ConfigData) error {
@@ -192,22 +192,32 @@ func saveData(d *ConfigData) error {
 
 var errConfigChanged = errors.New("设置已变化，已暂停本次操作。请刷新网页核对配对，若仍提示请重启 HiveLAN")
 
-func configUnchanged(sum *[32]byte) bool {
+func configUnchanged(path string, sum *[32]byte) bool {
 	if sum == nil {
 		return true
 	}
-	b, err := os.ReadFile(configPath())
+	b, err := os.ReadFile(path)
 	return err == nil && sha256.Sum256(b) == *sum
 }
 
 // 极早版离线解绑不认安装锁。重新按启动规则核对撤销记录，发现变化这一轮不放行。
 // 启动参数不能在线换，或本机还有未保存的解除决定时，继续停权。
 func (c *Config) refreshLocked() error {
-	if configUnchanged(c.disk) {
+	if configUnchanged(configPath(), c.disk) {
 		return nil
 	}
 	n, err := loadConfigOpt(false)
-	if err == nil && n.disk != nil && c.Unpairing == "" && c.Name == n.Name && slices.Equal(c.Agents, n.Agents) &&
+	// 极早版只清空绑定。先补记原配对，即使启动参数变化、不能热加载也不能让备份复活。
+	if err != nil || n.disk == nil {
+		return errConfigChanged
+	}
+	if c.Role == "helper" && c.MainID != "" && c.BoundSID != "" &&
+		n.Role == "helper" && n.MainID == "" && n.BoundSID == "" {
+		if addRevoked(unpairRequest{c.MainID, c.BoundSID}.key()) != nil {
+			return errConfigChanged
+		}
+	}
+	if c.Unpairing == "" && c.Name == n.Name && slices.Equal(c.Agents, n.Agents) &&
 		c.MaxJobs == n.MaxJobs && c.JobMins == n.JobMins && c.WorkDir == n.WorkDir && c.WebPort == n.WebPort && c.MTU == n.MTU {
 		c.apply(n.ConfigData)
 	}
@@ -234,6 +244,9 @@ func (c *Config) update(fn func(c *ConfigData) error) error {
 		return err
 	}
 	if err := saveData(&n); err != nil {
+		if errors.Is(err, errConfigChanged) {
+			_ = c.refreshLocked()
+		}
 		return err
 	}
 	c.apply(n)
@@ -325,13 +338,34 @@ func replaceFile(path string, data []byte, perm os.FileMode, durable bool, expec
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if expected != nil && *expected == [32]byte{} {
-		return os.Link(tmp.Name(), path)
+	if expected == nil {
+		err = os.Rename(tmp.Name(), path)
+	} else {
+		// 与停机共用原件，移走后断电也能由安装器恢复。旧 CLI 不认锁，
+		// 必须核对实际移走的设置，只用 link 填空位，绝不覆盖迟到的解绑。
+		old := filepath.Join(filepath.Dir(path), "config.before-resume")
+		if _, err := os.Lstat(old); !os.IsNotExist(err) {
+			return errors.New(recoveryHint())
+		}
+		if *expected != [32]byte{} {
+			if !configUnchanged(path, expected) {
+				return errConfigChanged
+			}
+			if err := os.Rename(path, old); err != nil {
+				return err
+			}
+			if !configUnchanged(old, expected) || os.Link(tmp.Name(), path) != nil {
+				if err := os.Link(old, path); err == nil || os.IsExist(err) {
+					os.Remove(old)
+				}
+				return errConfigChanged
+			}
+			err = os.Remove(old)
+		} else {
+			err = os.Link(tmp.Name(), path)
+		}
 	}
-	if !configUnchanged(expected) {
-		return errConfigChanged
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil || !durable {
+	if err != nil || !durable {
 		return err
 	}
 	dir, err := os.Open(filepath.Dir(path))

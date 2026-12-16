@@ -1,8 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -206,29 +206,12 @@ func checkInstall(command string) error {
 	return errors.New(recoveryHint())
 }
 
-// 旧 CLI 不认维护锁。核对实际移走的文件，只用 link 填空位，绝不覆盖后来写入的解绑。
 func restoreLegacyPause(before, next []byte) error {
-	path := configPath()
-	saved := filepath.Join(stateDir(), "config.before-resume")
-	if _, err := os.Lstat(saved); !os.IsNotExist(err) {
-		return errors.New("上次停机未完成，请先核对接活设置")
-	}
-	tmp := filepath.Join(stateDir(), ".config.resume")
-	if err := writeFileAtomic(tmp, next, 0600); err != nil {
-		return err
-	}
-	defer os.Remove(tmp)
-	if err := os.Rename(path, saved); err != nil {
-		return err
-	}
-	actual, err := os.ReadFile(saved)
-	if err != nil || !bytes.Equal(actual, before) || os.Link(tmp, path) != nil {
-		if err := os.Link(saved, path); err == nil || os.IsExist(err) {
-			os.Remove(saved)
-		}
+	sum := sha256.Sum256(before)
+	if err := replaceFile(configPath(), next, 0600, false, &sum); err != nil {
 		return errors.New("接活设置有变化或无法恢复，已停止自动启动，请核对最新设置")
 	}
-	return os.Remove(saved)
+	return nil
 }
 
 func instanceID() string {
