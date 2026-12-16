@@ -161,7 +161,7 @@ function pcCard(c, roleName, shortName) {
     const hiveMem = i.mem_total_gb ? ((i.hive_mem_gb || 0) / i.mem_total_gb) * 100 : 0;
     const usable = agents.filter(a => !a.sleep);
     body = html`<div class="sub">${state}</div>
-      <div class="chips">${usable.map((a) => html`<span class="chip ok">${AGN[a.name] || a.name}</span>`)}</div>
+      ${cls === "main" ? "" : html`<div class="chips">${usable.map((a) => html`<span class="chip ok">${AGN[a.name] || a.name}</span>`)}</div>`}
       ${details}
       <div class="sub">${sub} · ${i.running || 0} 个活</div>
       ${agents.length ? "" : html`<div class="sub">没安装 AI</div>`}
@@ -270,11 +270,11 @@ function agentStates(c) {
 
 function workerBee({ name, sleep, working }) {
   const mark = Object.hasOwn(AGENT_MARKS, name) && AGENT_MARKS[name];
-  return html`<svg class="worker ${sleep ? "asleep" : working ? "working" : ""}" viewBox="0 0 48 88">
-    ${name && html`<path class="bubble" d="M20 36a17 17 0 1 1 8 0l-4 5Z"/>
-      ${USE_OFFICIAL_MARKS && mark ? html`<use href="#mark-${name}" x="12" y="7" width="24" height="24"/>` :
-        html`<text x="24" y="24" font-size="16" font-weight="600" text-anchor="middle">${mark.letters || name.slice(0, 2)}</text>`}`}
-    <g class="bee" transform="translate(0 44)">
+  return html`<svg class="worker ${sleep ? "asleep" : working ? "working" : ""}" viewBox="0 0 48 48">
+    ${name && html`<path class="bubble" d="M-2 6a7 7 0 1 1 4 0l-2 3Z"/>
+      ${USE_OFFICIAL_MARKS && mark ? html`<use href="#mark-${name}" x="-5" y="-5.5" width="10" height="10"/>` :
+        html`<text x="0" y="2" font-size="7" font-weight="600" text-anchor="middle">${mark.letters || name.slice(0, 2)}</text>`}`}
+    <g class="bee">
       <use href="${working ? "#hl-flight" : "#wings"}" class="wings"/>
       <use href="#hl-feelers"/><use href="#bee"/>
       <use href="${sleep ? "#sleep" : "#awake"}"/>
@@ -306,9 +306,9 @@ function hiveCell(c, queen, pending, shortName) {
     <svg class="rim" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
       <polygon points="50,0 100,25 100,75 50,100 0,75 0,25" vector-effect="non-scaling-stroke"/>
     </svg>
-    ${queen ? html`<svg class="tiara" viewBox="31 2 24 15" aria-hidden="true"><use href="#crown"/></svg>` : ""}
     ${state === "alert" ? html`<svg class="attention" viewBox="56 5 24 24" aria-hidden="true"><use href="#attention" width="80" height="72"/></svg>` : ""}
-    <div class="swarm" aria-hidden="true" style="--count:${Math.max(3, bees.length)}">${bees.map(workerBee)}</div>
+    ${queen ? html`<svg class="royal" viewBox="0 0 55 42" aria-hidden="true"><use href="#queen-bee"/><use class="tiara" href="#hl-tiara"/></svg>` :
+      html`<div class="swarm ${bees.length === 3 ? "trio" : ""}" aria-hidden="true">${bees.map(workerBee)}</div>`}
     <span class="nm">${shortName}</span>
   </div>`;
 }
@@ -332,7 +332,7 @@ function ring(radius, count) {
 }
 
 function renderTopo() {
-  const box = $("topo"), stage = $("cells");
+  const box = $("combScroll"), stage = $("cells");
   const { main, helpers, role } = groups();
   const workers = helpers.slice();
   if (role !== "helper" && guiding() && P.test?.status !== "ok" &&
@@ -359,7 +359,8 @@ function renderTopo() {
   const yMax = Math.max(...points.map(([, y]) => Math.abs(y)));
   const columns = 2 * xMax + 1;
   const span = workers.length ? Math.max(3, columns) : 1;
-  const width = Math.max(86, Math.min(192, (box.clientWidth - 16) / span));
+  // 窄屏保留工蜂间距，超出一圈时可在蜂巢内横滑。
+  const width = Math.max(116, Math.min(192, (box.clientWidth - 16) / span));
   const height = width * 2 / Math.sqrt(3);
   const total = columns * width;
   const viewport = box.clientWidth + "/" + total;
