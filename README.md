@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img alt="status" src="https://img.shields.io/badge/状态-早期预览-f5a524?style=flat-square" />
+  <img alt="status" src="https://img.shields.io/badge/状态-早期预览-eda94a?style=flat-square" />
   <img alt="platform" src="https://img.shields.io/badge/平台-macOS-5b5bd6?style=flat-square&logo=apple&logoColor=white" />
   <img alt="agents" src="https://img.shields.io/badge/适用于-Claude%20Code%20%7C%20Codex%20%7C%20Antigravity-1d1f2b?style=flat-square" />
   <img alt="install" src="https://img.shields.io/badge/安装方式-Agent%20Skill-1fa971?style=flat-square" />

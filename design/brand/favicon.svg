@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
   <title>HiveLAN</title>
   <path fill="#1d2233" d="M8 0L15 4V12L8 16 1 12V4Z"/>
-  <path fill="#f5a524" d="M10 6L9 3.5 11 4.5 12 3 12.5 5 14 4 13 6Z"/>
-  <path fill="#fffcf5" d="M8 6.6C2 7 3 3 5 4Q6 4 8 6.6M8.5 6.5Q5 2 8 2.6Q9 3 8.5 6.5"/>
-  <path fill="#f5a524" d="M2 9.5L4 8Q5 7 6 7Q5 9 6 12Q4 12 4 10ZM7.5 7H9Q8 9.5 9 12H7.5Q6.5 10 7.5 7"/>
-  <circle cx="11.5" cy="9.5" r="2.5" fill="#fffcf5"/>
+  <path fill="#eda94a" d="M10 6L9 3.5 11 4.5 12 3 12.5 5 14 4 13 6Z"/>
+  <path fill="#fffbf6" d="M8 6.6C2 7 3 3 5 4Q6 4 8 6.6M8.5 6.5Q5 2 8 2.6Q9 3 8.5 6.5"/>
+  <path fill="#eda94a" d="M2 9.5L4 8Q5 7 6 7Q5 9 6 12Q4 12 4 10ZM7.5 7H9Q8 9.5 9 12H7.5Q6.5 10 7.5 7"/>
+  <circle cx="11.5" cy="9.5" r="2.5" fill="#fffbf6"/>
   <circle cx="12" cy="9" r=".75" fill="#1d2233"/>
 </svg>
