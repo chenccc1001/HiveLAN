@@ -51,6 +51,9 @@ class Server {
       case "GET /api/status":
         return reply({ role: "main", net: { state: "running" }, helpers: [helper],
           computers: [{ id: "main", self: true, online: true, name: "主力机" }, helper],
+          next_action: this.pair.active && !this.pair.hidden
+            ? { kind: "setup", target: this.pair.paired?.id }
+            : { kind: "dispatch", title: "有帮手可以接活", button: "派一个活" },
           unconfirmed: this.unconfirmed(), ...this.status });
       case "POST /api/unpair":
       case "POST /api/unpair/legacy":
@@ -68,10 +71,12 @@ class Server {
       }
       case "POST /api/pair/cancel":
         if (q.sid !== this.pair.sid) break;
+        this.status.next_action = { kind: "resume", button: "继续设置" };
         this.pair.hidden = true; // 已配对的邀请收起后仍在
         return reply({ ok: true });
       case "POST /api/pair/new":
         if (q.sid !== (this.pair.sid || "")) break;
+        this.status.next_action = { kind: "setup" };
         this.pair = { active: true, sid: "B", say: "新邀请 B", expires: new Date(Date.now() + 1800000) };
         return reply(this.pair);
       case "POST /api/dispatch": {
@@ -423,6 +428,10 @@ for (const source of ["status", "pair"]) {
   for (const flag of ["verify", "revoked", "unknown", "needs_upgrade"]) {
     test(source + " 的 " + flag + " 优先于历史试跑成功", async t => {
       const { open, server } = browser(t);
+      server.status.next_action = flag === "unknown"
+        ? { kind: "checkPair", title: "暂时核对不了", button: "重新检查" }
+        : flag === "needs_upgrade" ? { kind: "upgrade", title: "请在「工人机 A」上把 HiveLAN 升级到最新版。", button: "复制升级指令" }
+        : { kind: "reconnect", target: helper.id, button: "重新连接工人机 A" };
       const binding = flag === "needs_upgrade" ? { bind: "ok", needs_upgrade: true } : { bind: flag };
       server.status.computers = [{ ...helper, bind: "ok", ...(source === "status" ? binding : {}) }];
       server.pair = { active: true, sid: "A", paired: helper, test: { status: "ok" },
@@ -447,6 +456,7 @@ for (const source of ["status", "pair"]) {
 test("没有引导时也能从名单直接重新邀请", async t => {
   const { open, server } = browser(t);
   server.status.computers = [{ ...helper, member: false, bind: "revoked" }];
+  server.status.next_action = { kind: "reconnect", target: helper.id, button: "重新连接工人机 A" };
   const a = await open();
   await a.action("reconnect");
   assert.match(a.nodes.right.innerHTML, /新邀请 B/);
@@ -566,4 +576,41 @@ test("已确认关闭的旧帮手不挡住添加电脑，升级提醒保留在�
   assert.match(a.nodes.right.innerHTML, /data-act="start"/);
   await a.nodes.advBtn.click();
   assert.match(a.nodes.advSheet.innerHTML, /请先升级/);
+});
+
+test("多个待确认只呈现后台指定的一条，其余合计，确认后切换编号", async t => {
+  const { server, open } = browser(t);
+  server.records.set(r1, {});
+  server.records.set(r2, {});
+  server.status.next_action = { kind: "confirm", title: "先核对上一个活", button: "帮我确认", target: r2 };
+  const a = await open();
+  assert.equal(a.nodes.pend.innerHTML.match(/data-confirm=/g).length, 1);
+  assert.match(a.nodes.pend.innerHTML, /另有 1 个待确认/);
+  assert.match(a.nodes.pend.innerHTML, /先核对上一个活/);
+  assert.equal(a.nodes.right.hidden, true);
+  await a.click("pendCheck");
+  await a.poll();
+  assert.deepEqual(server.confirms, [r2]);
+  assert.match(a.nodes.pend.innerHTML, /data-confirm="web-first"/);
+  assert.doesNotMatch(a.nodes.pend.innerHTML, /另有/);
+});
+
+test("恢复接活只在帮手本机提交，指挥电脑给出操作位置", async t => {
+  const { server, open } = browser(t);
+  server.status.next_action = { kind: "paused", target: helper.id, title: "工人机 A 已暂停接活", button: "恢复接活" };
+  const a = await open();
+  assert.equal(a.nodes.manual.hidden, true);
+  await a.action("paused");
+  assert.match(a.nodes.toast.textContent, /在帮手电脑上/);
+  server.status = { ...bound, paused: true, next_action: { kind: "unpause", button: "恢复接活" } };
+  await a.poll();
+  const fetch = a.fetch;
+  let submitted;
+  a.fetch = async (url, opt) => {
+    if (url !== "/api/pause") return fetch(url, opt);
+    submitted = JSON.parse(opt.body);
+    return reply({ ok: true });
+  };
+  await a.action("unpause");
+  assert.deepEqual(submitted, { paused: false });
 });

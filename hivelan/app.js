@@ -306,17 +306,6 @@ function curStep() {
 }
 const minsLeft = () => Math.max(0, Math.ceil((new Date(P.expires).getTime() - Date.now()) / 60000));
 const waitedLong = () => P.created && Date.now() - new Date(P.created).getTime() > 90 * 1000;
-function helperCount() { return groups().helpers.filter(c => !joining(c)).length; }
-function headline() {
-  const n = helperCount(), hs = groups().helpers;
-  const stale = hs.filter((c) => c.bind === "revoked" || c.bind === "verify").length, stuck = hs.filter((c) => !c.member && c.bind !== "revoked" && c.bind !== "verify").length;
-  if (stale) return { q: "有帮手要重新连接", s: `请把失去连接的 ${stale} 台帮手重新加一次。` };
-  if (stuck) return { q: "暂时无法派活", s: `请检查 ${stuck} 台帮手的 ~/.hivelan 目录权限，修好后会自动恢复。` };
-  return n === 0
-    ? { q: "让另一台电脑帮你干活", s: "准备好另一台电脑，跟着走 4 步就行。" }
-    : { q: "再加一台帮手？", s: "把邀请发给那台电脑上的 AI 就能开始。" };
-}
-
 function stepBody(k) {
   if (k === 0) return html`
     <div class="hint">把这句话发给那台电脑上的 Codex、Claude Code 或 Antigravity。</div>
@@ -392,58 +381,41 @@ function retryButtons(t) {
 
 function rightView() {
   if (!S) return html`<div class="wait"><div class="spin"></div><span>正在连接 HiveLAN…</span></div>`;
-  const net = S.net, role = S.role || "";
-  if (role === "helper") return helperView();
-  if (net.state !== "running") return loginView(net);
-  const paired = pairedComputer() || P.computer || P.paired;
-  const candidates = guiding() ? [P, paired, P.computer] : [...groups().helpers, ...(S.helpers || []), P];
-  const blocked = candidates.find(c => ["verify", "revoked", "unknown"].includes(c?.bind))
-    || ((S.mesh !== false || S.group_pending !== 0) && candidates.find(c => c?.needs_upgrade));
-  if (blocked) {
-    const target = blocked === P ? paired : blocked;
-    const name = (target?.id && nameById(target.id, target.name)) || nameOf(target) || "这台帮手";
-    if (blocked.bind === "unknown") return html`<div class="banner">暂时核对不了「${name}」的权限，请检查配对撤销记录能否读取。<button class="btn sm" data-act="checkPair">重新检查</button></div>`;
-    if (blocked.bind === "revoked" || blocked.bind === "verify") {
-      return html`<div class="banner">需要重新连接${target?.error ? html`<div class="err">${target.error}</div>` : ""}
-        <button class="btn honey" data-act="reconnect">重新连接${name}</button>
-        ${startErr ? html`<div class="err">${startErr}</div>` : ""}</div>`;
-    }
-    const say = "把这台电脑的 HiveLAN 升级到最新版";
-    return html`<div class="banner">请在「${name}」上对 AI 说「${say}」。<button class="btn sm" data-copy="${say}">复制升级指令</button></div>`;
+  const a = S.next_action;
+  if (S.role === "helper" && a?.kind !== "unpause") return helperView();
+  if (!a) return html`<div class="hint">暂时查不到下一步，请刷新页面。</div>`;
+  if (a.kind === "network") return loginView(S.net);
+  if (a.kind === "confirm") return html`<div class="hint">正在更新确认结果…</div>`;
+  if (a.kind === "done" && P.paired?.id === a.target) return doneView(a);
+  if (a.kind === "setup" || a.kind === "done") {
+    if (!guiding() || (P.paired?.id || "") !== (a.target || "")) return html`<div class="hint">正在更新配对进度…</div>`;
+    return setupView();
   }
-  if (guiding() && P.test && P.test.status === "ok") return doneView();
-  const h = headline();
-  if (!P.active && P.expired) {
-    return html`<div class="steps"><div class="step active"><span class="circ">!</span><div style="flex:1">
-      <div class="t big">邀请过期了</div><div class="why" style="margin-top:var(--s1)">请把新邀请发给那台电脑的 AI。</div>
-      <div class="body"><button class="btn honey" data-act="start">重新生成邀请</button> <button class="link" data-act="cancel">先不加了</button>
-      ${startErr ? html`<div class="err">${startErr}</div>` : ""}</div></div></div></div>`;
+  const more = !["start", "expired", "reconnect", "unpause"].includes(a.kind)
+    ? html`<details class="hint"><summary>更多</summary><button class="btn ghost" data-act="start">再加一台帮手</button></details>` : "";
+  const error = startErr ? html`<div class="err">${startErr}</div>` : "";
+  if (a.kind === "dispatch") return html`<div class="dispatch">
+    <span class="hint">${a.title}</span>
+    <button class="btn honey" data-act="dispatch" aria-controls="manual">${a.button}</button>
+    </div>${more}${error}`;
+  if (a.kind === "start" || a.kind === "expired") {
+    const first = a.kind === "start";
+    return html`<div class="steps"><div class="step active"><span class="circ">${first ? "＋" : "!"}</span>
+      <div style="flex:1"><div class="t big">${a.title}</div>
+      <div class="why" style="margin-top:var(--s1)">${first ? "准备好另一台电脑，跟着走 4 步就行。" : "请把新邀请发给那台电脑的 AI。"}</div>
+      <div class="body"><button class="btn honey" data-act="start">${a.button}</button>${error}</div></div></div>
+      ${first ? html`<details class="hint"><summary>查看 4 个步骤</summary><ol>${STEPS.map(s => html`<li>${s}</li>`)}</ol></details>`
+        : html`<button class="link" data-act="cancel">先不加了</button>`}</div>`;
   }
-  if (!guiding()) {
-    const resume = P.active && P.hidden && P.paired && !(P.test && P.test.status === "ok");
-    const reminder = resume ? html`<div class="banner">「${nameById(P.paired.id, P.paired.name)}」还没设置完。<button class="btn sm" data-act="resume">继续设置</button></div>` : "";
-    if (groups().helpers.some(c => c.member && !joining(c))) {
-      return html`<div class="dispatch">
-        <button class="btn honey" data-act="dispatch" aria-controls="manual">派一个活</button>
-        <button class="btn ghost" data-act="start">再加一台帮手</button>
-      </div>
-      ${reminder}
-      ${startErr ? html`<div class="err">${startErr}</div>` : ""}`;
-    }
-    return html`${reminder}<div class="steps">
-      <div class="step active"><span class="circ">＋</span>
-        <div style="flex:1"><div class="t big">${h.q}</div><div class="why" style="margin-top:var(--s1)">${h.s}</div>
-        <div class="body"><button class="btn honey" data-act="start">${helperCount() ? "再加一台帮手电脑" : "添加第一台帮手电脑"}</button>
-        ${startErr ? html`<div class="err">${startErr}</div>` : ""}</div></div></div>
-      <details class="hint"><summary>查看 4 个步骤</summary><ol>${STEPS.map((s) => html`<li>${s}</li>`)}</ol></details>
-    </div>`;
-  }
-  if (!P.paired && P.expires && Date.now() > new Date(P.expires).getTime()) {
-    return html`<div class="steps"><div class="step active"><span class="circ">!</span><div style="flex:1">
-      <div class="t big">邀请过期了</div><div class="why" style="margin-top:var(--s1)">请把新邀请发给那台电脑的 AI。</div>
-      <div class="body"><button class="btn honey" data-act="start">重新生成</button> <button class="link" data-act="cancel">先不加了</button>
-      ${startErr ? html`<div class="err">${startErr}</div>` : ""}</div></div></div></div>`;
-  }
+  const issue = S.computers.find(c => c.id === a.target)?.error;
+  const button = a.kind === "upgrade"
+    ? html`<button class="btn honey" data-copy="把这台电脑的 HiveLAN 升级到最新版">${a.button}</button>`
+    : html`<button class="btn honey" data-act="${a.kind}" data-id="${a.target}">${a.button}</button>`;
+  return html`<div class="banner">${a.title}
+    ${issue && a.kind === "reconnect" ? html`<div class="err">${issue}</div>` : ""}
+    ${button}${error}</div>${more}`;
+}
+function setupView() {
   const cur = curStep();
   return html`<div class="progress">
       ${cur > 1 ? html`<span>已完成 ${cur - 1} 步</span>` : ""}
@@ -452,17 +424,17 @@ function rightView() {
       <h2>${STEPS[cur - 1]}</h2><div class="body">${stepBody(cur - 1)}</div>
     </div></div>`;
 }
-function sayBox() {
+function sayBox(a) {
   const s = P.test && P.test.agent === "antigravity" ? "把这个活放到帮手电脑上，用 Antigravity 做" : "把这个活放到帮手电脑上做";
-  return html`<div class="copy"><code>“${s}”</code><button class="btn honey" data-copy="${s}">复制派活说法</button></div>`;
+  return html`<div class="copy"><code>“${s}”</code><button class="btn honey" data-copy="${s}">${a.button}</button></div>`;
 }
-function doneView() {
+function doneView(a) {
   return html`<div class="done-card">
-    <div class="big"><span class="success">✓</span> 「${nameById(P.paired.id, P.paired.name)}」已加入蜂巢</div>
+    <div class="big"><span class="success">✓</span> ${a.title}</div>
     ${P.test && P.test.warning ? html`<div class="err">⚠️ 答案对了、电脑已经连通，但试跑时有操作没有执行（${P.test.warning}）。真正干活时可能需要在那台电脑上给它更多权限。</div>` : ""}
     <div class="hint">以后直接对这台电脑上的 AI 说：</div>
-    ${sayBox()}
-    <button class="btn ghost" data-act="start">再加一台帮手</button>
+    ${sayBox(a)}
+    <details class="hint"><summary>更多</summary><button class="btn ghost" data-act="start">再加一台帮手</button></details>
     ${startErr ? html`<div class="err">${startErr}</div>` : ""}
     <button class="link" data-act="cancel">好了，先这样</button></div>`;
 }
@@ -510,6 +482,9 @@ function helperView() {
 let rightKey = "";
 function renderRight() {
   const v = rightView();
+  const manual = $("manual");
+  manual.hidden = S?.role !== "helper" && S?.next_action?.kind !== "dispatch";
+  if (manual.hidden) manual.open = false;
   if (v.s === rightKey) return; // 内容没变就不重画（不打断复制、展开）
   rightKey = v.s;
   put($("right"), v);
@@ -650,13 +625,16 @@ function showPend() {
   $("fsubmit").hidden = !!ids.length;
   $("fsubmit").disabled = busy || !!ids.length;
   const records = pendRecords();
-  const cards = html`${ids.map((id, i) => {
-    const card = html`<span data-request-id="${id}" id="pendMsg${i || ""}">${notes.get(id) || (records[id]?.conflict ? "编号冲突，对应另一个活，点「放弃确认」继续。" : "上个活可能已经在运行，先确认一下，避免重复派活。")}</span>
-    <button class="btn sm" type="button" id="pendCheck${i || ""}" data-confirm="${id}" ${busy ? "disabled" : ""}>帮我确认</button>
-    <button class="link" type="button" id="fdiscard${i || ""}" data-abandon="${id}" ${busy ? "disabled" : ""}>放弃确认（原来的活可能继续）</button>
-    <details><summary>查看编号</summary>${id}</details>`;
-    return ids.length === 1 ? card : html`<div class="pend" data-request-id="${id}">${card}</div>`;
-  })}`;
+  // 断网时浏览器可能还保留着后台看不到的编号，同样只显示当前一个。
+  const action = S?.next_action;
+  const confirm = action?.kind === "confirm" ? action : null;
+  const id = ids.includes(confirm?.target) ? confirm.target : ids[0];
+  $("right").hidden = !!id;
+  const cards = !id ? html`` : html`<span data-request-id="${id}" id="pendMsg">${notes.get(id) || (records[id]?.conflict ? "编号冲突，对应另一个活，点「放弃确认」继续。" : confirm?.title || "上个活可能已经在运行，先确认一下，避免重复派活。")}</span>
+    <button class="btn sm" type="button" id="pendCheck" data-confirm="${id}" ${busy ? "disabled" : ""}>${confirm?.button || "帮我确认"}</button>
+    ${ids.length > 1 ? html`<span>另有${S?.unconfirmed?.length === 20 ? "至少" : ""} ${ids.length - 1} 个待确认</span>` : ""}
+    <details><summary>更多</summary>编号：${id}
+    <button class="link" type="button" id="fdiscard" data-abandon="${id}" ${busy ? "disabled" : ""}>放弃确认（原来的活可能继续）</button></details>`;
   if ($("pend")._view !== cards.s) { put($("pend"), cards); $("pend")._view = cards.s; }
 }
 function formError(message, id = "") {
@@ -918,7 +896,7 @@ async function pairAction(t, d) {
   } finally {
     if (pairBusy === op) {
       pairBusy = 0; pairSeq++;
-      if (!dead) { rightKey = ""; renderAll(); }
+      if (!dead) { rightKey = ""; await refresh(); renderAll(); }
     }
   }
 }
@@ -953,6 +931,9 @@ document.addEventListener("click", async (e) => {
     }
     if (d.act === "cancelJob") { const r = await post(d.path + "/cancel"); if (!r.ok) toast(r.message || "没能取消"); refreshJobs(); }
     if (d.act === "removeHelper" && confirm(`把「${d.name}」移出帮手？以后不再往它派新的活。\n\n注意：它上面正在跑的活不会自动停，移除后这里也看不到了。要停的话，先在「最近的活」里点取消，再移除。`)) { await post("/api/helpers/remove", { id: d.id, sid: d.sid || "" }); refresh(); }
+    if (d.act === "unpause") { await post("/api/pause", { paused: false }); await refresh(); }
+    if (d.act === "paused") toast("在帮手电脑上点「恢复接活」或「更多 → 设置 → 恢复接活」");
+    if (d.act === "offline") { await refresh(); toast("帮手开机联网后会自动连接"); }
     if (d.act === "checkPair") {
       await refresh();
       if (leaving() || S.mesh_paused) toast("仍在等待，后台会自动重试");
