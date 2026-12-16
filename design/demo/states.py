@@ -28,11 +28,17 @@ def fleet(n):
         # 大蜂群同时覆盖低、中、满三种有活的档位。
         if busy and n >= 13:
             c["info"]["max_jobs"] = [4, 2, 1, 2][(i // 4) % 4]
+        if n >= 2 and i % 3:
+            c["info"]["agents"] = demo["agents"]("yes", "yes")
+            if i % 3 == 2:
+                c["info"]["agents"].append(dict(name="antigravity", installed=True, allowed=True,
+                                                logged_in="no" if i == 5 else "yes"))
         workers.append(c)
         if busy:
             job = deepcopy(demo["JOBS"][0])
             job.update(id=f"demo-{i}", computer_id=c["id"], computer=label)
             job["request"]["prompt"] = f"检查第 {i+1} 组测试结果，列出失败原因。"
+            job["request"]["agent"] = c["info"]["agents"][i % 3]["name"]
             jobs.append(job)
     status = demo["status"]([main, *workers], workers)
     status.update(display="主力机", net={"state": "running"})
@@ -135,34 +141,39 @@ def check_layout(page, name, count):
 def check_state(page, name):
     if name in {"01-invite", "02-connect", "03-login", "04-test", "06-upgrade", "07-error", "15-joining"}:
         counts = page.locator("#workerCount").inner_text().replace(" ", "")
-        assert "0只工蜂" in counts and "1台加入中" in counts, (name, counts)
+        assert "0台帮手" in counts and "1台加入中" in counts, (name, counts)
     if name in {"04-test", "06-upgrade", "07-error"}:
         expected = "正在试跑" if name == "04-test" else "试跑失败"
-        assert expected in page.locator(".node:not(.queen) .ns").inner_text(), name
+        assert expected in page.locator(".node:not(.queen)").get_attribute("title"), name
         assert expected in page.locator("#fleet").inner_text(), name
     if name == "12-workers-13":
         assert page.locator("#topo").evaluate("e => e.scrollWidth <= e.clientWidth")
-        assert page.locator("#busyCount").inner_text() == "4 只在忙"
-        labels = page.locator(".node:not(.queen) .ns").all_inner_texts()
+        assert page.locator("#busyCount").inner_text() == "4 台在忙"
+        labels = page.locator(".node:not(.queen)").evaluate_all("ns => ns.map(n => n.title.split(' · ')[2])")
+        assert page.locator(".working").count() == 4
+        assert page.locator(".working > use").evaluate_all(
+            "ns => ns.map(n => n.getAttribute('href'))") == ["#mark-codex", "#mark-claude", "#mark-antigravity", "#mark-codex"]
+        assert page.locator(".asleep").count() == 1
         assert set(labels) == {"闲着", "有点忙", "很忙", "满负荷"}
         # 波浪的上下振幅是格高的 1.4%，留一点余量。
         assert page.locator(".node.busy").evaluate_all("""nodes => nodes.every(n => {
           const box = n.getBoundingClientRect();
           const y = box.y + parseFloat(n.style.getPropertyValue('--line')) / 100 * box.height;
           return y < n.querySelector('.nm').getBoundingClientRect().top - .015 * box.height ||
-                 y > n.querySelector('.ns').getBoundingClientRect().bottom + .015 * box.height;
+                 y > n.querySelector('.nm').getBoundingClientRect().bottom + .015 * box.height;
         })""")
     if name == "14-verify":
-        assert "需要重新连接" in page.locator("#cells").inner_text()
+        assert "需要重新连接" in page.locator(".node.alert").get_attribute("aria-label")
         assert "需要重新连接" in page.locator("#fleet").inner_text()
         assert page.locator('[data-act="reconnect"]:visible').count() == 1
         assert not page.locator('[data-act="start"]:visible').count()
     if name == "16-long":
         labels = page.locator(".node:not(.queen) .nm")
         assert labels.evaluate_all("nodes => nodes.every(n => n.scrollWidth <= n.clientWidth)")
+        assert labels.all_inner_texts() == ["Mac 2", "Mac 3"]
         for suffix in "AB":
-            assert any("…" in t and t.endswith(suffix) for t in labels.all_inner_texts())
             full = "演示组长时间运行测试专用电脑" + suffix
+            assert page.locator(f'.node[title*="{full}"]').count() == 1
             assert page.locator("#fleet details").filter(has_text=full).count() == 1
     first = {"00-start": '[data-act="start"]', "12-workers-13": '[data-act="dispatch"]',
              "17-pending": "#pendCheck"}.get(name)
@@ -190,6 +201,9 @@ def capture(browser, path, width, height, count):
     assert page.evaluate("document.documentElement.scrollWidth") == width
     name = path.stem.removeprefix("demo-state-")
     check_layout(page, name, count)
+    assert page.locator(".queen .tiara").count() == 1
+    assert page.locator(".node").evaluate_all("""ns => ns.every(n =>
+        n.title === n.getAttribute('aria-label') && n.innerText.trim() === n.querySelector('.nm').innerText)""")
     dest = SHOTS / f"{name}-{width}.png"
     page.screenshot(path=dest, full_page=True, animations="disabled")
     print(name, width, page.evaluate("""() => {
@@ -229,5 +243,14 @@ if __name__ == "__main__":
             path = generate(name, data)
             count = max(len(data["status"]["computers"])-1, int(data["pair"]["active"]))
             rows.append((name, [capture(chrome, path, w, h, count) for w, h in SIZES]))
+        for scene, width, height in [("adding", 1280, 900), ("done", 390, 844)]:
+            data = deepcopy(demo["SCENES"][scene])
+            data["jobs"] = demo["JOBS"]
+            page = chrome.new_page(viewport=dict(width=width, height=height), reduced_motion="reduce")
+            page.goto(generate(scene, data).as_uri())
+            page.wait_for_selector(".working")
+            page.screenshot(path=HERE.parents[1] / "docs/assets" / f"screen-{scene}.png",
+                            full_page=True, animations="disabled")
+            page.close()
         chrome.close()
     overview(rows)

@@ -89,7 +89,7 @@ Claude Code：      → 发现旧 MacBook 空闲、装着 Codex → 派过去 �
 
 两台在同一个 Wi-Fi、帮手已登录 Codex 或 Claude 时最快；其他情况网页会告诉你还需要做什么。只装 Antigravity 时，需要在网页手动点一次试跑，以后派活也要明确说用 Antigravity。
 
-再加一台，点「再叫一台电脑来帮忙」，还是这 4 步。深色格里戴王冠的是指挥电脑（蜂王），旁边是帮手（工蜂）。工蜂脚下有蜂蜜，表示正在干活。「电脑占用」列出每台电脑能用的 AI，点「详细」可看 CPU 负载和内存。
+再加一台，点「再叫一台电脑来帮忙」，还是这 4 步。每格是一台电脑，顶角戴王冠的是指挥电脑，旁边是帮手。每只工蜂代表一个 AI，扇翅表示正在干活，蜂蜜越高表示电脑越忙。「电脑占用」列出每台电脑能用的 AI，点「详细」可看 CPU 负载和内存。
 
 <a id="use"></a>
 
@@ -222,3 +222,7 @@ Antigravity 目前是实验支持。如果之前通过远程连接（SSH）登�
 ## License
 
 [MIT](LICENSE)
+
+## AI 标志
+
+Codex 使用的 OpenAI 标志、Claude 标志和 Antigravity 标志分别归 OpenAI、Anthropic 和 Google 所有，仅用于标识 HiveLAN 支持的 AI。公开发布前需核对各家的品牌使用规定，必要时将 `hivelan/app.js` 中的 `USE_OFFICIAL_MARKS` 改为 `false`，切回自绘字母标 Cx、Cl、Ag。
