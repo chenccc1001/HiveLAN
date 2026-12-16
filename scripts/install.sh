@@ -163,9 +163,61 @@ check_config() {
   fi
 }
 
+# 旧 CLI 不认安装锁。先移走实际被替换的文件再验摘要，空位只能用 link 独占填入。
+# 如果旧 CLI 抢先写回，保留它写的设置。中断后也不能用备份覆盖这个位置。
+publish_config() {
+  /usr/bin/perl -e 'link($ARGV[0],$ARGV[1]) or exit 1' "$1" "$STATE/config.json"
+}
+save_displaced() {
+  local file="$1" expected="$2" actual
+  [ ! -e "$file" ] && [ ! -L "$file" ] && mv "$STATE/config.json" "$file" || return 1
+  if ! actual=$(config_digest "$file") || [ "$actual" != "$expected" ]; then
+    publish_config "$file" || true
+    config_conflict
+    return 1
+  fi
+}
+restore_config() {
+  local cfg="$STATE/config.json" saved="$BK/config.json.new-from-failed-install" current
+  current=$(config_digest "$cfg") || return 1
+  if [ "$FORMAT" = v2 ] && [ "$HAD_CFG" = 0 ]; then
+    # 上一版首次安装没记新设置摘要。只封存，不能用它启动，也不丢弃。
+    if [ "$current" != absent ]; then
+      save_displaced "$saved" "$current" || return 1
+      say "首次安装还没完成，设置已保存在备份里，可以重新安装。"
+    fi
+    check_config -
+    return
+  fi
+  if [ "$current" = absent ] && [ -f "$saved" ]; then
+    # 回滚移走设置后中断。必须先核实当时移走的文件，不能跳过并发解绑。
+    if [ "$(config_digest "$saved")" != "$PLANNED" ]; then
+      publish_config "$saved" || true
+      config_conflict
+      return 1
+    fi
+  elif [ "$current" = absent ] && [ "$HAD_CFG" = 1 ] && [ -f "$BK/config.before-replace" ]; then
+    # 正向替换移走设置后中断。
+    publish_config "$BK/config.before-replace" && check_config -
+    return
+  else
+    check_config "$PLANNED" || return 1
+    if [ "$current" = "$BEFORE" ]; then check_config -; return; fi
+    save_displaced "$saved" "$PLANNED" || return 1
+  fi
+  if [ "$HAD_CFG" = 1 ]; then
+    cp -p "$BK/config.json" "$BK/.config.restore" &&
+      [ "$(config_digest "$BK/.config.restore")" = "$BEFORE" ] &&
+      publish_config "$BK/.config.restore" && rm "$BK/.config.restore" || return 1
+  fi
+  check_config -
+}
+
 # 每次写入完整快照。只按行读取，不把阶段文件当作命令执行。
 stage() {
-  printf '%s\n' "$FORMAT" "$1" "$BK" "$WAS_RUNNING" "$OLD_ROLE" "$OLD_BUILD" "$HAD_OLD" "$HAD_CFG" "$MAINT" "$BUILD" "$EXPECTED" "$BEFORE" "$PLANNED" > "$STAGE.tmp" &&
+  local fields=("$FORMAT" "$1" "$BK" "$WAS_RUNNING" "$OLD_ROLE" "$OLD_BUILD" "$HAD_OLD" "$HAD_CFG" "$MAINT" "$BUILD" "$EXPECTED")
+  if [ "$FORMAT" = v3 ]; then fields+=("$BEFORE" "$PLANNED"); fi
+  printf '%s\n' "${fields[@]}" > "$STAGE.tmp" &&
     mv -f "$STAGE.tmp" "$STAGE" || return 1
   PHASE="$1"
 }
@@ -236,6 +288,10 @@ restart_old() {
       launch_query bootstrap "gui/$(id -u)" "$PLIST" >/dev/null 2>&1 || return 1
     fi
   else
+    # 没有启动项备份时，旧 CLI 只允许在 restarting 阶段执行 up。
+    if [ "$PHASE" = stopping ] && [ "$MAINT" = 1 ] && [ ! -f "$BK/resume-legacy" ]; then
+      check_config - && stage restarting || return 1
+    fi
     HIVELAN_INSTALL="$OLD_BUILD" bounded 20 "$HV" up >/dev/null 2>&1 || return 1
   fi
   while true; do
@@ -257,17 +313,11 @@ restore() {
   if [ "$PHASE" = replacing ]; then
     launch_query print "$TARGET" >/dev/null 2>&1
     [ "$?" = 113 ] && wait_port_free || return 1
-    check_config "$PLANNED" || return 1
+    restore_config || return 1
     if [ "$HAD_OLD" = 1 ]; then
       cp -p "$BK/hivelan" "$BIN/.hivelan.restore" && mv "$BIN/.hivelan.restore" "$HV" || return 1
     else
       rm -f "$HV" || return 1
-    fi
-    if [ "$HAD_CFG" = 1 ]; then
-      cp -p "$BK/config.json" "$STATE/.config.restore" &&
-        check_config "$PLANNED" && mv "$STATE/.config.restore" "$STATE/config.json" || return 1
-    elif [ -f "$STATE/config.json" ]; then
-      check_config "$PLANNED" && mv "$STATE/config.json" "$BK/config.json.new-from-failed-install" || return 1
     fi
     # 旧程序只识别 v2，否则重启后会一直处于维护状态。此后不会再覆盖设置。
     FORMAT=v2
@@ -352,10 +402,26 @@ resume_install() {
       if [ "$HAD_OLD" = 1 ]; then [ -x "$BK/hivelan" ] || return 1; else [ ! -e "$BK/hivelan" ] || return 1; fi
       if [ "$HAD_CFG" = 1 ]; then [ -f "$BK/config.json" ] || return 1; else [ ! -e "$BK/config.json" ] || return 1; fi ;;
   esac
-  if [ "$EXPECTED" = helper ] && [ "$HAD_CFG" = 0 ]; then touch "$HELPER" || return 1; fi
   CLIENT="$BK/recovery"
   if [ ! -x "$CLIENT" ]; then CLIENT="$HV"; fi # 兼容没有保留恢复客户端的上个版本
   export HIVELAN_INSTALL="$BUILD"
+  # 这些阶段尚未替换设置，旧后台要读懂记录才能退出维护。
+  case "$PHASE" in
+    checking|backup|stopping)
+      [ ! -e "$PENDING" ] && [ ! -L "$PENDING" ] || return 1
+      if [ "$FORMAT" = v3 ]; then
+        [ "$BEFORE" = - ] && [ "$PLANNED" = - ] || return 1
+        # 旧后台在 v3 记录存在时重启，会自行进入维护，即使安装器还没发出维护命令。
+        if [ "$WAS_RUNNING$MAINT" = 10 ] && [ "$PHASE" = checking ]; then
+          local status
+          status=$(service_status) && [ "$(printf '%s' "$status" | status_field build)" = "$OLD_BUILD" ] || return 1
+          if [ "$(printf '%s' "$status" | status_field maintenance)" = true ]; then MAINT=1; fi
+        fi
+        FORMAT=v2
+        stage "$PHASE" || return 1
+      fi ;;
+  esac
+  if [ "$EXPECTED" = helper ] && [ "$HAD_CFG" = 0 ]; then touch "$HELPER" || return 1; fi
   case "$PHASE" in
     checking|backup|stopping|replacing|starting|restarting|verified|installed) complete_stage resume ;;
     *) return 1 ;;
@@ -435,7 +501,7 @@ export HIVELAN_INSTALL="$BUILD"
 init_install "$CLIENT" --check || die "检查没通过（原因见上）。原来的 HiveLAN 没有动。"
 
 if [ -n "$INVITE" ] && [ ! -f "$STATE/config.json" ]; then touch "$HELPER" || die "无法记下帮手角色"; fi
-FORMAT=v3
+FORMAT=v2
 BEFORE=-
 PLANNED=-
 HAD_OLD=0
@@ -519,6 +585,7 @@ if [ "$WAS_RUNNING" = 1 ]; then
   MAINT=0
 fi
 wait_port_free || die "网页端口还被占着，不能替换程序。"
+FORMAT=v3
 BEFORE=$(config_digest "$BK/config.json") || die "读不了停机后的设置"
 stage replacing || die "记不下替换进度"
 check_config - || exit 1
@@ -532,7 +599,9 @@ stage replacing || die "记不下新设置摘要"
 cp "$CLIENT" "$BIN/.hivelan.new" && mv "$BIN/.hivelan.new" "$HV" || die "替换程序失败"
 say "已安装到 ~/.local/bin/hivelan（$("$HV" version)）"
 check_config - || exit 1
-mv "$PREP/config.json" "$STATE/config.json" || die "保存设置失败"
+if [ "$HAD_CFG" = 1 ]; then save_displaced "$BK/config.before-replace" "$BEFORE" || exit 1; fi
+publish_config "$PREP/config.json" && rm "$PREP/config.json" || die "保存设置失败"
+[ "$(config_digest "$STATE/config.json")" = "$PLANNED" ] || { config_conflict; exit 1; }
 rmdir "$PREP" || die "清理暂存目录失败"
 if [ "$SHOULD_RUN" = 1 ]; then
   stage starting || die "记不下启动进度"

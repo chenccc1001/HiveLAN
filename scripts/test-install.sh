@@ -44,7 +44,26 @@ esac
 LAUNCH
 cat > "$base/bin/mv" <<'MOVE'
 #!/bin/bash
+case "$scenario:$2" in
+  forward_unpair:*/config.before-replace|during_unpair:*/config.json.new-from-failed-install|cut_unpair:*/config.json.new-from-failed-install)
+    # 已通过安装器最后一次检查。模拟仍在运行的旧 CLI，此刻才写入解绑决定。
+    "$HOME/old-cli" unpair > "$HOME/unpaired" || exit 1
+    cp "$1" "$HOME/after" || exit 1 ;;
+esac
+case "$scenario:$2" in
+  cut_forward:*/config.before-replace|cut_rollback:*/config.json.new-from-failed-install|cut_unpair:*/config.json.new-from-failed-install)
+    /bin/mv "$@" || exit 1
+    kill -KILL "$PPID"; exit 1 ;;
+esac
 case "$scenario:$1" in
+  early_backup:-f|early_stopping:-f|no_plist:-f)
+    phase=${scenario#early_}
+    if [ "$scenario" = no_plist ]; then phase=stopping; fi
+    if [ "$3" = "$HIVELAN_HOME/install-stage" ] && [ "$(sed -n '2p' "$2")" = "$phase" ] && [ ! -e "$HOME/interrupted" ]; then
+      touch "$HOME/interrupted"
+      /bin/mv "$@" || exit 1
+      kill -KILL "$PPID"; exit 1
+    fi ;;
   old_unpair:*/.hivelan.new) kill -KILL "$PPID"; exit 1 ;;
   rollback_unpair:*/.hivelan.restore)
     /bin/mv "$@" || exit 1
@@ -53,7 +72,9 @@ esac
 exec /bin/mv "$@"
 MOVE
 chmod +x "$base/bin/"*
-for scenario in old_unpair rollback_unpair invalid normal legacy legacy_change race empty fresh replaced accepted busy bootout init_error stopped interrupted hung mismatch restart foreign; do
+for scenario in early_checking early_backup early_stopping no_plist fresh_v2 cut_forward cut_rollback \
+  forward_unpair during_unpair cut_unpair old_unpair rollback_unpair invalid normal legacy legacy_change \
+  race empty fresh replaced accepted busy bootout init_error stopped interrupted hung mismatch restart foreign; do
   export scenario HOME="$base/$scenario" HIVELAN_HOME="$base/$scenario/state"
   bin="$HOME/.local/bin"
   plist="$HOME/Library/LaunchAgents/dev.hivelan.agent.plist"
@@ -74,13 +95,24 @@ case "$1" in
     case "$*" in *--invite-stdin*) read -r invite; [ "$invite" = sample ] || exit 1;; esac
     case "$*" in *--check*) exit 0;; esac
     echo '{"role":"helper"}' > "$HIVELAN_HOME/config.json"
-    if [ "$scenario" = rollback_unpair ]; then
+    if [[ "$scenario" = *_unpair ]] || [ "$scenario" = cut_rollback ]; then
       echo '{"role":"helper","main_id":"main","bound_sid":"first","web_port":0,"paused":true}' > "$HIVELAN_HOME/config.json"
     fi
     if [ "$scenario" = init_error ]; then exit 1; fi ;;
   maintenance)
     if [ "$2" = on ] && [ "$scenario" = busy ]; then exit 1; fi
-    if [ "$2" = on ]; then touch "$HOME/maint"; else
+    if [ "$2" = on ]; then
+      touch "$HOME/maint"
+      if [ "$scenario" = early_checking ]; then kill -KILL "$PPID"; exit 1; fi
+    else
+      if [ "$(cat "$HOME/live")" = old ]; then
+        # 旧后台只认 v2，未知阶段也拒绝结束维护。
+        [ "$(head -1 "$HIVELAN_HOME/install-stage")" = v2 ] || exit 1
+        case "$(sed -n '2p' "$HIVELAN_HOME/install-stage")" in
+          checking|backup|stopping|restarting|verified|installed) ;;
+          *) exit 1 ;;
+        esac
+      fi
       test ! -f "$HIVELAN_HOME/install-pending" || exit 1
       rm -f "$HOME/maint"
       if [ "$scenario" = accepted ] && [ ! -f "$HOME/interrupted" ]; then
@@ -97,13 +129,18 @@ case "$1" in
     fi
     if [ "$scenario" = bootout ]; then exit 1; fi ;;
   up)
+    if [ "$scenario" = no_plist ]; then
+      [ "$(sed -n '2p' "$HIVELAN_HOME/install-stage")" = restarting ] || exit 1
+      echo old > "$HOME/live"
+      exit 0
+    fi
     if [ "$scenario" = fresh ]; then kill -KILL "$PPID"; exit 1; fi
-    if [ "$scenario" = rollback_unpair ]; then exit 1; fi
+    if [[ "$scenario" = *_unpair ]] || [ "$scenario" = cut_rollback ]; then exit 1; fi
     cmp "$HOME/build" "$HIVELAN_HOME/install-pending" || exit 1
     cp "$HOME/build" "$HOME/live"
     touch "$HOME/maint"
     echo "<string>--install=$(cat "$HOME/build")</string>" > "$HOME/Library/LaunchAgents/dev.hivelan.agent.plist"
-    if [ "$scenario" = restart ] && [ ! -f "$HOME/interrupted" ]; then
+    if [[ "$scenario" = fresh_v2 || "$scenario" = restart ]] && [ ! -f "$HOME/interrupted" ]; then
       touch "$HOME/interrupted"
       kill -KILL "$PPID"
       exit 1
@@ -138,15 +175,17 @@ MOCK
     echo "无效邀请未写帮手标记，通过"
     continue
   fi
-  if [ "$scenario" != fresh ]; then
+  if [[ "$scenario" != fresh* ]]; then
     cp "$HOME/mock" "$bin/hivelan"
     echo old > "$HIVELAN_HOME/config.json"
     if [ "$scenario" != stopped ]; then echo old > "$HOME/live"; echo original > "$plist"; fi
   fi
   if [[ "$scenario" = *_unpair ]]; then
     cp "$base/old-client" "$bin/hivelan"
+    cp "$base/old-client" "$HOME/old-cli"
     echo '{"role":"helper","main_id":"main","bound_sid":"first","web_port":0}' > "$HIVELAN_HOME/config.json"
   fi
+  if [ "$scenario" = no_plist ]; then rm "$plist"; fi
   if [ "$scenario" = interrupted ]; then echo stage > "$HIVELAN_HOME/install-stage"; fi
   for i in 1 2 3 4 manual; do
     dir="$HIVELAN_HOME/install-backup-000$i"
@@ -173,23 +212,85 @@ MOCK
     fi
   fi
   args=()
-  if [ "$scenario" = normal ] || [ "$scenario" = fresh ]; then args+=(--invite-stdin); fi
+  if [ "$scenario" = normal ] || [[ "$scenario" = fresh* ]]; then args+=(--invite-stdin); fi
   rc=0
   bash "$ROOT/scripts/install.sh" ${args[@]+"${args[@]}"} <<< sample > "$HOME/output" 2>&1 || rc=$?
+  stage="$HIVELAN_HOME/install-stage"
+  case "$scenario" in
+    early_*|no_plist)
+      test "$rc" = 137
+      test -f "$HOME/maint"
+      test "$(head -1 "$stage")" = v2
+      test "$(wc -l < "$stage")" -eq 11
+      if [ "$scenario" = no_plist ]; then
+        rm "$HOME/live"
+      else
+        test "$(sed -n '2p' "$stage")" = "${scenario#early_}"
+      fi
+      # 上一轮安装器留下的同阶段记录也必须能恢复。
+      sed '1s/v2/v3/' "$stage" > "$stage.old"
+      printf '%s\n' - - >> "$stage.old"
+      if [ "$scenario" = early_checking ]; then
+        # 旧后台在安装器请求维护之前就已重启，看到 v3 自行进入维护。
+        sed -i '' '9s/1/0/' "$stage.old"
+      fi
+      /bin/mv "$stage.old" "$stage"
+      bash "$ROOT/scripts/install.sh" --recover > "$HOME/recover"
+      grep -qx 'maintenance off' "$HOME/calls"
+      test ! -e "$HOME/maint"
+      test ! -e "$stage"
+      grep -qx old "$HOME/live"
+      echo "$scenario 兼容旧后台，通过"
+      continue ;;
+    fresh_v2)
+      test "$rc" = 137
+      bk=$(sed -n '3p' "$stage")
+      sed -n '1,11p' "$stage" | sed '1s/v3/v2/' > "$stage.old"
+      /bin/mv "$stage.old" "$stage"
+      cp "$HIVELAN_HOME/config.json" "$HOME/before"
+      bash "$ROOT/scripts/install.sh" --recover > "$HOME/recover"
+      grep -qx bootout "$HOME/calls"
+      grep -q '指挥电脑复制新邀请' "$HOME/recover"
+      test ! -e "$HOME/live"
+      test ! -e "$stage"
+      test ! -e "$HIVELAN_HOME/install-pending"
+      test ! -e "$bin/hivelan"
+      test ! -e "$HIVELAN_HOME/config.json"
+      cmp "$HOME/before" "$bk/config.json.new-from-failed-install"
+      if bash "$ROOT/scripts/install.sh" > "$HOME/output"; then exit 1; fi
+      bash "$ROOT/scripts/install.sh" --invite-stdin <<< sample > "$HOME/output"
+      cmp "$HOME/live" "$HOME/build"
+      cmp "$HOME/before" "$bk/config.json.new-from-failed-install"
+      echo "$scenario 首次安装保留设置并重新邀请，通过"
+      continue ;;
+    cut_forward|cut_rollback)
+      test "$rc" = 137
+      test ! -e "$HIVELAN_HOME/config.json"
+      bash "$ROOT/scripts/install.sh" --recover > "$HOME/recover"
+      grep -qx old "$HIVELAN_HOME/config.json"
+      grep -qx old "$HOME/live"
+      test ! -e "$stage"
+      echo "$scenario 移走设置后中断，通过"
+      continue ;;
+  esac
   if [[ "$scenario" = *_unpair ]]; then
     test "$rc" != 0
-    cmp "$base/old-client" "$bin/hivelan"
-    test "$(sed -n '2p' "$HIVELAN_HOME/install-stage")" = replacing
-    grep -q '"main_id":"main"' "$HIVELAN_HOME/config.json"
-    if [ "$scenario" = rollback_unpair ]; then
-      grep -q '"paused":true' "$HIVELAN_HOME/config.json"
-      test "$(sed -n '13p' "$HIVELAN_HOME/install-stage")" = "$(shasum -a 256 < "$HIVELAN_HOME/config.json" | cut -d' ' -f1)"
+    test "$(sed -n '2p' "$stage")" = replacing
+    if [ "$scenario" = old_unpair ] || [ "$scenario" = rollback_unpair ]; then
+      cmp "$base/old-client" "$bin/hivelan"
+      grep -q '"main_id":"main"' "$HIVELAN_HOME/config.json"
+      if [ "$scenario" = rollback_unpair ]; then
+        # 旧程序重新出现时，配置已经回滚完毕。
+        if grep -q '"paused":true' "$HIVELAN_HOME/config.json"; then exit 1; fi
+      fi
+      "$bin/hivelan" unpair > "$HOME/unpaired"
+      cp "$HIVELAN_HOME/config.json" "$HOME/after"
+    else
+      cmp "$HOME/mock" "$bin/hivelan"
     fi
-    "$bin/hivelan" unpair > "$HOME/unpaired"
     grep -q '已解除配对' "$HOME/unpaired"
-    if grep -q main_id "$HIVELAN_HOME/config.json"; then exit 1; fi
+    if grep -q main_id "$HOME/after"; then exit 1; fi
     test ! -e "$HIVELAN_HOME/revoked"
-    cp "$HIVELAN_HOME/config.json" "$HOME/after"
     if bash "$ROOT/scripts/install.sh" --recover > "$HOME/recover"; then exit 1; fi
     grep -q '请复制给 AI' "$HOME/recover"
     cmp "$HOME/after" "$HIVELAN_HOME/config.json"
