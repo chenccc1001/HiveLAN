@@ -38,18 +38,18 @@ description: 把活派到用户自己的另一台电脑上，用那台电脑的 
 
 先看有哪些电脑：`~/.local/bin/hivelan status -json`。指定电脑时用里面的**编号**（`id`），不要用名字（名字可能重复、会变）。
 
-派活：**每个新任务**自己起一个新编号（`-request-id`）；确认、重试上一个任务时沿用**原编号和完整的原参数**（包括原来的 `-computer`，自动挑的就还是不写），不要换，任务说明**都**用 `-stdin` 从 heredoc 读（避免引号被 shell 弄乱），加 `-json` 方便读出编号：
+**新任务不传 `-request-id`，让程序自动编号。** 失败后需要重试时，把返回的 `request_id` 填入 `-request-id`，保留完整原参数（包括原来的 `-computer`，自动挑的就还是不写）。没有拿到编号时先查「最近的活」，不要再发一次。任务说明**都**用 `-stdin` 从 heredoc 读（避免引号被 shell 弄乱），加 `-json` 方便读出编号：
 ```sh
-~/.local/bin/hivelan dispatch -json -request-id <新编号> -stdin <<'TASK'      # 自动挑最闲的帮手
+~/.local/bin/hivelan dispatch -json -stdin <<'TASK'      # 自动挑最闲的帮手
 完整的任务说明……
 TASK
-~/.local/bin/hivelan dispatch -json -request-id <新编号> -computer <电脑编号> -agent codex -stdin <<'TASK'   # 指定电脑 / AI（codex、claude、antigravity）
+~/.local/bin/hivelan dispatch -json -computer <电脑编号> -agent codex -stdin <<'TASK'   # 指定电脑 / AI（codex、claude、antigravity）
 ……
 TASK
-~/.local/bin/hivelan dispatch -json -request-id <新编号> -review -stdin <<'TASK'   # 独立评审（Codex 和 Claude 只读，Antigravity 为实验支持，尽量限制但不保证只读）
+~/.local/bin/hivelan dispatch -json -review -stdin <<'TASK'   # 独立评审（Codex 和 Claude 只读，Antigravity 为实验支持，尽量限制但不保证只读）
 ……
 TASK
-~/.local/bin/hivelan dispatch -json -request-id <新编号> -repo <git 地址> -commit <版本> -stdin <<'TASK'   # 在某个仓库的指定版本里干
+~/.local/bin/hivelan dispatch -json -repo <git 地址> -commit <版本> -stdin <<'TASK'   # 在某个仓库的指定版本里干
 ……
 TASK
 ```
@@ -63,7 +63,7 @@ TASK
 - 本地没提交的改动不会带过去；需要的话**问过用户后**提交并推送，再用 `-repo/-commit`。
 - **独立评审**时只给原始问题和材料，不要写你自己的结论。
 - **每次收到结果都检查 `warning`，即使 `status=done` 也要把警告转述给用户。** 说清哪些操作可能没执行，不能只凭回答正确就说全部完成。
-- 网络出错、不确定派出去没有：用**同一个 `-request-id`** 重试。只有派活记录完整且仍在 7 天保留期内，才能保证同一台电脑上的同一个 AI 不会重复执行。记录丢失、损坏或过期时，先查上次的结果，没查清前不要重派。还在跑就继续查，**不要换个编号重新派**。回执里的 `picked_computer`、`picked_agent` 只是告诉你实际挑了哪台、哪个 AI，重试时**不要**把它填进 `-computer`。
+- 网络出错、不确定派出去没有：用**同一个 `-request-id`** 重试。记录丢失、损坏或无法核实时，先查上次的结果，没查清前不要重派。还在跑就继续查，**不要换个编号重新派**。回执里的 `picked_computer`、`picked_agent` 只是告诉你实际挑了哪台、哪个 AI，重试时**不要**把它填进 `-computer`。
 - 按干活那台电脑上登录的 AI 账号计费和使用额度，同一账号共用额度。
 
 ## 三、其他

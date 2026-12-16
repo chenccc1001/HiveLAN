@@ -46,7 +46,7 @@ var mcpTools = []map[string]any{
 			"repo":                 map[string]any{"type": "string", "description": "Optional git URL to clone first (the other computer must be able to access it)."},
 			"commit":               map[string]any{"type": "string", "description": "Optional commit to check out (requires repo). Use the exact commit you want tested."},
 			"project":              map[string]any{"type": "string", "description": "Optional name of a project registered on the other computer (see hivelan_computers)."},
-			"request_id":           map[string]any{"type": "string", "description": "Optional idempotency key. Reuse it when retrying after an error: HiveLAN sends the retry to the same computer, which will not run the same request_id twice."},
+			"request_id":           map[string]any{"type": "string", "description": "Omit for new tasks. To retry, use the returned request_id and keep all original arguments unchanged."},
 			"allow_local_fallback": map[string]any{"type": "boolean", "description": "Only with computer='auto': run on this computer if no other computer can take it. Default false."},
 		}},
 		"annotations": map[string]any{"title": "Send a task to another computer", "readOnlyHint": false, "destructiveHint": true, "openWorldHint": true},
