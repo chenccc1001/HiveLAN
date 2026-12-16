@@ -40,7 +40,12 @@ type Info struct {
 	TrustsYou   bool        `json:"trusts_you"`              // 这台电脑是否允许"问的那台"来派活
 	Display     string      `json:"display,omitempty"`       // 给人看的名字（系统设置里的电脑名，可以有中文）
 	Role        string      `json:"role,omitempty"`          // main / helper
-	Awaiting    bool        `json:"awaiting_pair,omitempty"` // 帮手装好了，在等指挥电脑来配对
+	Awaiting    bool        `json:"awaiting_pair,omitempty"` // 帮手装好了，在等"问的那台"来配对（只告诉邀请里的那台指挥电脑）
+	PairSID     string      `json:"pair_sid,omitempty"`      // 等的是哪个邀请（同上，只告诉那台指挥电脑）
+	YourHelper  bool        `json:"your_helper,omitempty"`   // 这台是"问的那台"的帮手
+	PairProto   int         `json:"pair_proto,omitempty"`    // 配对协议版本：老版本没有这个字段，不能据它的沉默判断"已解除"
+	BoundSID    string      `json:"bound_sid,omitempty"`     // 配对用的邀请编号（只告诉自己的指挥电脑）
+	GroupVer    int64       `json:"group_ver,omitempty"`     // 手里帮手名单的版本（只告诉自己的指挥电脑）
 	HiveCPU     float64     `json:"hive_cpu"`                // HiveLAN 派的活占整机 CPU 的百分比
 	HiveMemGB   float64     `json:"hive_mem_gb"`             // HiveLAN 派的活占用的内存
 	UptimeHours float64     `json:"uptime_hours"`
@@ -90,13 +95,34 @@ var loginCache = struct {
 	t time.Time
 }{}}
 
+// agentLoginStatus 不会卡住：缓存过期时在后台重新查，先返回上次的结果（第一次是 unknown）。
 func agentLoginStatus(name, bin string) string {
 	loginCache.Lock()
-	if c, ok := loginCache.m[name]; ok && time.Since(c.t) < 5*time.Minute {
-		loginCache.Unlock()
-		return c.v
+	c, ok := loginCache.m[name]
+	fresh := ok && time.Since(c.t) < 5*time.Minute
+	if !fresh && !loginChecking[name] {
+		loginChecking[name] = true
+		go func() {
+			v := checkLogin(name, bin)
+			loginCache.Lock()
+			loginCache.m[name] = struct {
+				v string
+				t time.Time
+			}{v, time.Now()}
+			delete(loginChecking, name)
+			loginCache.Unlock()
+		}()
 	}
 	loginCache.Unlock()
+	if ok {
+		return c.v
+	}
+	return "unknown"
+}
+
+var loginChecking = map[string]bool{} // 由 loginCache 的锁保护
+
+func checkLogin(name, bin string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	v := "unknown"
@@ -107,10 +133,10 @@ func agentLoginStatus(name, bin string) string {
 		out, err := cmd.CombinedOutput()
 		s := strings.ToLower(string(out))
 		switch {
-		case err == nil && strings.Contains(s, "logged in"):
-			v = "yes"
 		case strings.Contains(s, "not logged in"):
 			v = "no"
+		case err == nil && strings.Contains(s, "logged in"):
+			v = "yes"
 		}
 	case "claude":
 		cmd := exec.CommandContext(ctx, bin, "auth", "status")
@@ -127,21 +153,16 @@ func agentLoginStatus(name, bin string) string {
 			}
 		}
 	}
-	loginCache.Lock()
-	loginCache.m[name] = struct {
-		v string
-		t time.Time
-	}{v, time.Now()}
-	loginCache.Unlock()
 	return v
 }
 
+// forgetLoginStatus：下次查看时重新查（结果出来前先显示上次的）。
 func forgetLoginStatus() {
 	loginCache.Lock()
-	loginCache.m = map[string]struct {
-		v string
-		t time.Time
-	}{}
+	for k, c := range loginCache.m {
+		c.t = time.Time{}
+		loginCache.m[k] = c
+	}
 	loginCache.Unlock()
 }
 
@@ -233,14 +254,28 @@ func localInfo(cfg *Config, jobs *JobRunner, selfID string, caller *Caller) Info
 		Agents: detectAgents(cfg), Projects: projects, Running: jobs.Running(), MaxJobs: cfg.MaxJobs,
 		Paused: cfg.isPaused(), UptimeHours: round1(uptimeHours()), Time: time.Now(),
 	}
-	role, mainID, code, _ := cfg.roleInfo()
 	// 指挥电脑只往外派活，不接别的电脑的活
-	i.TrustsYou = caller == nil || (role != "main" && cfg.isTrusted(caller.ID))
+	i.TrustsYou = caller == nil || cfg.canAcceptFrom(caller.ID)
 	i.Display = displayName()
-	i.Role, i.Awaiting = role, role == "helper" && mainID == "" && code != ""
+	fillRole(&i, cfg, caller)
 	cpu, memMB := jobs.Usage()
 	i.HiveCPU, i.HiveMemGB = round1(cpu/float64(max(1, i.CPUs))), round1(memMB/1024)
 	return i
+}
+
+// fillRole：角色相关的字段。配对细节只告诉相关的那台电脑。
+func fillRole(i *Info, cfg *Config, caller *Caller) {
+	st := cfg.snapshot()
+	i.Role, i.PairProto = st.Role, pairProto
+	if caller == nil || st.Role != "helper" {
+		return
+	}
+	if st.MainID == "" && validInvite(st.Invite) && st.Invite.MainID == caller.ID {
+		i.Awaiting, i.PairSID = true, st.Invite.SID
+	}
+	if st.MainID != "" && st.MainID == caller.ID {
+		i.YourHelper, i.BoundSID, i.GroupVer = true, st.BoundSID, st.GroupVer
+	}
 }
 
 func round1(f float64) float64 { return float64(int64(f*10+0.5)) / 10 }

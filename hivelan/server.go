@@ -7,6 +7,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -37,14 +39,24 @@ type Daemon struct {
 	token string
 
 	mu        sync.Mutex
-	tickets   map[string]time.Time // 一次性登录票据 → 过期时间
-	sessions  map[string]time.Time // 网页会话 → 过期时间
-	pending   map[string]Caller    // 想来派活、但还没被允许的电脑
-	dismissed map[string]bool      // 主人点过「先不」的电脑（本次运行内不再问）
-	peerJobs  map[string][]Job     // 各台电脑上"我派的活"的最后一次列表（掉线时显示）
-	pair      *PairSession         // 指挥电脑：正在进行的"加一台电脑"
-	pairFails int                  // 帮手：配对码错了几次
-	sentTo    map[string]string    // request_id → 第一次选中的电脑编号：重试时固定发往同一台，避免两台各干一遍
+	tickets   map[string]time.Time  // 一次性登录票据 → 过期时间
+	sessions  map[string]webSession // 网页会话
+	peerJobs  map[string][]Job      // 各台电脑上"我派的活"的最后一次列表（掉线时显示）
+	found     *LANFound             // 指挥电脑：局域网里发现的、还没登录的新电脑
+	chal      map[string]pairChal   // 帮手：配对握手进行到一半的
+	pairFails map[string]int        // 帮手：每台电脑配对校验错了几次
+	syncAt    map[string]time.Time  // 指挥电脑：上次给这台帮手推名单的时间
+	sentTo    map[string]string     // request_id → 第一次选中的电脑编号：重试时固定发往同一台，避免两台各干一遍
+	sending   map[string]bool       // 正在派的 request_id：同时来两次，第二次等第一次的结果
+	lanOnce   sync.Once
+	loginMu   sync.Mutex
+	login     *loginProc
+}
+
+func newDaemon(cfg *Config, node *Node, jobs *JobRunner) *Daemon {
+	return &Daemon{cfg: cfg, node: node, jobs: jobs, tickets: map[string]time.Time{}, sessions: map[string]webSession{},
+		peerJobs: map[string][]Job{}, chal: map[string]pairChal{}, pairFails: map[string]int{}, syncAt: map[string]time.Time{},
+		sentTo: loadSentTo(), sending: map[string]bool{}}
 }
 
 func runDaemon() error {
@@ -61,8 +73,11 @@ func runDaemon() error {
 	if err != nil {
 		return err
 	}
-	d := &Daemon{cfg: cfg, node: NewNode(cfg), jobs: NewJobRunner(cfg), token: token,
-		tickets: map[string]time.Time{}, sessions: map[string]time.Time{}, pending: map[string]Caller{}, dismissed: map[string]bool{}, peerJobs: map[string][]Job{}, sentTo: map[string]string{}}
+	d := newDaemon(cfg, NewNode(cfg), NewJobRunner(cfg))
+	d.token = token
+	if cfg.Role == "main" {
+		d.startLAN()
+	}
 
 	log.Printf("HiveLAN %s 已启动：本机名字 %s，网页 http://127.0.0.1:%d", version, d.node.name, cfg.WebPort)
 	go func() {
@@ -106,57 +121,6 @@ func (d *Daemon) loop() {
 	}
 }
 
-// addPending 记下"想来派活"的电脑；最多记 20 台，防止被刷。
-func (d *Daemon) addPending(c Caller) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.dismissed[c.ID] {
-		return
-	}
-	if _, ok := d.pending[c.ID]; !ok && len(d.pending) >= 20 {
-		return
-	}
-	d.pending[c.ID] = c
-}
-
-// knock 请对方电脑把"我想来派活"显示给它的主人。返回对方是否已经允许。
-func (d *Daemon) knock(ctx context.Context, key string) (bool, error) {
-	p, err := d.node.FindPeer(key)
-	if err != nil {
-		return false, err
-	}
-	req, _ := http.NewRequestWithContext(ctx, "POST", "http://"+p.Addr+"/peer/knock", strings.NewReader("{}"))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-HiveLAN-Peer", "1")
-	resp, err := d.node.PeerClient(10 * time.Second).Do(req)
-	if err != nil {
-		return false, errors.New("连不上 " + p.Name + "：" + shortErr(err))
-	}
-	var out struct {
-		Trusted bool `json:"trusted"`
-	}
-	return out.Trusted, readJSON(resp, &out)
-}
-
-// knockUntrusted 派活失败时，替用户向"在线但还没允许我"的电脑敲门，返回敲过的电脑名。
-func (d *Daemon) knockUntrusted(ctx context.Context, where string) []string {
-	where = strings.ToLower(strings.TrimSpace(where))
-	var names []string
-	for _, c := range d.computers() {
-		if c.Self || !c.Online || c.Info == nil || c.Info.TrustsYou || c.Info.Role != "" {
-			continue // 有角色的电脑由配对管理，不用敲门
-		}
-		short := strings.TrimPrefix(c.Name, hostPrefix)
-		if where != "" && where != "auto" && where != strings.ToLower(short) && where != strings.ToLower(c.Name) && where != strings.ToLower(c.ID) {
-			continue
-		}
-		if _, err := d.knock(ctx, c.ID); err == nil {
-			names = append(names, short)
-		}
-	}
-	return names
-}
-
 func (d *Daemon) selfCaller() Caller {
 	id := d.node.Status().SelfID
 	if id == "" {
@@ -171,29 +135,23 @@ func (d *Daemon) peerHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /peer/info", func(w http.ResponseWriter, r *http.Request) {
 		c := callerOf(r)
-		// 没设角色（老用法）时：新电脑第一次出现就自动问主人"允许吗"。
-		// 指挥电脑不接活、帮手的名单由指挥电脑管，都不弹这个提示。
-		if role, _, _, _ := d.cfg.roleInfo(); !d.cfg.isTrusted(c.ID) || role == "main" {
-			if role == "" {
-				d.addPending(c)
-			}
-			// 还没被允许：只告诉对方名字和"还没允许"，不透露机器情况和项目名
-			role, mainID, code, _ := d.cfg.roleInfo()
-			writeJSON(w, 200, Info{ID: d.node.Status().SelfID, Name: d.node.name, Display: displayName(), Version: version, OS: osName(), TrustsYou: false,
-				Role: role, Awaiting: role == "helper" && mainID == "" && code != "", Time: time.Now()})
+		if !d.cfg.canAcceptFrom(c.ID) {
+			// 不接它的活：只告诉对方名字和角色，不透露机器情况和项目名
+			i := Info{ID: d.node.Status().SelfID, Name: d.node.name, Display: displayName(), Version: version, OS: osName(), Time: time.Now()}
+			fillRole(&i, d.cfg, &c)
+			writeJSON(w, 200, i)
 			return
 		}
 		writeJSON(w, 200, localInfo(d.cfg, d.jobs, d.node.Status().SelfID, &c))
 	})
 	mux.HandleFunc("POST /peer/jobs", func(w http.ResponseWriter, r *http.Request) {
 		c := callerOf(r)
-		if role, _, _, _ := d.cfg.roleInfo(); role == "main" {
-			writeErr(w, 403, "这台是指挥电脑，只派活、不接活")
-			return
-		}
-		if !d.cfg.isTrusted(c.ID) {
-			d.addPending(c)
-			writeErr(w, 403, "这台电脑还没允许你派活：请在它的 HiveLAN 网页上点「允许」")
+		if !d.cfg.canAcceptFrom(c.ID) {
+			if d.cfg.snapshot().Role == "main" {
+				writeErr(w, 403, "这台是指挥电脑，只派活、不接活")
+			} else {
+				writeErr(w, 403, "这台电脑和你不在一个组里（还没配对）")
+			}
 			return
 		}
 		var req JobRequest
@@ -208,21 +166,10 @@ func (d *Daemon) peerHandler() http.Handler {
 		}
 		writeJSON(w, 200, j)
 	})
-	// 敲门：还没被允许的电脑请求"让我来派活"，主人在网页/命令行上看到提示后点允许。
-	mux.HandleFunc("POST /peer/knock", func(w http.ResponseWriter, r *http.Request) {
-		c := callerOf(r)
-		if d.cfg.isTrusted(c.ID) {
-			writeJSON(w, 200, map[string]any{"ok": true, "trusted": true})
-			return
-		}
-		d.mu.Lock()
-		delete(d.dismissed, c.ID)
-		d.mu.Unlock()
-		d.addPending(c)
-		writeJSON(w, 200, map[string]any{"ok": true, "trusted": false})
-	})
-	mux.HandleFunc("POST /peer/pair", d.peerPair)
+	mux.HandleFunc("POST /peer/pair/hello", d.peerPairHello)
+	mux.HandleFunc("POST /peer/pair/confirm", d.peerPairConfirm)
 	mux.HandleFunc("POST /peer/helpers", d.peerHelpers)
+	mux.HandleFunc("POST /peer/unpair", d.peerUnpair)
 	mux.HandleFunc("POST /peer/agent-login", d.peerAgentLogin)
 	mux.HandleFunc("GET /peer/jobs", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, d.jobs.List(callerOf(r).ID, 30))
@@ -260,10 +207,11 @@ func (d *Daemon) peerHandler() http.Handler {
 			writeErr(w, 403, err.Error())
 			return
 		}
-		// /peer/info 对同账号开放（用来显示卡片和"需要允许"），其余要先被允许
-		open := r.URL.Path == "/peer/info" || r.URL.Path == "/peer/pair" || r.URL.Path == "/peer/knock" || (r.Method == "POST" && r.URL.Path == "/peer/jobs")
-		if !open && !d.cfg.isTrusted(c.ID) {
-			writeErr(w, 403, "这台电脑还没允许你派活")
+		// 这几个对同账号开放，由各自的处理函数检查身份；其余（查活、取消）只给"能往这台派活"的电脑
+		open := r.URL.Path == "/peer/info" || (r.Method == "POST" && (r.URL.Path == "/peer/jobs" || strings.HasPrefix(r.URL.Path, "/peer/pair/") ||
+			r.URL.Path == "/peer/helpers" || r.URL.Path == "/peer/unpair" || r.URL.Path == "/peer/agent-login"))
+		if !open && !d.cfg.canAcceptFrom(c.ID) {
+			writeErr(w, 403, "这台电脑和你不在一个组里")
 			return
 		}
 		mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, c)))
@@ -285,7 +233,7 @@ type Computer struct {
 	Info      *Info     `json:"info,omitempty"`
 	Error     string    `json:"error,omitempty"`
 	LatencyMs int64     `json:"latency_ms"`
-	Trusted   bool      `json:"trusted"` // 本机是否允许它来派活
+	Member    bool      `json:"member"` // 本机能不能往它派活（指挥电脑：它是我的帮手；帮手：它是同组帮手）
 	Updated   time.Time `json:"updated"`
 }
 
@@ -294,7 +242,7 @@ func (d *Daemon) computers() []Computer {
 	out := []Computer{{ID: self.ID, Name: self.Name, Self: true, Online: true, Info: &self, Updated: time.Now()}}
 	for _, p := range d.node.Peers() {
 		out = append(out, Computer{ID: p.ID, Name: p.Name, Online: p.Online, Stale: p.Stale, Info: p.Info, Error: p.Error,
-			LatencyMs: p.LatencyMs, Trusted: d.cfg.isTrusted(p.ID), Updated: p.Updated})
+			LatencyMs: p.LatencyMs, Member: d.cfg.canDispatchTo(p.ID), Updated: p.Updated})
 	}
 	return out
 }
@@ -361,8 +309,12 @@ func pick(cs []Computer, req *DispatchRequest) (Computer, string, error) {
 			why = append(why, short+"：是指挥电脑，只派活、不接活")
 			continue
 		}
+		if !c.Self && !c.Member {
+			why = append(why, short+"：和这台不在一个组里（没配对）")
+			continue
+		}
 		if !c.Info.TrustsYou {
-			why = append(why, short+"：还没允许你派活")
+			why = append(why, short+"：它还不认这台电脑（等几秒，名单同步后再试）")
 			continue
 		}
 		if req.Project != "" && !slices.Contains(c.Info.Projects, req.Project) {
@@ -384,7 +336,7 @@ func pick(cs []Computer, req *DispatchRequest) (Computer, string, error) {
 			return pick(cs, req)
 		}
 		if len(pool) == 0 && where == "auto" {
-			return Computer{}, "", errors.New("还没有别的电脑：在另一台电脑上装 HiveLAN，登录同一个账号")
+			return Computer{}, "", errors.New("还没有别的电脑：在指挥电脑的 HiveLAN 网页上点「加一台电脑」")
 		}
 		return Computer{}, "", errors.New("暂时没有能接这个活的电脑。" + strings.Join(why, "；"))
 	}
@@ -395,28 +347,28 @@ func pick(cs []Computer, req *DispatchRequest) (Computer, string, error) {
 func (d *Daemon) dispatch(ctx context.Context, req DispatchRequest) (Job, error) {
 	if req.RequestID != "" {
 		d.mu.Lock()
+		if d.sending[req.RequestID] {
+			d.mu.Unlock()
+			return Job{}, errors.New("同一个 request_id 正在派，等几秒再查")
+		}
 		if id, ok := d.sentTo[req.RequestID]; ok {
 			req.Computer, req.AllowLocalFallback = id, false
 		}
+		d.sending[req.RequestID] = true
 		d.mu.Unlock()
+		defer func() {
+			d.mu.Lock()
+			delete(d.sending, req.RequestID)
+			d.mu.Unlock()
+		}()
 	}
 	target, agent, err := pick(d.computers(), &req)
 	if err != nil {
-		if where := strings.ToLower(req.Computer); where != "local" && where != "self" && where != "this" {
-			if names := d.knockUntrusted(ctx, req.Computer); len(names) > 0 {
-				err = errors.New(err.Error() + "。已经替你向 " + strings.Join(names, "、") + " 发了请求：到那台电脑的 HiveLAN 网页上点「允许」，或在那台电脑上运行 hivelan allow " + strings.TrimPrefix(d.node.name, hostPrefix))
-			}
-		}
 		return Job{}, err
 	}
 	req.Agent = agent
 	if req.RequestID != "" {
-		d.mu.Lock()
-		if len(d.sentTo) > 2000 {
-			clear(d.sentTo)
-		}
-		d.sentTo[req.RequestID] = map[bool]string{true: "local", false: target.ID}[target.Self]
-		d.mu.Unlock()
+		d.rememberSent(req.RequestID, map[bool]string{true: "local", false: target.ID}[target.Self])
 	}
 	if target.Self {
 		self := d.selfCaller()
@@ -529,6 +481,28 @@ func (d *Daemon) allJobs(ctx context.Context) []JobView {
 
 func (d *Daemon) peerTrustsMe(p *PeerView) bool { return p.Info != nil && p.Info.TrustsYou }
 
+// sentTo 存在文件里：后台重启后，同一个 request_id 的重试仍然发往同一台。
+func sentToPath() string { return filepath.Join(stateDir(), "sent.json") }
+
+func loadSentTo() map[string]string {
+	m := map[string]string{}
+	if b, err := os.ReadFile(sentToPath()); err == nil {
+		_ = json.Unmarshal(b, &m)
+	}
+	return m
+}
+
+func (d *Daemon) rememberSent(reqID, computer string) {
+	d.mu.Lock()
+	if len(d.sentTo) > 2000 {
+		clear(d.sentTo)
+	}
+	d.sentTo[reqID] = computer
+	b, _ := json.Marshal(d.sentTo)
+	_ = writeFileAtomic(sentToPath(), b, 0o600)
+	d.mu.Unlock()
+}
+
 // ================= 本机接口（给网页、命令行、MCP） =================
 
 const sessionCookie = "hivelan_session"
@@ -541,29 +515,39 @@ func (d *Daemon) newTicket() string {
 	return t
 }
 
-func (d *Daemon) redeemTicket(t string) (string, bool) {
+// webSession：网页会话。cookie 只证明"是这个浏览器"；每个会话还有一个页面口令（放在网址 # 后面交给页面，
+// 页面存在本标签页里，每个请求带上），别的端口上的本机网页拿不到它，发不出有效请求。
+type webSession struct {
+	exp  time.Time
+	csrf string
+}
+
+func (d *Daemon) redeemTicket(t string) (string, string, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	exp, ok := d.tickets[t]
 	delete(d.tickets, t) // 一次性
 	if !ok || time.Now().After(exp) {
-		return "", false
+		return "", "", false
 	}
-	s := randHex(24)
-	d.sessions[s] = time.Now().Add(7 * 24 * time.Hour)
-	return s, true
+	s, k := randHex(24), randHex(16)
+	d.sessions[s] = webSession{time.Now().Add(7 * 24 * time.Hour), k}
+	return s, k, true
 }
 
-func (d *Daemon) validSession(r *http.Request) bool {
+// session 返回当前请求的会话（没有或过期时 ok=false）。
+func (d *Daemon) session(r *http.Request) (webSession, bool) {
 	c, err := r.Cookie(sessionCookie)
 	if err != nil {
-		return false
+		return webSession{}, false
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	exp, ok := d.sessions[c.Value]
-	return ok && time.Now().Before(exp)
+	ws, ok := d.sessions[c.Value]
+	return ws, ok && time.Now().Before(ws.exp)
 }
+
+func (d *Daemon) validSession(r *http.Request) bool { _, ok := d.session(r); return ok }
 
 func (d *Daemon) localHandler() http.Handler {
 	mux := http.NewServeMux()
@@ -586,13 +570,13 @@ func (d *Daemon) localHandler() http.Handler {
 		io.WriteString(w, appJS)
 	})
 	mux.HandleFunc("GET /login", func(w http.ResponseWriter, r *http.Request) {
-		s, ok := d.redeemTicket(r.URL.Query().Get("t"))
+		s, k, ok := d.redeemTicket(r.URL.Query().Get("t"))
 		if !ok {
 			http.Error(w, "这个链接已经用过或过期了，请重新运行 hivelan open", 401)
 			return
 		}
 		http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: s, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 7 * 24 * 3600})
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+		http.Redirect(w, r, "/#k="+k, http.StatusSeeOther)
 	})
 	mux.HandleFunc("POST /api/ticket", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-HiveLAN-Token") != d.token { // 只有命令行（能读口令文件的本人）能要票据
@@ -602,25 +586,7 @@ func (d *Daemon) localHandler() http.Handler {
 		writeJSON(w, 200, map[string]string{"ticket": d.newTicket()})
 	})
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
-		d.mu.Lock()
-		var pending []Caller
-		for _, c := range d.pending {
-			if !d.cfg.isTrusted(c.ID) {
-				pending = append(pending, c)
-			}
-		}
-		d.mu.Unlock()
-		d.cfg.mu.Lock()
-		trusted := append([]TrustedDevice(nil), d.cfg.Trusted...)
-		projects := map[string]string{}
-		for k, v := range d.cfg.Projects {
-			projects[k] = v
-		}
-		d.cfg.mu.Unlock()
-		role, mainID, _, helpers := d.cfg.roleInfo()
-		writeJSON(w, 200, map[string]any{"net": d.node.Status(), "name": d.node.name, "version": version,
-			"computers": d.computers(), "pending": pending, "trusted": trusted, "projects": projects, "paused": d.cfg.isPaused(),
-			"role": role, "main_id": mainID, "helpers": helpers})
+		writeJSON(w, 200, d.statusView())
 	})
 	mux.HandleFunc("GET /api/pair", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, d.pairView(r.Context()))
@@ -633,9 +599,10 @@ func (d *Daemon) localHandler() http.Handler {
 		writeJSON(w, 200, d.pairView(r.Context()))
 	})
 	mux.HandleFunc("POST /api/pair/cancel", func(w http.ResponseWriter, r *http.Request) {
-		d.mu.Lock()
-		d.pair = nil
-		d.mu.Unlock()
+		if err := d.cancelPair(); err != nil {
+			writeErr(w, 500, "保存设置失败："+err.Error())
+			return
+		}
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("POST /api/pair/test", func(w http.ResponseWriter, r *http.Request) {
@@ -643,18 +610,16 @@ func (d *Daemon) localHandler() http.Handler {
 			Retry bool `json:"retry"`
 		}
 		_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&q)
-		s := d.pairSnapshot()
-		if s == nil || s.PairedID == "" {
+		rec := d.currentPair()
+		if rec == nil || rec.PairedID == "" {
 			writeErr(w, 409, "还没配对好")
 			return
 		}
-		if s.TestID != "" && !q.Retry { // 网页刷新、重复点：不重复派
-			writeJSON(w, 200, d.pairView(r.Context()))
-			return
-		}
-		if _, err := d.startPairTest(r.Context(), s); err != nil {
-			writeErr(w, 409, err.Error())
-			return
+		if rec.TestID == "" || q.Retry { // 网页刷新、重复点：同一次尝试不会重复派
+			if _, err := d.startPairTest(r.Context(), q.Retry && rec.TestID != ""); err != nil {
+				writeErr(w, 409, err.Error())
+				return
+			}
 		}
 		writeJSON(w, 200, d.pairView(r.Context()))
 	})
@@ -663,38 +628,52 @@ func (d *Daemon) localHandler() http.Handler {
 			Agent string `json:"agent"`
 		}
 		_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&q)
-		s := d.pairSnapshot()
-		if s == nil || s.PairedID == "" {
+		rec := d.currentPair()
+		if rec == nil || rec.PairedID == "" {
 			writeErr(w, 409, "还没配对好")
 			return
 		}
-		p, err := d.node.FindPeer(s.PairedID)
+		p, err := d.node.FindPeer(rec.PairedID)
 		if err != nil {
 			writeErr(w, 404, err.Error())
-			return
-		}
-		body, _ := json.Marshal(q)
-		req, _ := http.NewRequestWithContext(r.Context(), "POST", "http://"+p.Addr+"/peer/agent-login", bytes.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-HiveLAN-Peer", "1")
-		resp, err := d.node.PeerClient(30 * time.Second).Do(req)
-		if err != nil {
-			writeErr(w, 502, "连不上 "+p.Name+"："+shortErr(err))
 			return
 		}
 		var out struct {
 			URL  string `json:"url"`
 			Code string `json:"code"`
 		}
-		if err := readJSON(resp, &out); err != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		if err := d.peerPost(ctx, p, "/peer/agent-login", q, &out); err != nil {
 			writeErr(w, 409, err.Error())
 			return
 		}
-		if !strings.HasPrefix(out.URL, "https://") {
+		if !strings.HasPrefix(out.URL, codexAuthPrefix) || !userCodeRe.MatchString(out.Code) {
 			writeErr(w, 502, "那台电脑给的登录网址不对")
 			return
 		}
 		writeJSON(w, 200, out)
+	})
+	mux.HandleFunc("POST /api/helpers/remove", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			ID string `json:"id"`
+		}
+		if json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&q) != nil || q.ID == "" {
+			writeErr(w, 400, "请求格式不对")
+			return
+		}
+		if err := d.removeHelper(r.Context(), q.ID, true); err != nil {
+			writeErr(w, 500, "保存设置失败："+err.Error())
+			return
+		}
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("POST /api/unpair", func(w http.ResponseWriter, r *http.Request) {
+		if err := d.unpairSelf(); err != nil {
+			writeErr(w, 409, err.Error())
+			return
+		}
+		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("GET /api/jobs", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, d.allJobs(r.Context()))
@@ -747,59 +726,6 @@ func (d *Daemon) localHandler() http.Handler {
 		}
 		writeJSON(w, 200, out)
 	})
-	mux.HandleFunc("POST /api/trust", func(w http.ResponseWriter, r *http.Request) {
-		var q struct {
-			ID    string `json:"id"`
-			Allow bool   `json:"allow"`
-		}
-		if json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&q) != nil || q.ID == "" {
-			writeErr(w, 400, "请求格式不对")
-			return
-		}
-		name := q.ID
-		for _, c := range d.computers() {
-			if c.ID == q.ID {
-				name = c.Name
-			}
-		}
-		d.mu.Lock()
-		if c, ok := d.pending[q.ID]; ok {
-			name = c.Name
-		}
-		delete(d.pending, q.ID)
-		if q.Allow {
-			delete(d.dismissed, q.ID)
-		} else {
-			d.dismissed[q.ID] = true
-		}
-		d.mu.Unlock()
-		var err error
-		if q.Allow {
-			err = d.cfg.trust(q.ID, name)
-		} else {
-			err = d.cfg.untrust(q.ID)
-		}
-		if err != nil {
-			writeErr(w, 500, "保存设置失败："+err.Error())
-			return
-		}
-		writeJSON(w, 200, map[string]bool{"ok": true})
-	})
-	mux.HandleFunc("POST /api/knock", func(w http.ResponseWriter, r *http.Request) {
-		var q struct {
-			ID string `json:"id"`
-		}
-		if json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&q) != nil || q.ID == "" {
-			writeErr(w, 400, "请求格式不对")
-			return
-		}
-		trusted, err := d.knock(r.Context(), q.ID)
-		if err != nil {
-			writeErr(w, 502, err.Error())
-			return
-		}
-		writeJSON(w, 200, map[string]any{"ok": true, "trusted": trusted})
-	})
 	mux.HandleFunc("POST /api/pause", func(w http.ResponseWriter, r *http.Request) {
 		var q struct{ Paused bool }
 		if json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&q) != nil {
@@ -851,15 +777,17 @@ func (d *Daemon) localHandler() http.Handler {
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/ticket" {
 			byToken := r.Header.Get("X-HiveLAN-Token") == d.token
-			// 网页：会话 cookie（SameSite=Strict）+ 专用请求头（别的网站发不出来）
-			byWeb := d.validSession(r) && r.Header.Get("X-HiveLAN-UI") == "1"
+			// 网页：会话 cookie（SameSite=Strict）+ 这个会话的页面口令（别的网页拿不到）
+			ws, ok := d.session(r)
+			k := r.Header.Get("X-HiveLAN-UI")
+			byWeb := ok && len(k) == 32 && subtle.ConstantTimeCompare([]byte(k), []byte(ws.csrf)) == 1
 			if !byToken && !byWeb {
 				writeErr(w, 401, "请从 HiveLAN 打开（hivelan open）")
 				return
 			}
 		}
-		// 正在接活的 agent 只能查看，不能派活、改允许名单、登记项目、暂停或开网页
-		if r.Header.Get("X-HiveLAN-Job") != "" && (r.Method != "GET" || r.URL.Path == "/api/ticket") {
+		// 正在接活的 agent 只能看电脑和活的情况，不能派活、改配对、登记项目、暂停、开网页，也看不到邀请
+		if r.Header.Get("X-HiveLAN-Job") != "" && !(r.Method == "GET" && (r.URL.Path == "/api/status" || strings.HasPrefix(r.URL.Path, "/api/jobs"))) {
 			writeErr(w, 403, "正在接活的 agent 只能查看，不能派活或改设置")
 			return
 		}
@@ -867,29 +795,47 @@ func (d *Daemon) localHandler() http.Handler {
 	})
 }
 
+// statusView：网页和命令行看的整体情况。
+func (d *Daemon) statusView() map[string]any {
+	st := d.cfg.snapshot()
+	projects := st.Projects
+	if projects == nil {
+		projects = map[string]string{}
+	}
+	return map[string]any{"net": d.node.Status(), "name": d.node.name, "display": displayName(), "version": version,
+		"computers": d.computers(), "projects": projects, "paused": st.Paused,
+		"role": st.Role, "main_id": st.MainID, "helpers": st.Helpers, "group": st.Group,
+		"awaiting": st.Role == "helper" && st.MainID == "" && validInvite(st.Invite)}
+}
+
 // pairView：网页"加一台电脑"需要的全部状态，网页据此自动打勾。
 func (d *Daemon) pairView(ctx context.Context) map[string]any {
 	out := map[string]any{"active": false}
-	s := d.pairSnapshot()
-	if s == nil {
+	rec := d.currentPair()
+	if rec == nil {
 		return out
 	}
-	say, cmd := d.installSentence(s.Code)
-	out["active"], out["code"], out["say"], out["cmd"], out["expires"] = true, s.Code, say, cmd, s.Expires
-	if s.Found != nil {
-		out["found"] = s.Found
+	self := d.node.Status().SelfID
+	inv := formatInvite(self, rec.SID, rec.Secret, rec.Expires)
+	say, cmd := d.installSentence(inv)
+	out["active"], out["sid"], out["say"], out["cmd"], out["expires"], out["created"] = true, rec.SID, say, cmd, rec.Expires, rec.Created
+	d.mu.Lock()
+	if d.found != nil && d.found.SID == rec.SID && time.Since(d.found.At) < 2*time.Minute {
+		f := *d.found
+		out["found"] = &f
 	}
-	if s.PairedID != "" {
-		out["paired"] = map[string]string{"id": s.PairedID, "name": s.PairedName}
+	d.mu.Unlock()
+	if rec.PairedID != "" {
+		out["paired"] = map[string]string{"id": rec.PairedID, "name": rec.PairedName}
 		for _, c := range d.computers() {
-			if c.ID == s.PairedID {
+			if c.ID == rec.PairedID {
 				out["computer"] = c
 			}
 		}
 	}
-	if s.TestID != "" {
-		if j, err := d.job(ctx, s.PairedID, s.TestID); err == nil {
-			out["test"] = map[string]any{"status": j.Status, "result": j.Result, "error": j.Error, "agent": j.Req.Agent}
+	if rec.TestID != "" {
+		if j, err := d.job(ctx, rec.PairedID, rec.TestID); err == nil {
+			out["test"] = map[string]any{"status": testVerdict(j), "result": truncate(j.Result, 200), "error": j.Error, "agent": j.Req.Agent}
 		}
 	}
 	return out

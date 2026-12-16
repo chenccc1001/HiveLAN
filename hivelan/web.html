@@ -165,7 +165,6 @@
     <div class="tabs"><button class="on" data-tab="pc">电脑</button><button data-tab="phone">手机</button></div>
     <div class="who"><span class="dot" id="whoDot"></span><span id="who">正在连接…</span></div>
   </div>
-  <div id="pendingBox"></div>
 
   <div class="grid">
     <div class="panel">
@@ -206,8 +205,8 @@
       <details class="fold">
         <summary>设置</summary>
         <div class="row"><span>暂停接活（别的电脑暂时不能派活过来）</span><button class="btn ghost sm" id="pauseBtn"></button></div>
-        <p class="ptitle" style="margin-top:12px">允许来这台派活的电脑</p>
-        <div id="trustedList" class="hint">还没有。</div>
+        <p class="ptitle" style="margin-top:12px" id="groupTitle">我的帮手电脑</p>
+        <div id="groupList" class="hint">还没有。</div>
         <p class="ptitle" style="margin-top:12px">登记的项目（别的电脑可以在这些文件夹里干活）</p>
         <div id="projectList" class="hint">还没有。</div>
         <input id="pname" placeholder="项目名，例如 my-app">

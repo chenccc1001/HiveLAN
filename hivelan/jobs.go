@@ -232,7 +232,7 @@ func (r *JobRunner) Cancel(id string) bool {
 }
 
 // runPG 在独立进程组里运行命令（git 和 agent 都用它）：取消/超时先 SIGTERM、10 秒后 SIGKILL；
-// 主进程退出后再清一次整个进程组，防止子进程残留。
+// 收尾时把记下来的整棵进程树都停掉。只停"编号和启动时间都对得上"的进程，避免误杀编号被复用的别的程序。
 func runPG(ctx context.Context, cmd *exec.Cmd, onStart func(pgid int)) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -243,32 +243,82 @@ func runPG(ctx context.Context, cmd *exec.Cmd, onStart func(pgid int)) error {
 		return err
 	}
 	pgid := cmd.Process.Pid
+	tree := procSet{}
+	tree.add(procTable(), pgid) // 立即记一次：主进程的启动时间
 	if onStart != nil {
 		onStart(pgid)
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
+	tick := time.NewTicker(3 * time.Second) // 运行中定期记下子孙：主进程退出后它们会被过继，到时就认不出来了
+	defer tick.Stop()
 	var werr error
-	select {
-	case werr = <-done:
-	case <-ctx.Done():
-		tree := descendants(procTable(), map[int]bool{pgid: true}) // 先记下整棵树，主进程退出后子孙会被过继
-		killTree(pgid, syscall.SIGTERM)
+wait:
+	for {
 		select {
 		case werr = <-done:
-		case <-time.After(10 * time.Second):
-			killTree(pgid, syscall.SIGKILL)
-			werr = <-done
-		}
-		for pid := range tree {
-			_ = syscall.Kill(pid, syscall.SIGKILL)
+			break wait
+		case <-tick.C:
+			tree.add(procTable(), pgid)
+		case <-ctx.Done():
+			tree.add(procTable(), pgid)
+			tree.kill(syscall.SIGTERM)
+			select {
+			case werr = <-done:
+			case <-time.After(10 * time.Second):
+				tree.add(procTable(), pgid)
+				tree.kill(syscall.SIGKILL)
+				werr = <-done
+			}
+			break wait
 		}
 	}
-	_ = syscall.Kill(-pgid, syscall.SIGKILL)
+	tree.add(procTable(), pgid)
+	tree.kill(syscall.SIGKILL) // 正常结束也收尾：不留后台子进程
 	return werr
 }
 
-// track 记下活的进程组，结束时（run 的 defer）清掉。
+// procSet：记下来的进程（编号 → 启动时间）。
+type procSet map[int]string
+
+// add 把 root 的进程组成员和子孙都记下来（root 已退出时，仍按记过的进程找子孙）。
+// 进程组编号在组里还有进程时不会被系统复用，所以只要 root 这个编号没被别的程序占用，组里的进程就都是我们的。
+func (s procSet) add(t map[int]procRow, root int) {
+	roots := map[int]bool{}
+	for pid, start := range s {
+		if row, ok := t[pid]; ok && row.start == start {
+			roots[pid] = true
+		}
+	}
+	rootRow, rootAlive := t[root]
+	reused := rootAlive && s[root] != "" && s[root] != rootRow.start
+	if rootAlive && !reused {
+		roots[root] = true
+	}
+	if !reused {
+		for pid, row := range t {
+			if row.pgid == root {
+				roots[pid] = true
+			}
+		}
+	}
+	for pid := range descendants(t, roots) {
+		if _, ok := s[pid]; !ok {
+			s[pid] = t[pid].start
+		}
+	}
+}
+
+// kill 只给"编号和启动时间都还对得上"的进程发信号。
+func (s procSet) kill(sig syscall.Signal) {
+	t := procTable()
+	for pid, start := range s {
+		if row, ok := t[pid]; ok && row.start == start && start != "" {
+			_ = syscall.Kill(pid, sig)
+		}
+	}
+}
+
 func (r *JobRunner) track(id string) func(int) {
 	return func(pgid int) {
 		r.mu.Lock()
@@ -277,31 +327,38 @@ func (r *JobRunner) track(id string) func(int) {
 	}
 }
 
-// procTable 读一次进程表：pid → (ppid, cpu%, 内存KB)。
+// procTable 读一次进程表：pid → (ppid, pgid, cpu%, 内存KB, 启动时间)。
 type procRow struct {
-	ppid int
-	cpu  float64
-	rss  float64
+	ppid  int
+	pgid  int
+	cpu   float64
+	rss   float64
+	start string
 }
 
 func procTable() map[int]procRow {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "/bin/ps", "-A", "-o", "pid=,ppid=,pcpu=,rss=").Output()
+	out, err := exec.CommandContext(ctx, "/bin/ps", "-A", "-o", "pid=,ppid=,pgid=,pcpu=,rss=,lstart=").Output()
 	if err != nil {
 		return nil
 	}
+	return parseProcTable(string(out))
+}
+
+func parseProcTable(out string) map[int]procRow {
 	t := map[int]procRow{}
-	for _, line := range strings.Split(string(out), "\n") {
+	for _, line := range strings.Split(out, "\n") {
 		f := strings.Fields(line)
-		if len(f) != 4 {
+		if len(f) < 6 {
 			continue
 		}
 		pid, _ := strconv.Atoi(f[0])
 		ppid, _ := strconv.Atoi(f[1])
-		c, _ := strconv.ParseFloat(f[2], 64)
-		m, _ := strconv.ParseFloat(f[3], 64)
-		t[pid] = procRow{ppid, c, m}
+		pgid, _ := strconv.Atoi(f[2])
+		c, _ := strconv.ParseFloat(f[3], 64)
+		m, _ := strconv.ParseFloat(f[4], 64)
+		t[pid] = procRow{ppid, pgid, c, m, strings.Join(f[5:], " ")}
 	}
 	return t
 }
@@ -342,14 +399,6 @@ func (r *JobRunner) Usage() (cpu, memMB float64) {
 		memMB += t[pid].rss / 1024
 	}
 	return cpu, memMB
-}
-
-// killTree 停掉整棵进程树（包括换了进程组的子孙）。
-func killTree(root int, sig syscall.Signal) {
-	_ = syscall.Kill(-root, sig)
-	for pid := range descendants(procTable(), map[int]bool{root: true}) {
-		_ = syscall.Kill(pid, sig)
-	}
 }
 
 // stopReason：活是因为取消或超时停下的，就返回对应说明。
