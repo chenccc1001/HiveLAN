@@ -44,9 +44,11 @@ const autoOK = (a) => ready(a) && a.name !== "antigravity"; // 自动挑选只�
 const unsure = (a) => a.installed && a.allowed && a.logged_in === "unknown"; // 登录状态查不出来
 
 // 警告：结果还在保存（不要重派）和 AI 执行时有的操作没做，是两回事
-const warnLine = (j) => j.status === "saving"
-  ? html`<div class="hint">💾 ${j.warning?.includes("保存") ? j.warning : "结果正在保存，请勿重派。" + (j.warning || "")}</div>`
-  : html`<div class="err">⚠️ 已返回结果，但部分操作没有执行：${j.warning}</div>`;
+function jobWarnings(j) {
+  const save = j.save_warning || (j.status === "saving" ? "结果正在保存，请勿重派。" : "");
+  return html`${j.warning ? html`<div class="err">⚠️ 部分操作没有执行：${j.warning}</div>` : ""}
+    ${save ? html`<div class="hint">💾 ${save}</div>` : ""}`;
+}
 function toast(s) { const t = $("toast"); t.textContent = s; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 1800); }
 async function copy(s) { try { await navigator.clipboard.writeText(s); toast("已复制"); } catch { toast("复制不了，请手动选中复制"); } }
 // ---------- 状态 ----------
@@ -57,8 +59,11 @@ let loginErr = null;   // 第 3 步：替那台登录 Codex 出错时 {agent, er
 let recheckAt = "";     // 上次点"重新检测"的时间（显示给用户看，知道点过了）
 let celebrated = "";   // 已经为哪次加电脑刷新过任务
 // ---------- 角色和电脑分组 ----------
+const leaving = () => S.role === "helper" && (S.unpairing || S.bind === "unpairing");
 function groups() {
-  const cs = S ? S.computers : [];
+  // 解除期间，上一轮负载不能让本机仍显示为正在接活。
+  const cs = leaving() ? S.computers.map(c => c.self
+    ? { ...c, info: { ...c.info, running: 0, paused: true } } : c) : S.computers;
   const self = cs.find((c) => c.self);
   const role = S ? S.role || "" : "";
   let main, helpers;
@@ -345,17 +350,18 @@ function rightView() {
   const net = S.net, role = S.role || "";
   if (role === "helper") return helperView();
   if (net.state !== "running") return loginView(net);
-  const needsCheck = c => ["verify", "revoked", "unknown"].includes(c?.bind);
   const paired = pairedComputer() || P.computer || P.paired;
-  const blocked = guiding() ? (needsCheck(paired) && paired) :
-    [...groups().helpers, ...(S.helpers || [])].find(needsCheck);
+  const candidates = guiding() ? [P, paired, P.computer] : [...groups().helpers, ...(S.helpers || []), P];
+  const blocked = candidates.find(c => ["verify", "revoked", "unknown"].includes(c?.bind))
+    || candidates.find(c => c?.needs_upgrade);
   if (blocked) {
-    const name = nameOf(blocked) || "这台帮手";
-    return html`<div class="banner">${blocked.bind === "unknown"
-      ? html`暂时核对不了「${name}」的权限，先不派活。请检查目录权限。`
-      : html`「${name}」需要重新连接一次。<button class="btn honey" data-act="reconnect" data-id="${blocked.id}">重新连接${name}</button>`}
-      ${startErr ? html`<div class="err">${startErr}</div>` : ""}
-      <button class="link" data-act="start">再加一台帮手电脑</button></div>`;
+    const name = nameOf(blocked === P ? paired : blocked) || "这台帮手";
+    if (blocked.bind === "unknown") return html`<div class="banner">暂时核对不了「${name}」的权限，请检查配对撤销记录能否读取。</div>`;
+    if (blocked.bind === "revoked" || blocked.bind === "verify") {
+      return html`<div class="banner">「${name}」需要重新连接。<button class="btn honey" data-act="reconnect">生成新邀请</button>
+        ${startErr ? html`<div class="err">${startErr}</div>` : ""}</div>`;
+    }
+    return html`<div class="banner">请在「${name}」上对 AI 说「把这台电脑的 HiveLAN 升级到最新版」。</div>`;
   }
   if (guiding() && P.test && P.test.status === "ok") return doneView();
   const h = headline();
@@ -413,11 +419,18 @@ function loginView(net) {
     ${net.proxy === "not_found" ? html`<div class="err">检测到代理软件的「假 IP」模式，但没找到能用的代理端口：试试关掉代理软件的「虚拟网卡 / 增强模式」。</div>` : ""}
     <div class="hint" style="margin-top:var(--s2)">一直卡在这里的话，检查网络或代理软件，或对你的 AI 说「运行 ~/.local/bin/hivelan doctor，告诉我卡在哪」。</div>`;
 }
+function cancelInviteButton() {
+  return !S.main_id && S.invite_main_id && S.invite_sid && !leaving()
+    ? html`<button class="link" data-act="cancelInvite" data-id="${S.invite_main_id}" data-sid="${S.invite_sid}">取消邀请</button>` : "";
+}
 function helperView() {
+  if (leaving()) return html`<div class="banner">正在解除，稍等。已停止接活，请暂勿重启。</div>`;
+  if (S.bind === "unknown") return html`<div class="banner">暂时核对不了配对，请检查撤销记录能否读取。</div>`;
+  if (S.bind === "revoked" || S.bind === "verify") return html`<div class="banner">请在指挥电脑上生成新邀请，重新连接这台帮手。</div>`;
   const { main } = groups();
   const net = S.net;
   if (net.state !== "running" && S.main_id) return loginView(net); // 网络没好（出错、要重新登录、正在连）先说网络，别显示"已连上"
-  if (net.state === "error") return loginView(net);
+  if (net.state === "error") return html`${loginView(net)}${cancelInviteButton()}`;
   if (S.main_id && S.pair_pending) return html`<div class="steps"><div class="step active"><span class="circ">…</span><div style="flex:1">
     <div class="t big">快好了：在等指挥电脑确认</div><div class="why" style="margin-top:var(--s1)">请在 30 分钟内打开指挥电脑，让它自动确认配对。</div>
     <div class="body"><div class="wait"><div class="spin"></div><span>等待中…</span></div></div></div></div></div>`;
@@ -428,7 +441,7 @@ function helperView() {
     <div class="t big">${S.awaiting ? "装好了，等指挥电脑来配对" : "这台还没加入任何指挥电脑"}</div>
     <div class="why" style="margin-top:var(--s1)">${S.awaiting ? html`回到你的<b>指挥电脑</b>，它的网页会自动往下走。` : html`在指挥电脑的网页上点「加一台电脑」，把那句话发给这台的 AI。`}</div>
     ${net.state === "needs_login" && net.auth_url ? html`<div class="body"><div class="hint">指挥电脑那边一直没反应（比如两台不在同一个 Wi-Fi）？在<b>指挥电脑</b>的浏览器里打开这个链接，用同一个账号登录：</div>
-      <div class="copy"><code>${net.auth_url}</code><button class="btn sm ghost" data-copy="${net.auth_url}">复制</button></div></div>` : html`<div class="body"><div class="wait"><div class="spin"></div><span>等待中…</span></div></div>`}
+      <div class="copy"><code>${net.auth_url}</code><button class="btn sm ghost" data-copy="${net.auth_url}">复制</button></div></div>` : html`<div class="body"><div class="wait"><div class="spin"></div><span>等待中…</span></div></div>`}${cancelInviteButton()}
   </div></div></div>`;
 }
 let rightKey = "";
@@ -467,15 +480,14 @@ async function loadJobs() {
     put(box, html`${js.slice(0, nAct + 20).map((j) => {
       const key = (j.computer_id || "local") + "/" + j.id;
       const dir = j.direction === "out" ? `派给 ${nameById(j.computer_id, j.computer)}` : j.direction === "in" ? `${nameById(j.from_id, j.from_name)} 派来的` : "本机";
-      // jobs.go 的 finish 按 error 判定执行结果，保存重试只改 status 和 warning。
-      const outcome = j.status !== "saving" ? j.status : j.error === "被取消" ? "canceled" : j.error ? "failed" : "done";
+      const outcome = j.status === "saving" ? j.execution_status || "saving" : j.status;
       const active = ["queued", "running"].includes(j.status);
       return html`<div class="job"><div class="head"><span>${j.direction === "in" ? "这台电脑" : dir}</span>
         <span class="st st-${ST[outcome] ? outcome : "failed"}">${ST[outcome] || "未知"}${j.error && outcome !== "canceled" ? "：" + j.error : ""}</span>
         ${active ? html`<button class="btn ghost sm" data-act="cancelJob" data-path="${jobPath(j)}">取消</button>` : ""}</div>
         ${j.stale ? html`<div class="hint">那台电脑现在连不上，状态可能已经变了</div>` : ""}
         <div class="prompt">${j.request.prompt}</div>
-        ${j.warning || j.status === "saving" ? warnLine(j) : ""}
+        ${jobWarnings(j)}
         <details data-key="${key}" data-path="${jobPath(j)}" ${openJobs.has(key) ? "open" : ""}><summary>详情</summary>
           <div class="hint">${j.direction === "in" ? dir + " · " : ""}${AGN[j.request.agent] || j.request.agent} · ${j.request.mode === "review" ? "独立评审" : "任务"} · ${new Date(j.created).toLocaleString()}</div>
           <div class="jd">${j.result ? html`<div class="res">${j.result}</div>` : ""}</div></details></div>`;
@@ -491,7 +503,7 @@ async function loadDetail(d) {
   try {
     const j = await api(d.dataset.path);
     const result = j.result || out.querySelector(".res")?.textContent;
-    put(out, html`${j.warning || j.status === "saving" ? warnLine(j) : ""}${result ? html`<b>结果</b><pre>${result}</pre>` : ""}${j.changes ? html`<b>改动的文件（在那台电脑上）</b><pre>${j.changes}</pre>` : ""}
+    put(out, html`${jobWarnings(j)}${result ? html`<b>结果</b><pre>${result}</pre>` : ""}${j.changes ? html`<b>改动的文件（在那台电脑上）</b><pre>${j.changes}</pre>` : ""}
       <b>日志（最后几十行）</b><pre>${j.log_tail || "（空）"}</pre><div class="hint">工作文件夹：${j.work_dir}${j.head ? " · 版本 " + j.head.slice(0, 10) : ""}</div>`);
   } catch (e) { put(out, html`<div class="err">${e.message}</div>`); }
 }
@@ -515,13 +527,16 @@ function renderForm() {
   $("pauseBtn").dataset.paused = S.paused ? "1" : "";
   if (S.role === "helper") {
     $("groupTitle").textContent = "配对";
-    put($("groupList"), S.main_id ? html`<div class="row"><span>指挥电脑：${nameById(S.main_id, "指挥电脑")}</span><button class="btn ghost sm" data-act="unpair">解除配对</button></div>` : html`还没配对。`);
+    put($("groupList"), leaving() ? html`正在解除，稍等。` : S.main_id
+      ? html`<div class="row"><span>指挥电脑：${nameById(S.main_id, "指挥电脑")}</span>
+          ${S.bound_sid ? html`<button class="btn ghost sm" data-act="unpair" data-id="${S.main_id}" data-sid="${S.bound_sid}">解除配对</button>` : ""}</div>`
+      : html`还没配对。${cancelInviteButton()}`);
   } else {
     $("groupTitle").textContent = "我的帮手电脑";
     put($("groupList"), (S.helpers || []).length ? html`${S.helpers.map((h) => html`<div class="row"><span>${nameById(h.id, h.name)}</span><button class="btn ghost sm" data-act="removeHelper" data-id="${h.id}" data-sid="${h.sid || ""}" data-name="${nameById(h.id, h.name)}">移除</button></div>`)}` : html`还没有。`);
   }
   $("adv").hidden = S.role !== "main";
-  $("acceptSettings").hidden = S.role === "main"; // 指挥电脑不接活：不显示接活的设置
+  $("acceptSettings").hidden = S.role === "main" || leaving(); // 指挥电脑不接活：不显示接活的设置
   if (advOpen) renderAdv();
   const ps = Object.entries(S.projects || {});
   put($("projectList"), ps.length ? html`${ps.map(([k, v]) => html`<div class="row"><span><b>${k}</b> · ${v}</span><button class="btn ghost sm" data-act="unproject" data-name="${k}">移除</button></div>`)}` : html`还没有。`);
@@ -860,7 +875,14 @@ document.addEventListener("click", async (e) => {
     }
     if (d.act === "cancelJob") { const r = await post(d.path + "/cancel"); if (!r.ok) toast(r.message || "没能取消"); refreshJobs(); }
     if (d.act === "removeHelper" && confirm(`把「${d.name}」移出帮手？以后不再往它派新的活。\n\n注意：它上面正在跑的活不会自动停，移除后这里也看不到了。要停的话，先在「最近的活」里点取消，再移除。`)) { await post("/api/helpers/remove", { id: d.id, sid: d.sid || "" }); refresh(); }
-    if (d.act === "unpair" && confirm("解除配对？这台会马上停止接指挥电脑的活。")) { await post("/api/unpair", { main_id: S.main_id || "", sid: S.bound_sid || "" }); refresh(); }
+    if (d.act === "unpair" && confirm("解除配对？这台会马上停止接指挥电脑的活。")) {
+      await post("/api/unpair", { main_id: d.id, sid: d.sid });
+      await refresh();
+    }
+    if (d.act === "cancelInvite") {
+      await post("/api/invite/cancel", { main_id: d.id, sid: d.sid });
+      await refresh();
+    }
     if (d.act === "recheck") {
       t.disabled = true;
       try { await post("/api/recheck", { id: d.id || "" }); recheckAt = new Date().toLocaleTimeString(); toast("已请它重新检测，几秒后更新"); }
