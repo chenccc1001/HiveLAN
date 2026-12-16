@@ -165,16 +165,21 @@ def check_layout(page, name, count):
     assert abs(queen["x"] + queen["width"]/2 - box["x"] - box["width"]/2) <= 2, name
     cells = page.locator("#cells .node:not(.queen)").evaluate_all(
         "nodes => nodes.map(n => n.getBoundingClientRect().toJSON())")
-    slots = set()
+    assert abs(queen["y"] + queen["height"]/2 - box["y"] - box["height"]/2) <= 7, name
+    slots = []
     for cell in cells:
         for dim in ("width", "height"):
             assert abs(cell[dim] - queen[dim]) <= 1, (name, dim, cell)
         r = (cell["y"] - queen["y"]) / (.75 * queen["height"])
         q = (cell["x"] - queen["x"]) / queen["width"] - r/2
         assert abs(q - round(q)) < .04 and abs(r - round(r)) < .04, (name, q, r)
-        slots.add((round(q), round(r)))
-    rings = sorted(max(abs(q), abs(r), abs(q+r)) for q, r in slots)
-    assert rings == [1]*min(6, count) + [2]*max(0, count-6), (name, rings)
+        assert box["x"] <= cell["x"] and cell["x"] + cell["width"] <= box["x"] + box["width"], name
+        slots.append((round(q), round(r)))
+    assert len(set(slots)) == count, name
+    assert slots[:6] == [(1,-1), (1,0), (0,1), (-1,1), (-1,0), (0,-1)][:count], name
+    for i, (q, r) in enumerate(slots, 1):
+        radius = max(abs(q), abs(r), abs(q+r))
+        assert 3*radius*(radius-1) < i <= 3*radius*(radius+1), (name, i, radius)
 
 
 # 等待中的步骤不需要主按钮。反向断言可发现「等待确认」误出清理入口。
@@ -238,22 +243,14 @@ def check_state(page, name):
             "ns => ns.map(n => n.getAttribute('href'))") == ["#mark-codex", "#mark-claude", "#mark-antigravity", "#mark-codex"]
         assert page.locator(".asleep").count() == 1
         assert set(labels) == {"闲着", "有点忙", "很忙", "满负荷"}
-        # 波浪的上下振幅是格高的 1.4%，留一点余量。
-        assert page.locator(".node.busy").evaluate_all("""nodes => nodes.every(n => {
-          const box = n.getBoundingClientRect();
-          const y = box.y + parseFloat(n.style.getPropertyValue('--line')) / 100 * box.height;
-          return y < n.querySelector('.nm').getBoundingClientRect().top - .015 * box.height ||
-                 y > n.querySelector('.nm').getBoundingClientRect().bottom + .015 * box.height;
-        })""")
+        assert set(page.locator(".node.busy").evaluate_all(
+            "ns => ns.map(n => n.style.getPropertyValue('--line'))")) == {"84%", "40%", "-2%"}
     if name == "14-verify":
         assert "需要重新连接" in page.locator(".node.alert").get_attribute("aria-label")
         assert "需要重新连接" in page.locator("#fleet").inner_text()
         assert page.locator('[data-act="reconnect"]:visible').count() == 1
         assert not page.locator('[data-act="start"]:visible').count()
     if name == "16-long":
-        labels = page.locator(".node:not(.queen) .nm")
-        assert labels.evaluate_all("nodes => nodes.every(n => n.scrollWidth <= n.clientWidth)")
-        assert labels.all_inner_texts() == ["Mac 2", "Mac 3"]
         for suffix in "AB":
             full = "演示组长时间运行测试专用电脑" + suffix
             assert page.locator(f'.node[title*="{full}"]').count() == 1
@@ -283,10 +280,14 @@ def capture(browser, path, width, height, count):
     assert page.locator(".node:not(.queen)").count() == count
     assert page.evaluate("document.documentElement.scrollWidth") == width
     name = path.stem.removeprefix("demo-state-")
-    check_layout(page, name, count)
+    visible = min(6, count) if width == 390 else count
+    check_layout(page, name, visible)
+    more = page.locator("#moreWorkers summary")
+    assert more.is_visible() == (visible < count), name
+    assert page.locator(".node:visible").count() == visible + 1, name
     assert page.locator(".queen .tiara").count() == 1
     assert page.locator(".node").evaluate_all("""ns => ns.every(n =>
-        n.title === n.getAttribute('aria-label') && n.innerText.trim() === n.querySelector('.nm').innerText)""")
+        n.title && n.title === n.getAttribute('aria-label') && !n.textContent.trim())""")
     dest = SHOTS / f"{name}-{width}.png"
     page.screenshot(path=dest, full_page=True, animations="disabled")
     print(name, width, page.evaluate("""() => {
@@ -297,6 +298,16 @@ def capture(browser, path, width, height, count):
     }"""))
     # 截图之后再操作键盘，保留页面初始状态。
     check_state(page, name)
+    if visible < count:
+        assert more.inner_text() == f"还有 {count-visible} 台"
+        more.click()
+        assert page.locator(".node:visible").count() == count + 1
+        assert page.locator("#outerCells .node").evaluate_all("""ns => ns.every(n => {
+            const b = n.getBoundingClientRect();
+            return b.left >= 0 && b.right <= innerWidth && Math.abs(b.width / b.height - .866) < .01;
+        })""")
+        more.click()
+        assert page.locator(".node:visible").count() == visible + 1
     assert not errors, errors
     page.close()
     return dest

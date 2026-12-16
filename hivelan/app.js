@@ -316,26 +316,26 @@ function hiveCell(c, queen, pending, shortName) {
     ${state === "alert" ? html`<svg class="attention" viewBox="56 5 24 24" aria-hidden="true"><use href="#attention" width="80" height="72"/></svg>` : ""}
     ${queen ? html`<svg class="royal" viewBox="0 0 55 42" aria-hidden="true"><use href="#queen-bee"/><use class="tiara" href="#hl-tiara"/></svg>` :
       html`<div class="swarm ${bees.length === 3 ? "trio" : ""}" aria-hidden="true">${bees.map(workerBee)}</div>`}
-    <span class="nm">${shortName}</span>
   </div>`;
 }
 
-// 轴坐标 (q, r) 从左侧起沿六条边绕行。按对边交替放置，让少量帮手也能围住指挥电脑。
-function ring(radius, count) {
-  const sides = [[-1,0], [0,-1], [1,-1], [1,0], [0,1], [-1,1]];
-  const points = [];
-  // 外圈先填靠近中心的边中点，最左、最右的尖角留到最后，减少手机横滑。
-  let order = radius === 1 ? [0, 3, 5, 2, 1, 4] : [1, 4, 2, 5, 0, 3];
-  if (count === 3) order = [0, 2, 4];
-  if (count === 4) order = [1, 2, 5, 4];
-  for (let step = 0; step < radius; step++) {
-    const k = (step + Math.floor(radius / 2)) % radius;
-    for (const i of order) {
-      const [q, r] = sides[i], [dq, dr] = sides[(i + 2) % 6];
-      points.push([q * radius + dq * k, r * radius + dr * k]);
+// 每圈从右上角开始，沿六条边顺时针走，已有格子的轴坐标不随数量变化。
+function hiveLayout(count) {
+  const points = [[0, 0]];
+  const steps = [[0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1], [1, 0]];
+  let radius = 0;
+  while (points.length <= count) {
+    radius++;
+    let q = radius, r = -radius;
+    for (const [dq, dr] of steps) {
+      for (let i = 0; i < radius && points.length <= count; i++) {
+        points.push([q + r / 2, r * .75]);
+        q += dq;
+        r += dr;
+      }
     }
   }
-  return points;
+  return { points, radius };
 }
 
 function renderTopo() {
@@ -358,37 +358,28 @@ function renderTopo() {
   $("busyNames").textContent = busy.map(nameOf).join("、");
   $("meshCap").hidden = !S.mesh;
 
-  const coords = [[0, 0]];
-  for (let radius = 1; coords.length <= workers.length; radius++) coords.push(...ring(radius, workers.length));
-  const points = coords.slice(0, workers.length + 1).map(([q, r]) => [q + r / 2, r * .75]);
-  // 所有巢格共用正六边形的宽高和边线，按中心对称留空，增减帮手不会挪偏指挥电脑。
-  const xMax = Math.max(...points.map(([x]) => Math.abs(x)));
-  const yMax = Math.max(...points.map(([, y]) => Math.abs(y)));
-  const columns = 2 * xMax + 1;
-  const span = workers.length ? Math.max(3, columns) : 1;
-  // 窄屏保留工蜂间距，超出一圈时可在蜂巢内横滑。
-  const width = Math.max(116, Math.min(192, (box.clientWidth - 16) / span));
+  // 窄屏只画第一圈，外圈放进原生折叠区，刷新时保留展开状态。
+  const visible = box.clientWidth <= 576 ? Math.min(workers.length, 6) : workers.length;
+  const { points, radius } = hiveLayout(visible);
+  const columns = 2 * radius + 1;
+  const width = Math.min(192, (box.clientWidth - 16) / columns);
   const height = width * 2 / Math.sqrt(3);
-  const total = columns * width;
-  const viewport = box.clientWidth + "/" + total;
-  const recenter = stage.dataset.viewport !== viewport;
-  stage.dataset.viewport = viewport;
-  stage.style.width = total + "px";
-  stage.style.height = (2 * yMax + 1) * height + "px";
-  stage.classList.toggle("compact", width < 150);
+  stage.style.width = columns * width + "px";
+  stage.style.height = (1.5 * radius + 1) * height + "px";
   const label = computerLabels();
   const nodes = [hiveCell(main, true, role === "helper" && !main, label(main)),
     ...workers.map(c => hiveCell(c, false, pending(c), label(c)))];
-  const cells = html`${markDefs}${nodes.map((node, i) => {
-    const [x, y] = points[i];
-    return html`<div class="slot" style="left:${(x + xMax + .5) * width}px;top:${(y + yMax + .5) * height}px;width:${width}px;height:${height}px">${node}</div>`;
-  })}`;
-  if (stage._view !== cells.s) {
-    put(stage, cells);
-    stage._view = cells.s;
+  const cells = html`${markDefs}${points.map(([x, y], i) =>
+    html`<div class="slot" style="left:${(x + radius) * width}px;top:${(y + radius * .75) * height}px;width:${width}px;height:${height}px">${nodes[i]}</div>`)}`;
+  const extra = nodes.slice(points.length);
+  $("moreWorkers").hidden = !extra.length;
+  $("moreCount").textContent = `还有 ${extra.length} 台`;
+  for (const [target, view] of [[stage, cells], [$("outerCells"), html`${extra}`]]) {
+    if (target._view !== view.s) {
+      put(target, view);
+      target._view = view.s;
+    }
   }
-  if (recenter) box.scrollLeft = (box.scrollWidth - box.clientWidth) / 2;
-  $("panHint").hidden = box.scrollWidth <= box.clientWidth;
 }
 // ---------- 右：步骤 ----------
 const STEPS = ["在帮手电脑上安装 HiveLAN", "连接帮手电脑", "登录帮手电脑上的 AI", "自动试跑一个小活"];
