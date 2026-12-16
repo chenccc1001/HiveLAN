@@ -344,9 +344,12 @@ func bindName(state int) string {
 }
 
 func (d *Daemon) computers() []Computer {
+	return d.computersWith(d.cfg.snapshot(), readBindings())
+}
+
+func (d *Daemon) computersWith(st ConfigData, r revocations) []Computer {
 	self := localInfo(d.cfg, d.jobs, d.node.Status().SelfID, nil)
 	out := []Computer{{ID: self.ID, Name: self.Name, Self: true, Online: true, Info: &self, Updated: time.Now()}}
-	st := d.cfg.snapshot()
 	seen := map[string]bool{}
 	for _, p := range d.node.Peers() {
 		seen[p.ID] = true
@@ -356,7 +359,7 @@ func (d *Daemon) computers() []Computer {
 			c.Member = d.cfg.canDispatchTo(p.ID)
 		} else if inList(st.Helpers, p.ID) {
 			sid := sidOf(st.Helpers, p.ID)
-			state := helperState(p.ID, sid)
+			state := r.helperState(p.ID, sid)
 			if state == bindOK && p.Online && !p.Stale && !matchesBinding(sid, p.Info) {
 				state = bindVerify
 			}
@@ -370,7 +373,7 @@ func (d *Daemon) computers() []Computer {
 	if st.Role == "main" {
 		for _, h := range st.Helpers {
 			if !seen[h.ID] {
-				state := helperState(h.ID, h.SID)
+				state := r.helperState(h.ID, h.SID)
 				out = append(out, Computer{ID: h.ID, Name: h.Name, Candidate: replacementSID(st, h.ID), Member: state == bindOK, Bind: bindName(state), NeedsUpgrade: d.needsUpgrade(st, &PeerView{ID: h.ID}), Error: "暂时不在线"})
 			}
 		}
@@ -1565,7 +1568,7 @@ func (d *Daemon) localHandler() http.Handler {
 			writeErr(w, 409, err.Error())
 			return
 		}
-		writeJSON(w, 200, map[string]any{"ok": true, "pending": d.groupPending(d.cfg.snapshot())})
+		writeJSON(w, 200, map[string]any{"ok": true, "pending": d.groupPending(d.cfg.snapshot(), readBindings())})
 	})
 	mux.HandleFunc("POST /api/pair/agent-login", func(w http.ResponseWriter, r *http.Request) {
 		var q loginRequest
@@ -1915,7 +1918,8 @@ func (d *Daemon) statusView() map[string]any {
 			mesh = bind == "ok" && !st.PairPending && st.meshLive()
 		}
 	}
-	computers := d.computers()
+	r := readBindings()
+	computers := d.computersWith(st, r)
 	upgrades := 0
 	for _, computer := range computers {
 		if computer.NeedsUpgrade {
@@ -1928,7 +1932,7 @@ func (d *Daemon) statusView() map[string]any {
 	return map[string]any{"next_action": homeAction(st, net, computers, pending, d.recentExpiry(), bind, awaiting), "net": net, "name": d.node.name, "display": displayName(), "version": version, "build": build,
 		"install_id": d.installID, "request_generation": d.history.generation, "records_ready": d.recordsReady(), "pid": os.Getpid(), "instance": instanceID(), "maintenance_proto": maintenanceProto,
 		"maintenance": d.cfg.maintaining(), "computers": computers, "mesh_upgrade": upgrades, "mesh_paused": meshPaused, "projects": projects, "paused": st.Paused,
-		"role": st.Role, "main_id": st.MainID, "bound_sid": st.BoundSID, "helpers": st.Helpers, "group": st.Group, "mesh": mesh, "unconfirmed": pending, "group_pending": d.groupPending(st), "pair_pending": st.PairPending,
+		"role": st.Role, "main_id": st.MainID, "bound_sid": st.BoundSID, "helpers": st.Helpers, "group": st.Group, "mesh": mesh, "unconfirmed": pending, "group_pending": d.groupPending(st, r), "pair_pending": st.PairPending,
 		"bind": bind, "unpairing": st.Unpairing != "", "invite_main_id": inviteMain, "invite_sid": inviteSID, "awaiting": awaiting}
 }
 
@@ -1940,6 +1944,9 @@ func (d *Daemon) pairView(ctx context.Context) map[string]any {
 		st := d.cfg.snapshot()
 		if d.recentExpiry() || (st.Role == "main" && st.Pair != nil && st.Pair.PairedID == "") { // 邀请过期了：告诉网页，别悄悄回到首页
 			out["expired"] = true
+			if st.Pair != nil && st.Pair.TargetID != "" {
+				out["target_id"] = st.Pair.TargetID
+			}
 		}
 		return out
 	}

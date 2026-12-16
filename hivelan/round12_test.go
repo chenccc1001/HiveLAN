@@ -44,7 +44,7 @@ func TestHelperUnreadableRecordOnlyPauses(t *testing.T) {
 func TestUnpairUnsavedStopsAccepting(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HIVELAN_HOME", dir)
-	os.WriteFile(revokedPath(), nil, 0o400) // 可读、不可写
+	os.WriteFile(revokedPath(), []byte("grant retired\n"), 0o400) // 可读、不可写
 	defer os.Chmod(revokedPath(), 0o600)
 	cfg := tcfg(ConfigData{Name: "h", Role: "helper", MainID: "MAIN", BoundSID: "s1", Projects: map[string]string{}})
 	d := newDaemon(cfg, NewNode(cfg), NewJobRunner(cfg))

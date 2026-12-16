@@ -161,7 +161,7 @@ func TestMeshRecordWriteFailurePausesAcrossRestart(t *testing.T) {
 	st := ConfigData{Schema: configSchema, Role: "helper", MainID: "MAIN", BoundSID: "sa", GroupVer: 7, Mesh: true, MeshGrant: "g1", MeshSeen: time.Now(), Group: []TrustedDevice{{ID: "HLPB"}}}
 	cfg := tcfg(st)
 	d := newDaemon(cfg, NewNode(cfg), NewJobRunner(cfg))
-	if err := os.WriteFile(revokedPath(), nil, 0400); err != nil {
+	if err := os.WriteFile(revokedPath(), []byte("grant retired\n"), 0400); err != nil {
 		t.Fatal(err)
 	}
 	const q = `{"ver":7,"sid":"sa","mesh":true,"grant":"g1","helpers":[{"id":"HLPB"}]}`

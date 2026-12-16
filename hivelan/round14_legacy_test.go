@@ -29,7 +29,7 @@ func TestReviewLegacyOpen(t *testing.T) {
 		}
 	}
 	st := d.cfg.snapshot()
-	if !d.needsUpgrade(st, p) || d.groupPending(st) != 0 {
+	if !d.needsUpgrade(st, p) || d.groupPending(st, readBindings()) != 0 {
 		t.Error("旧版确认关闭后仍要提示升级才能开启互派")
 	}
 }
@@ -50,7 +50,7 @@ func TestReviewLegacyRestart(t *testing.T) {
 		n.fakePost = d.fakePost
 		d = n
 	}
-	if len(*s) != 10 || d.groupPending(d.cfg.snapshot()) != 1 {
+	if len(*s) != 10 || d.groupPending(d.cfg.snapshot(), readBindings()) != 1 {
 		t.Fatal("无摘要必须同版补发并继续提示尚未核实")
 	}
 	if i.GroupVer != 8 {

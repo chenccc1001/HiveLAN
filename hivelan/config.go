@@ -78,7 +78,7 @@ type ConfigData struct {
 	MeshRevoked []string            `json:"mesh_revoked,omitempty"`
 	MeshSeen    time.Time           `json:"mesh_seen,omitempty"`    // 帮手：最近一次收到指挥电脑名单的时间。互相派活的授权只在这之后 24 小时内有效
 	Unpairing   string              `json:"unpairing,omitempty"`    // manual 同时撤销候选邀请，auto 保留有效的新邀请
-	PairPending bool                `json:"pair_pending,omitempty"` // 握手完成，等待第一份名单。30 分钟没确认就自己解除
+	PairPending bool                `json:"pair_pending,omitempty"` // 握手完成，等待指挥电脑明确确认。30 分钟没确认就自己解除
 	PairAt      time.Time           `json:"pair_at,omitempty"`
 	GroupVer    int64               `json:"group_ver,omitempty"`  // 名单版本：指挥电脑每改一次加一
 	MeshPeers   map[string]meshPeer `json:"mesh_peers,omitempty"` // 指挥电脑按配对记住互派协议能力和关闭尝试
@@ -354,7 +354,7 @@ func (c *Config) dispatchBinding(id string) (string, bool) {
 		return "", false
 	case c.Role == "main":
 		sid := sidOf(c.Helpers, id)
-		return sid, sid != "" && !helperRevoked(id, sid)
+		return sid, sid != "" && helperState(id, sid) == bindOK
 	case c.bindLiveLocked():
 		return "", c.meshLive() && inList(c.Group, id)
 	}
