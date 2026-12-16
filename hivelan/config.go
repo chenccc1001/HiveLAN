@@ -40,9 +40,11 @@ type PairRecord struct {
 	PairedName  string    `json:"paired_name,omitempty"`
 	TestAttempt int       `json:"test_attempt,omitempty"`
 	TestID      string    `json:"test_id,omitempty"`
-	TestAgent   string    `json:"test_agent,omitempty"` // 这次试跑用哪个 AI
-	TestErr     string    `json:"test_err,omitempty"`   // 这次试跑没派出去的原因（网页据此给"再试一次"）
-	TestAt      time.Time `json:"test_at,omitempty"`    // 这次试跑开始派的时间（派到一半后台重启了，过一会儿自动用同一个编号补派）
+	TestAgent   string    `json:"test_agent,omitempty"`  // 这次试跑用哪个 AI
+	TestErr     string    `json:"test_err,omitempty"`    // 这次试跑没派出去的原因（网页据此给"再试一次"）
+	TestAt      time.Time `json:"test_at,omitempty"`     // 这次试跑开始派的时间（派到一半后台重启了，过一会儿自动用同一个编号补派）
+	TestUnsure  bool      `json:"test_unsure,omitempty"` // 试跑派出去了但没收到回执：对方可能已经在跑，只能用同一个编号追认，不能换 AI 再派
+	Hidden      bool      `json:"hidden,omitempty"`      // 用户在第 3/4 步点了"以后再继续"：引导先收起，首页留一个"继续设置"
 }
 
 // ConfigData 是写进设置文件的全部内容。
@@ -63,7 +65,11 @@ type ConfigData struct {
 	Invite   *Invite         `json:"invite,omitempty"`    // 帮手：还没用掉的邀请
 	Group    []TrustedDevice `json:"group,omitempty"`     // 帮手：同一个指挥电脑下的其他帮手（只在开启"帮手互相派活"时有用）
 	Mesh     bool            `json:"mesh,omitempty"`
-	MeshSeen time.Time       `json:"mesh_seen,omitempty"` // 帮手：最近一次收到指挥电脑名单的时间。互相派活的授权只在这之后 24 小时内有效
+	// 互相派活的授权编号：指挥电脑每次由用户打开互派时新生成一个。帮手见过被关掉的编号就记进 MeshRevoked，
+	// 以后再收到同一个编号（比如指挥电脑恢复了旧备份）一律不认——只有用户重新打开（新编号）才算数
+	MeshGrant   string    `json:"mesh_grant,omitempty"`
+	MeshRevoked []string  `json:"mesh_revoked,omitempty"`
+	MeshSeen    time.Time `json:"mesh_seen,omitempty"` // 帮手：最近一次收到指挥电脑名单的时间。互相派活的授权只在这之后 24 小时内有效
 	// 帮手：握手完成、但还没收到指挥电脑"已记下你"的确认（第一份名单）。这期间不接活，30 分钟没确认就自己解除
 	PairPending bool            `json:"pair_pending,omitempty"`
 	PairAt      time.Time       `json:"pair_at,omitempty"`   // 高级设置：帮手之间互相派活。默认关；指挥电脑决定，随名单下发
@@ -89,7 +95,7 @@ func (d ConfigData) clone() (ConfigData, error) {
 	return n, err
 }
 
-const configSchema = 6
+const configSchema = 7
 
 func configPath() string { return filepath.Join(stateDir(), "config.json") }
 
@@ -171,6 +177,7 @@ func (c *Config) update(fn func(c *ConfigData) error) error {
 	c.Role, c.MainID, c.BoundSID, c.Invite = n.Role, n.MainID, n.BoundSID, n.Invite
 	c.Group, c.GroupVer, c.Mesh, c.Helpers, c.Pair, c.Schema = n.Group, n.GroupVer, n.Mesh, n.Helpers, n.Pair, n.Schema
 	c.MeshSeen, c.PairPending, c.PairAt = n.MeshSeen, n.PairPending, n.PairAt
+	c.MeshGrant, c.MeshRevoked = n.MeshGrant, n.MeshRevoked
 	return nil
 }
 
@@ -192,6 +199,12 @@ func (c *Config) migrate() bool {
 		if len(c.Agents) == 2 && c.Agents[0] == "codex" && c.Agents[1] == "claude" { // 还是老的默认值：把新支持的 Antigravity 也打开
 			c.Agents = append([]string{}, allAgents...)
 		}
+	}
+	if c.Schema < 7 && c.Mesh {
+		if c.Role == "main" {
+			c.MeshGrant = randHex(8) // 已经开着的互派：补一个授权编号，随下一份名单发给帮手
+		}
+		c.MeshSeen = c.MeshSeen.UTC()
 	}
 	if c.Pair != nil && c.Pair.PairedID != "" {
 		c.Pair.Secret = "" // 老版本配好后没清掉的密钥
@@ -288,13 +301,28 @@ func (c *Config) canDispatchTo(id string) bool {
 const meshLeaseFor = 24 * time.Hour
 
 // meshLive（调用方持有锁）：开了互相派活、并且最近收到过指挥电脑的名单。
-func (c *Config) meshLive() bool { return c.Mesh && time.Since(c.MeshSeen) < meshLeaseFor }
+// 用墙上时间比较（UTC 去掉单调时钟）：Mac 合盖睡眠时单调时钟不走，用它算会让授权在睡醒后多活很久；
+// 记录的时间比现在还晚（改过系统时间）也按失效处理。
+func (c *Config) meshLive() bool {
+	if !c.Mesh || c.MeshGrant == "" || c.MeshSeen.IsZero() {
+		return false
+	}
+	age := time.Now().UTC().Sub(c.MeshSeen.UTC())
+	return age > -5*time.Minute && age < meshLeaseFor
+}
+
+// resetHelper：帮手回到"没配对"的干净状态。在线解除、离线解除、等确认超时都用这一个，不漏字段。
+// 见过的被撤销授权编号保留，防止旧消息把它们再打开。
+func resetHelper(c *ConfigData) {
+	c.MainID, c.BoundSID, c.Group, c.GroupVer, c.Mesh, c.Invite = "", "", nil, 0, false, nil
+	c.PairPending, c.PairAt, c.MeshSeen, c.MeshGrant = false, time.Time{}, time.Time{}, ""
+}
 
 // isMainOf：id 是不是这台帮手的指挥电脑（只有它能改名单、请这台登录 agent、解除配对）。
 func (c *Config) isMainOf(id string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return id != "" && c.Role == "helper" && c.MainID == id
+	return id != "" && c.Role == "helper" && c.MainID == id && !c.PairPending
 }
 
 func (c *Config) projectDir(name string) (string, bool) {

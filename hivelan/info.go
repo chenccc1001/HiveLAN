@@ -50,6 +50,8 @@ type Info struct {
 	GroupSum    string      `json:"group_sum,omitempty"`     // 手里名单的摘要（同上）
 	MeshSeen    time.Time   `json:"mesh_seen,omitempty"`     // 最近一次收到名单的时间（同上；指挥电脑据此续期）
 	Pending     bool        `json:"pair_pending,omitempty"`  // 握手完成、在等指挥电脑确认（同上）
+	GrantProto  bool        `json:"grant_proto,omitempty"`   // 支持互派授权编号（v0.6.4 起）：名单摘要可以严格比对
+	MeshRevoked []string    `json:"mesh_revoked,omitempty"`  // 见过被关掉的互派授权编号（同上；指挥电脑据此发现自己恢复了旧备份）
 	HiveCPU     float64     `json:"hive_cpu"`                // HiveLAN 派的活占整机 CPU 的百分比
 	HiveMemGB   float64     `json:"hive_mem_gb"`             // HiveLAN 派的活占用的内存
 	UptimeHours float64     `json:"uptime_hours"`
@@ -290,8 +292,8 @@ func fillRole(i *Info, cfg *Config, caller *Caller) {
 	}
 	if st.MainID != "" && st.MainID == caller.ID {
 		i.YourHelper, i.BoundSID, i.GroupVer = true, st.BoundSID, st.GroupVer
-		i.GroupSum = groupSum(st.Group, st.Mesh, "") // 帮手手里的名单 = 指挥电脑的名单去掉自己
-		i.MeshSeen, i.Pending = st.MeshSeen, st.PairPending
+		i.GroupSum = groupSum(st.Group, st.Mesh, st.MeshGrant, "") // 帮手手里的名单 = 指挥电脑的名单去掉自己
+		i.MeshSeen, i.Pending, i.GrantProto, i.MeshRevoked = st.MeshSeen, st.PairPending, true, st.MeshRevoked
 	}
 }
 

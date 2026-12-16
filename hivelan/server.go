@@ -121,8 +121,8 @@ func (d *Daemon) loop() {
 			}
 			d.node.RefreshPeers(ctx)
 			d.pairTick(ctx)
-			d.helperTick()
 		}
+		d.helperTick() // 离线时也要清理：等确认超时、过期的邀请
 		wasLoggedIn = st.State == "running"
 		cancel()
 		time.Sleep(3 * time.Second)
@@ -480,7 +480,7 @@ func (d *Daemon) submitTo(ctx context.Context, computer string, req DispatchRequ
 	hreq.Header.Set("X-HiveLAN-Peer", "1")
 	resp, err := d.node.PeerClient(20 * time.Second).Do(hreq)
 	if err != nil {
-		return Job{}, errors.New("连不上 " + p.Name + "：" + shortErr(err) + "。这个活可能没派出去，也可能已经派出去了；先用同一个 request_id 重试或查询，不要换编号重新派。")
+		return Job{}, fmt.Errorf("连不上 %s：%s。这个活可能没派出去，也可能已经派出去了；先用同一个 request_id 重试或查询，不要换编号重新派。%w", p.Name, shortErr(err), errMaybeSent)
 	}
 	var j Job
 	if err := readJSON(resp, &j); err != nil {
@@ -780,11 +780,7 @@ func (d *Daemon) localHandler() http.Handler {
 		}
 		_ = json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&q)
 		// 双击、或另一个标签页刚生成了一个：不覆盖，直接给回刚生成的那个
-		if cur := d.currentPair(); cur != nil && cur.PairedID == "" && cur.SID != q.SID && time.Since(cur.Created) < 15*time.Second {
-			writeJSON(w, 200, d.pairView(r.Context()))
-			return
-		}
-		if _, err := d.newPair(); err != nil {
+		if _, err := d.newPair(q.SID); err != nil && !errors.Is(err, errJustMade) {
 			writeErr(w, 409, err.Error())
 			return
 		}
@@ -795,15 +791,25 @@ func (d *Daemon) localHandler() http.Handler {
 			SID string `json:"sid"`
 		}
 		_ = json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&q)
-		if rec := d.currentPair(); q.SID != "" && rec != nil && rec.SID != q.SID {
-			writeErr(w, 409, "这个页面过期了：刷新一下再点")
+		if err := d.cancelPair(q.SID); errors.Is(err, errStalePage) {
+			writeErr(w, 409, err.Error())
 			return
-		}
-		if err := d.cancelPair(); err != nil {
+		} else if err != nil {
 			writeErr(w, 500, "保存设置失败："+err.Error())
 			return
 		}
 		writeJSON(w, 200, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("POST /api/pair/resume", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			SID string `json:"sid"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&q)
+		if err := d.resumePair(q.SID); err != nil {
+			writeErr(w, 409, err.Error())
+			return
+		}
+		writeJSON(w, 200, d.pairView(r.Context()))
 	})
 	mux.HandleFunc("POST /api/pair/test", func(w http.ResponseWriter, r *http.Request) {
 		var q struct {
@@ -816,7 +822,7 @@ func (d *Daemon) localHandler() http.Handler {
 			writeErr(w, 409, "这个页面过期了：刷新一下再点")
 			return
 		}
-		if _, err := d.startPairTest(r.Context(), q.After, q.Agent); err != nil {
+		if _, err := d.startPairTest(r.Context(), q.SID, q.After, q.Agent); err != nil {
 			writeErr(w, 409, err.Error())
 			return
 		}
@@ -980,14 +986,35 @@ func (d *Daemon) localHandler() http.Handler {
 	})
 	mux.HandleFunc("POST /api/recheck", func(w http.ResponseWriter, r *http.Request) {
 		forgetLoginStatus()
-		if rec := d.currentPair(); rec != nil && rec.PairedID != "" { // 正在加的那台：也请它马上重新查
-			if p, err := d.node.PeerByID(rec.PairedID); err == nil && p.Online {
-				ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-				_ = d.peerPost(ctx, p, "/peer/recheck", map[string]string{}, nil, 5*time.Second)
-				cancel()
+		var q struct {
+			ID string `json:"id"` // 要重新查的帮手；不填 = 正在加的那台
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&q)
+		if q.ID == "" {
+			if rec := d.currentPair(); rec != nil {
+				q.ID = rec.PairedID
 			}
 		}
-		writeJSON(w, 200, map[string]bool{"ok": true})
+		if q.ID == "" {
+			writeJSON(w, 200, map[string]any{"ok": true, "at": time.Now()})
+			return
+		}
+		if !inList(d.cfg.snapshot().Helpers, q.ID) {
+			writeErr(w, 404, "那台电脑不在你的帮手名单里")
+			return
+		}
+		p, err := d.node.PeerByID(q.ID)
+		if err != nil || !p.Online {
+			writeErr(w, 503, "那台电脑现在不在线：打开它、确认没有睡眠，再点重新检测")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		if err := d.peerPost(ctx, p, "/peer/recheck", map[string]string{}, nil, 5*time.Second); err != nil {
+			writeErr(w, 502, "请那台电脑重新检测没成功："+err.Error())
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "at": time.Now()})
 	})
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1036,7 +1063,7 @@ func (d *Daemon) statusView() map[string]any {
 	}
 	return map[string]any{"net": d.node.Status(), "name": d.node.name, "display": displayName(), "version": version, "build": build,
 		"computers": d.computers(), "projects": projects, "paused": st.Paused,
-		"role": st.Role, "main_id": st.MainID, "helpers": st.Helpers, "group": st.Group, "mesh": st.Mesh, "group_pending": d.groupPending(st),
+		"role": st.Role, "main_id": st.MainID, "helpers": st.Helpers, "group": st.Group, "mesh": st.Mesh, "group_pending": d.groupPending(st), "pair_pending": st.PairPending,
 		"awaiting": st.Role == "helper" && st.MainID == "" && validInvite(st.Invite)}
 }
 
@@ -1054,7 +1081,7 @@ func (d *Daemon) pairView(ctx context.Context) map[string]any {
 		}
 		return out
 	}
-	out["active"], out["sid"], out["expires"], out["created"] = true, rec.SID, rec.Expires, rec.Created
+	out["active"], out["sid"], out["expires"], out["created"], out["hidden"] = true, rec.SID, rec.Expires, rec.Created, rec.Hidden
 	if rec.Secret != "" && rec.PairedID == "" { // 配好以后密钥已经清掉，也不再需要那句话
 		say, cmd := d.installSentence(formatInvite(d.node.Status().SelfID, rec.SID, rec.Secret, rec.Expires))
 		out["say"], out["cmd"] = say, cmd
@@ -1082,7 +1109,7 @@ func (d *Daemon) pairView(ctx context.Context) map[string]any {
 			out["test"] = map[string]any{"status": "unknown", "error": err.Error(), "agent": rec.TestAgent}
 		}
 	case rec.TestErr != "":
-		out["test"] = map[string]any{"status": "failed", "error": "试跑没成功：" + rec.TestErr, "agent": rec.TestAgent}
+		out["test"] = map[string]any{"status": "failed", "error": "试跑没成功：" + rec.TestErr, "agent": rec.TestAgent, "unsure": rec.TestUnsure}
 	case rec.TestAttempt > 0 && rec.TestAgent == "" && time.Since(rec.TestAt) > time.Minute: // 老版本留下的、没派完的试跑
 		out["test"] = map[string]any{"status": "failed", "error": "上一次试跑没有完成，点「再试一次」"}
 	case rec.TestAttempt > 0:

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -556,32 +557,58 @@ func TestPairHandshake(t *testing.T) {
 	}
 
 	// 帮手名单：只认指挥电脑、不认旧版本
-	if code, _ := callAs(d.peerHelpers, other, `{"ver":5,"helpers":[{"id":"X"}]}`); code != 403 {
+	if code, _ := callAs(d.peerHelpers, other, `{"ver":5,"sid":"0badc0de","helpers":[{"id":"X"}]}`); code != 403 {
 		t.Fatal("只有指挥电脑能改帮手名单")
 	}
-	if code, _ := callAs(d.peerHelpers, main, `{"ver":2,"helpers":[{"id":"HELPER1"},{"id":"HLP2","name":"imac"}]}`); code != 200 {
+	if code, _ := callAs(d.peerHelpers, main, `{"ver":2,"helpers":[{"id":"HLP2"}]}`); code != 400 {
+		t.Fatal("不带配对编号的名单不收")
+	}
+	if code, _ := callAs(d.peerHelpers, main, `{"ver":2,"sid":"0badc0de","helpers":[{"id":"HELPER1"},{"id":"HLP2","name":"imac"}]}`); code != 200 {
 		t.Fatal("指挥电脑发来的名单应接受")
+	}
+	if code, _ := callAs(d.peerHelpers, main, `{"ver":2,"sid":"0badc0de","helpers":[{"id":"HLP3"}]}`); code != 409 {
+		t.Fatal("同一个版本号不能换内容")
+	}
+	if code, _ := callAs(d.peerHelpers, main, `{"ver":3,"sid":"0badc0de","mesh":true,"helpers":[{"id":"HLP2"}]}`); code != 409 || d.cfg.canAcceptFrom("HLP2") {
+		t.Fatal("没有授权编号的互派不认")
 	}
 	if d.cfg.canAcceptFrom("HLP2") || d.cfg.canDispatchTo("HLP2") {
 		t.Fatal("默认（没开高级设置）帮手之间不能互相派活")
 	}
-	if code, _ := callAs(d.peerHelpers, main, `{"ver":3,"mesh":true,"helpers":[{"id":"HELPER1"},{"id":"HLP2","name":"imac"}]}`); code != 200 {
+	if code, _ := callAs(d.peerHelpers, main, `{"ver":3,"sid":"0badc0de","mesh":true,"grant":"g1","helpers":[{"id":"HELPER1"},{"id":"HLP2","name":"imac"}]}`); code != 200 {
 		t.Fatal("指挥电脑发来的名单应接受")
 	}
 	if !d.cfg.canAcceptFrom("HLP2") || !d.cfg.canDispatchTo("HLP2") || d.cfg.canDispatchTo("HELPER1") {
 		t.Fatal("开了互相派活后，同组帮手之间应能互相派活（不包括自己）")
 	}
-	if code, _ := callAs(d.peerHelpers, main, `{"ver":1,"mesh":true,"helpers":[]}`); code != 409 || !d.cfg.canAcceptFrom("HLP2") {
+	if code, _ := callAs(d.peerHelpers, main, `{"ver":1,"sid":"0badc0de","mesh":true,"grant":"g1","helpers":[]}`); code != 409 || !d.cfg.canAcceptFrom("HLP2") {
 		t.Fatal("晚到的旧名单不应覆盖新的")
 	}
-	if code, _ := callAs(d.peerHelpers, main, `{"ver":4,"mesh":false,"helpers":[{"id":"HLP2"}]}`); code != 200 || d.cfg.canAcceptFrom("HLP2") {
+	if code, _ := callAs(d.peerHelpers, main, `{"ver":4,"sid":"0badc0de","mesh":false,"helpers":[{"id":"HLP2"}]}`); code != 200 || d.cfg.canAcceptFrom("HLP2") {
 		t.Fatal("关掉互相派活后应立即失效")
 	}
-	// 解除配对：只有指挥电脑能远程解除
-	if code, _ := callAs(d.peerUnpair, other, `{}`); code != 403 || !d.cfg.canAcceptFrom("MAIN") {
+	// 指挥电脑恢复了旧备份（同一个授权编号、更大的版本号）：关掉过的授权不能复活
+	if code, _ := callAs(d.peerHelpers, main, `{"ver":9,"sid":"0badc0de","mesh":true,"grant":"g1","helpers":[{"id":"HLP2"}]}`); code != 409 || d.cfg.canAcceptFrom("HLP2") {
+		t.Fatal("关掉过的授权编号不能再打开")
+	}
+	fillRole(&i, d.cfg, &main)
+	if !slices.Contains(i.MeshRevoked, "g1") {
+		t.Fatal("应告诉指挥电脑：这个授权关掉过")
+	}
+	if code, _ := callAs(d.peerHelpers, main, `{"ver":9,"sid":"0badc0de","mesh":true,"grant":"g2","helpers":[{"id":"HLP2"}]}`); code != 200 || !d.cfg.canAcceptFrom("HLP2") {
+		t.Fatal("用户重新打开（新编号）应生效")
+	}
+	// 解除配对：只有指挥电脑能远程解除，而且要带这一次的配对编号
+	if code, _ := callAs(d.peerUnpair, other, `{"sid":"0badc0de"}`); code != 403 || !d.cfg.canAcceptFrom("MAIN") {
 		t.Fatal("别人不能解除配对")
 	}
-	if code, _ := callAs(d.peerUnpair, main, `{}`); code != 200 || d.cfg.canAcceptFrom("MAIN") {
+	if code, _ := callAs(d.peerUnpair, main, `{}`); code != 400 || !d.cfg.canAcceptFrom("MAIN") {
+		t.Fatal("不带配对编号的解除请求不算数")
+	}
+	if code, _ := callAs(d.peerUnpair, main, `{"sid":"ffffffff"}`); code != 409 || !d.cfg.canAcceptFrom("MAIN") {
+		t.Fatal("上一次配对的解除请求不算数")
+	}
+	if code, _ := callAs(d.peerUnpair, main, `{"sid":"0badc0de"}`); code != 200 || d.cfg.canAcceptFrom("MAIN") {
 		t.Fatal("指挥电脑解除配对后，不应再接它的活")
 	}
 }
@@ -717,6 +744,68 @@ func TestMeshOffSendsEmptyGroup(t *testing.T) {
 	}
 }
 
+// round7 的反例：开着互派时做了备份 → 用户关掉 → 帮手离线 → 恢复旧备份 → 加一台、删一台（版本号超过帮手）→ 帮手上线。
+// 没有用户重新打开，互派不能恢复。
+func TestRestoredBackupCannotReviveMesh(t *testing.T) {
+	t.Setenv("HIVELAN_HOME", t.TempDir())
+	cfg := tcfg(ConfigData{Name: "m", Role: "main", Projects: map[string]string{}, GroupVer: 7,
+		Helpers: []TrustedDevice{{ID: "HLPA", SID: "s1"}}})
+	d := newDaemon(cfg, NewNode(cfg), NewJobRunner(cfg))
+	d.fakePost = func(string, any) error { return nil }
+	if err := d.setMesh(true); err != nil {
+		t.Fatal(err)
+	}
+	backup := cfg.snapshot() // 开着互派时的备份
+	if err := d.setMesh(false); err != nil {
+		t.Fatal(err)
+	}
+	// 恢复旧备份，然后加一台再删掉：版本号超过了帮手手里的
+	_ = cfg.update(func(c *ConfigData) error { *c = backup; c.GroupVer += 2; return nil })
+	d.meshCheckRevoked()
+	if cfg.snapshot().Mesh {
+		t.Fatal("这台自己记得关掉过这个授权：恢复备份后应自动关掉")
+	}
+	// 就算这台的记录也丢了：帮手记得这个授权关掉过，一上线也会让这里关掉
+	_ = cfg.update(func(c *ConfigData) error { *c = backup; c.GroupVer += 2; return nil })
+	os.Remove(revokedPath())
+	d.node.peers = map[string]*PeerView{"HLPA": {ID: "HLPA", Online: true, Info: &Info{Role: "helper", PairProto: pairProto,
+		YourHelper: true, GrantProto: true, BoundSID: "s1", GroupVer: 8, MeshRevoked: []string{backup.MeshGrant}}}}
+	d.reconcileHelpers(context.Background(), cfg.snapshot())
+	if st := cfg.snapshot(); st.Mesh || st.GroupVer <= 9 {
+		t.Fatalf("帮手说这个授权关掉过：应关掉并升版本，得到 %v %d", st.Mesh, st.GroupVer)
+	}
+}
+
+// 合盖睡眠：授权按墙上时间算；时间往未来跳的记录也不认。
+func TestMeshLeaseWallClock(t *testing.T) {
+	c := &Config{ConfigData: ConfigData{Mesh: true, MeshGrant: "g", MeshSeen: time.Now().UTC().Add(-25 * time.Hour)}}
+	if c.meshLive() {
+		t.Fatal("超过 24 小时应失效")
+	}
+	c.MeshSeen = time.Now().UTC().Add(time.Hour)
+	if c.meshLive() {
+		t.Fatal("记录的时间在未来：按失效处理")
+	}
+	c.MeshSeen = time.Now().UTC()
+	if !c.meshLive() {
+		t.Fatal("刚续过应有效")
+	}
+}
+
+// 等确认超过 30 分钟：再收到名单也不能激活，而是作废这次配对。
+func TestPendingExpiredListRejected(t *testing.T) {
+	t.Setenv("HIVELAN_HOME", t.TempDir())
+	cfg := tcfg(ConfigData{Name: "h", Role: "helper", MainID: "MAIN", BoundSID: "s1", PairPending: true,
+		PairAt: time.Now().UTC().Add(-31 * time.Minute), Projects: map[string]string{}})
+	d := newDaemon(cfg, NewNode(cfg), NewJobRunner(cfg))
+	if code, _ := callAs(d.peerHelpers, Caller{ID: "MAIN"}, `{"ver":1,"sid":"s1","helpers":[]}`); code != 410 {
+		t.Fatalf("应作废：%d", code)
+	}
+	if st := cfg.snapshot(); st.MainID != "" || st.PairPending {
+		t.Fatal("作废后应回到没配对")
+	}
+}
+
 // 派活只按稳定编号找电脑：原来那台不在了，名字对得上的别的电脑也不能收到。
 func TestDispatchOnlyByStableID(t *testing.T) {
 	t.Setenv("HIVELAN_HOME", t.TempDir())
@@ -738,7 +827,7 @@ func TestPairTestFailureIsVisible(t *testing.T) {
 		Helpers: []TrustedDevice{{ID: "HLPA"}},
 		Pair:    &PairRecord{SID: "0badc0de", PairedID: "HLPA", Expires: time.Now().Add(time.Hour)}})
 	d := newDaemon(cfg, NewNode(cfg), NewJobRunner(cfg))
-	if _, err := d.startPairTest(context.Background(), 0, "codex"); err == nil {
+	if _, err := d.startPairTest(context.Background(), "0badc0de", 0, "codex"); err == nil {
 		t.Fatal("帮手不在线，应派不出去")
 	}
 	v := d.pairView(context.Background())
@@ -746,11 +835,11 @@ func TestPairTestFailureIsVisible(t *testing.T) {
 	if tv == nil || tv["status"] != "failed" || !strings.Contains(tv["error"].(string), "试跑没成功") {
 		t.Fatalf("应显示失败原因：%v", v["test"])
 	}
-	d.startPairTest(context.Background(), 1, "codex")
+	d.startPairTest(context.Background(), "0badc0de", 1, "codex")
 	if a := cfg.snapshot().Pair.TestAttempt; a != 1 {
 		t.Fatalf("上一次没派出去，再试应沿用同一个编号，得到第 %d 次", a)
 	}
-	d.startPairTest(context.Background(), 1, "claude")
+	d.startPairTest(context.Background(), "0badc0de", 1, "claude")
 	if a := cfg.snapshot().Pair.TestAttempt; a != 2 {
 		t.Fatalf("换了 AI 应开新的一次，得到第 %d 次", a)
 	}
@@ -777,7 +866,7 @@ func TestLegacySentRecordsAndRepoCreds(t *testing.T) {
 }
 
 func TestMeshLeaseExpires(t *testing.T) {
-	c := tcfg(ConfigData{Role: "helper", MainID: "MAIN", Mesh: true, MeshSeen: time.Now(), Group: []TrustedDevice{{ID: "HLP2"}}})
+	c := tcfg(ConfigData{Role: "helper", MainID: "MAIN", Mesh: true, MeshGrant: "g", MeshSeen: time.Now().UTC(), Group: []TrustedDevice{{ID: "HLP2"}}})
 	if !c.canAcceptFrom("HLP2") || !c.canDispatchTo("HLP2") {
 		t.Fatal("刚收到名单时应能互派")
 	}

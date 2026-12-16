@@ -437,7 +437,7 @@ func cmdUnpair() error {
 		if cfg.Role != "helper" {
 			return errors.New("这台不是帮手")
 		}
-		cfg.MainID, cfg.BoundSID, cfg.Group, cfg.GroupVer, cfg.Invite = "", "", nil, 0, nil
+		resetHelper(&cfg.ConfigData)
 		if err := cfg.Save(); err != nil {
 			return err
 		}
