@@ -83,6 +83,87 @@ esac
 exec /bin/mv "$@"
 MOVE
 chmod +x "$base/bin/"*
+# 旧 v2 已有设置，替换中断。仅 JSON 空白不同可继续，保留当前文件。
+for scenario in v2_whitespace v2_string v2_unpair v2_invalid v2_cut_keep; do
+  export scenario HOME="$base/$scenario" HIVELAN_HOME="$base/$scenario/state"
+  bk="$HIVELAN_HOME/install-backup-1.test"
+  cfg="$HIVELAN_HOME/config.json"
+  stage="$HIVELAN_HOME/install-stage"
+  pending="$HIVELAN_HOME/install-pending"
+  mkdir -p "$bk" "$HOME/.local/bin" "$HOME/Library/LaunchAgents"
+  cp "$base/old-client" "$bk/hivelan"
+  cp "$base/client" "$HOME/.local/bin/hivelan"
+  touch "$bk/.hivelan-backup-complete"
+  echo '{"role":"helper"}' > "$bk/config.json"
+  echo '{ "role": "helper" }' > "$cfg"
+  running=1
+  case "$scenario" in
+    v2_whitespace) running=0 ;;
+    v2_string) echo '{"role":"hel per"}' > "$cfg" ;;
+    v2_unpair|v2_cut_keep) echo '{"role":"helper","main_id":"main"}' > "$bk/config.json" ;;
+    v2_invalid) echo '{"role":helper}' > "$bk/config.json"; echo '{"role": helper}' > "$cfg" ;;
+  esac
+  cp "$cfg" "$HOME/current"
+  cp "$bk/config.json" "$HOME/original"
+  printf '%s\n' v2 replacing "$bk" "$running" helper old 1 1 0 dev helper > "$stage"
+  echo dev > "$pending"
+  if [ "$scenario" = v2_whitespace ]; then
+    bash "$ROOT/scripts/install.sh" --recover > "$HOME/output"
+    bash "$ROOT/scripts/install.sh" --recover >> "$HOME/output"
+    cmp "$bk/hivelan" "$HOME/.local/bin/hivelan"
+  else
+    for attempt in 1 2; do
+      if bash "$ROOT/scripts/install.sh" --recover > "$HOME/output"; then exit 1; fi
+      grep -q -- '--keep-current' "$HOME/output"
+      test -f "$stage" && test -f "$pending"
+      cmp "$cfg" "$HOME/current"
+    done
+    echo foreign > "$pending"
+    if bash "$ROOT/scripts/install.sh" --recover --keep-current >/dev/null; then exit 1; fi
+    grep -qx foreign "$pending"
+    echo dev > "$pending"
+    if [ "$scenario" = v2_cut_keep ]; then
+      ln "$stage" "$bk/install-stage.kept"
+      rm "$pending"
+      bash "$ROOT/scripts/install.sh" --recover > "$HOME/output"
+    else
+      bash "$ROOT/scripts/install.sh" --recover --keep-current > "$HOME/output"
+    fi
+    test -f "$bk/install-stage.kept"
+    test ! -e "$bk/.hivelan-backup-complete"
+    cmp "$base/client" "$HOME/.local/bin/hivelan"
+  fi
+  test ! -e "$HOME/live"
+  test ! -e "$stage"
+  test ! -e "$pending"
+  cmp "$cfg" "$HOME/current"
+  cmp "$bk/config.json" "$HOME/original"
+  echo "$scenario 通过"
+done
+
+# lock_write_failure：PID 落盘中断后没有发布空锁，下一次恢复无需手工删锁。
+(
+  export HOME="$base/lock-failure" HIVELAN_HOME="$base/lock-failure/state"
+  bin="$HOME/.local/bin"
+  lock="$bin/.hivelan-install.lock"
+  if (ulimit -f 0; bash "$ROOT/scripts/install.sh" --recover) >/dev/null 2>&1; then exit 1; fi
+  test ! -e "$lock"
+  test -z "$(find "$bin" -name '.hivelan-install.tmp.*')"
+  bash "$ROOT/scripts/install.sh" --recover >/dev/null
+  test ! -e "$lock"
+  # 无法核实的旧锁原样留给持有者，空 PID、夹有其他文件的目录都不能回收。
+  mkdir "$lock"
+  touch "$lock/pid"
+  if bash "$ROOT/scripts/install.sh" --recover >/dev/null; then exit 1; fi
+  test -f "$lock/pid" && test ! -s "$lock/pid"
+  echo 99999999 > "$lock/pid"
+  touch "$lock/unknown"
+  if bash "$ROOT/scripts/install.sh" --recover >/dev/null; then exit 1; fi
+  test -f "$lock/unknown"
+  grep -qx 99999999 "$lock/pid"
+)
+echo "安装锁写入失败后恢复、保留归属不明的旧锁，通过"
+
 for scenario in early_checking early_backup early_stopping no_plist fresh_v2 cut_forward cut_rollback \
   forward_unpair during_unpair cut_unpair old_unpair rollback_unpair invalid normal legacy legacy_change \
   race empty fresh replaced accepted busy bootout init_error stopped interrupted hung mismatch restart foreign; do
