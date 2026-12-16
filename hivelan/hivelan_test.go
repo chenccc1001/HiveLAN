@@ -994,11 +994,47 @@ func TestAntigravityResultAndMigration(t *testing.T) {
 	}
 }
 
-func TestOrcaHelpers(t *testing.T) {
-	if n := orcaFolderName("hivelan-Agent的MacBook Pro"); n != "HiveLAN-Agent-MacBook-Pro" {
-		t.Fatalf("项目文件夹名：%s", n)
+func TestOrcaProjectDoesNotTakeOverFolders(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := os.Mkdir(filepath.Join(home, "HiveLAN-指挥"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if !orcaLinkRe.MatchString("orca://pair?code=abc123def456") || orcaLinkRe.MatchString("orca://pair?code=abc; rm -rf ~") || orcaLinkRe.MatchString("https://x/pair?code=12345678") {
-		t.Fatal("访问链接格式检查不对")
+	if err := orcaMakeProject(context.Background()); err == nil || !strings.Contains(err.Error(), "不是 HiveLAN 建的") {
+		t.Fatalf("用户自己的同名文件夹不能接管：%v", err)
+	}
+}
+
+// round8 P0-1：v0.6.3 的旧备份（开着互派、没有授权编号）升级上来一律关掉，不能变成一次新的授权。
+func TestOldBackupMeshMigratesOff(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HIVELAN_HOME", dir)
+	os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"schema":6,"role":"main","mesh":true,"group_ver":7,"helpers":[{"id":"HLPA"}]}`), 0o600)
+	cfg, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := cfg.snapshot(); st.Mesh || st.MeshGrant != "" || st.GroupVer <= 7 {
+		t.Fatalf("旧备份里的互派应关掉：%v %q %d", st.Mesh, st.MeshGrant, st.GroupVer)
+	}
+}
+
+// round8 P0-2：离线移除的帮手，恢复旧设置后也不能再收到活。
+func TestRemovedHelperStaysRemovedAfterRestore(t *testing.T) {
+	t.Setenv("HIVELAN_HOME", t.TempDir())
+	cfg := tcfg(ConfigData{Name: "m", Role: "main", Projects: map[string]string{}, Helpers: []TrustedDevice{{ID: "HLPA", SID: "s1"}}})
+	d := newDaemon(cfg, NewNode(cfg), NewJobRunner(cfg))
+	d.fakePost = func(string, any) error { return nil }
+	backup := cfg.snapshot()
+	if err := d.removeHelper(context.Background(), "HLPA", false); err != nil {
+		t.Fatal(err)
+	}
+	_ = cfg.update(func(c *ConfigData) error { *c = backup; return nil }) // 恢复旧设置
+	if cfg.canDispatchTo("HLPA") {
+		t.Fatal("移除过的这次配对不能再派活")
+	}
+	_ = cfg.update(func(c *ConfigData) error { c.Helpers[0].SID = "s2"; return nil }) // 用新邀请重新加回来
+	if !cfg.canDispatchTo("HLPA") {
+		t.Fatal("重新配对（新的配对编号）后应能派活")
 	}
 }

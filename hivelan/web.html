@@ -215,13 +215,13 @@
           <textarea id="prompt" required placeholder="要做什么？写完整：目标、材料、怎么算做完。"></textarea>
           <label>派给哪台<select id="computer"></select></label>
           <label>用哪个 AI<select id="agent"><option value="auto">自动</option><option value="codex">Codex</option><option value="claude">Claude</option><option value="antigravity">Antigravity</option></select></label>
-          <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="review" style="width:auto;margin:0"> 独立评审（对方只读，只看你给的问题和材料）</label>
+          <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="review" style="width:auto;margin:0"> 独立评审（只看你给的问题和材料；Codex、Claude 只读，实验支持的 Antigravity 尽量限制、不保证只读）</label>
           <details style="margin-top:6px"><summary style="font-weight:500;font-size:12px">在某个代码仓库或项目里做</summary>
             <label>git 仓库地址<input id="repo" placeholder="https://github.com/…"></label>
             <label>版本（可选）<input id="commit" placeholder="提交编号"></label>
             <label>或者：那台电脑登记过的项目名<input id="project"></label>
           </details>
-          <div style="margin-top:10px;display:flex;gap:8px;align-items:center"><button class="btn" type="submit">派出去</button><span class="err" id="ferr"></span></div>
+          <div style="margin-top:10px;display:flex;gap:8px;align-items:center"><button class="btn" type="submit" id="fsubmit">派出去</button><span class="err" id="ferr"></span></div>
         </form>
       </details>
       <details class="fold">

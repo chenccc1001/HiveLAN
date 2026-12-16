@@ -179,7 +179,6 @@ func (d *Daemon) peerHandler() http.Handler {
 	mux.HandleFunc("POST /peer/helpers", d.peerHelpers)
 	mux.HandleFunc("POST /peer/unpair", d.peerUnpair)
 	mux.HandleFunc("POST /peer/agent-login", d.peerAgentLogin)
-	mux.HandleFunc("POST /peer/orca-folder", d.peerOrcaFolder)
 	mux.HandleFunc("POST /peer/recheck", func(w http.ResponseWriter, r *http.Request) { // 指挥电脑请这台马上重新查 AI 登录没有
 		forgetLoginStatus()
 		writeJSON(w, 200, map[string]bool{"ok": true})
@@ -411,7 +410,7 @@ func (d *Daemon) dispatch(ctx context.Context, req DispatchRequest) (Job, error)
 		d.mu.Lock()
 		if d.sending[req.RequestID] {
 			d.mu.Unlock()
-			return Job{}, errors.New("同一个 request_id 正在派，等几秒再查")
+			return Job{}, fmt.Errorf("同一个 request_id 正在派，等几秒再查%w", errMaybeSent)
 		}
 		rec, retry = d.sentTo[req.RequestID]
 		d.sending[req.RequestID] = true
@@ -437,7 +436,7 @@ func (d *Daemon) dispatch(ctx context.Context, req DispatchRequest) (Job, error)
 		if rec.JobID != "" { // 已经派出去了：只查，不重发（查不到也不重发，免得那台丢了记录后再干一遍）
 			j, err := d.job(ctx, rec.Computer, rec.JobID)
 			if err != nil {
-				return Job{}, fmt.Errorf("这个活已经派出去了（编号 %s），现在查不到：%v。稍后用 hivelan job 再查", rec.JobID, err)
+				return Job{}, fmt.Errorf("这个活已经派出去了（编号 %s），现在查不到：%v。稍后用 hivelan job 再查%w", rec.JobID, err, errMaybeSent)
 			}
 			return j, nil
 		}
@@ -492,11 +491,15 @@ func (d *Daemon) submitTo(ctx context.Context, computer string, req DispatchRequ
 		return Job{}, fmt.Errorf("连不上 %s：%s。这个活可能没派出去，也可能已经派出去了；先用同一个 request_id 重试或查询，不要换编号重新派。%w", p.Name, shortErr(err), errMaybeSent)
 	}
 	var j Job
+	ok200 := resp.StatusCode == 200
 	if err := readJSON(resp, &j); err != nil {
-		return Job{}, err
+		if ok200 { // 对方说收到了，但回执读不完整：说不准
+			return Job{}, fmt.Errorf("%s 的回执没收完整，这个活可能已经派出去了；用同一个 request_id 再查%w", p.Name, errMaybeSent)
+		}
+		return Job{}, err // 对方明确拒绝
 	}
 	if !jobIDRe.MatchString(j.ID) || j.Req.RequestID != req.RequestID {
-		return Job{}, errors.New(p.Name + " 的回执对不上，没有当作派出去")
+		return Job{}, fmt.Errorf("%s 的回执对不上，说不准派出去没有；用同一个 request_id 再查%w", p.Name, errMaybeSent)
 	}
 	j.ComputerID, j.Computer = p.ID, p.Name // 以后查进度、取消都用这台电脑的稳定编号
 	return j, nil
@@ -974,8 +977,13 @@ func (d *Daemon) localHandler() http.Handler {
 			return
 		}
 		j, err := d.dispatch(r.Context(), req)
+		if errors.Is(err, errMaybeSent) {
+			// 说不准对方收没收到：网页要保留同一个编号，用"确认上一次派活"再查，不能换编号重派
+			writeJSON(w, 503, map[string]any{"error": strings.TrimSuffix(err.Error(), errMaybeSent.Error()), "uncertain": true})
+			return
+		}
 		if err != nil {
-			writeErr(w, 409, err.Error())
+			writeErr(w, 409, err.Error()) // 确定没有派出去
 			return
 		}
 		writeJSON(w, 200, j)
@@ -1160,7 +1168,18 @@ func (d *Daemon) pairView(ctx context.Context) map[string]any {
 	switch {
 	case rec.TestID != "":
 		if j, err := d.job(ctx, rec.PairedID, rec.TestID); err == nil {
-			out["test"] = map[string]any{"status": testVerdict(j), "result": truncate(j.Result, 200), "error": j.Error, "agent": j.Req.Agent}
+			v := testVerdict(j)
+			out["test"] = map[string]any{"status": v, "result": truncate(j.Result, 200), "error": j.Error, "agent": j.Req.Agent, "warning": j.Warning}
+			if v == "ok" && !rec.TestPassed { // 记下"试跑通过了"：以后那台关机了也不会又显示没完成
+				_ = d.cfg.update(func(c *ConfigData) error {
+					if c.Pair != nil && c.Pair.SID == rec.SID && c.Pair.TestID == rec.TestID {
+						c.Pair.TestPassed = true
+					}
+					return nil
+				})
+			}
+		} else if rec.TestPassed {
+			out["test"] = map[string]any{"status": "ok", "agent": rec.TestAgent}
 		} else {
 			out["test"] = map[string]any{"status": "unknown", "error": err.Error(), "agent": rec.TestAgent}
 		}

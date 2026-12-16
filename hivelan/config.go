@@ -45,6 +45,7 @@ type PairRecord struct {
 	TestErr     string    `json:"test_err,omitempty"`    // 这次试跑没派出去的原因（网页据此给"再试一次"）
 	TestAt      time.Time `json:"test_at,omitempty"`     // 这次试跑开始派的时间（派到一半后台重启了，过一会儿自动用同一个编号补派）
 	TestUnsure  bool      `json:"test_unsure,omitempty"` // 试跑派出去了但没收到回执：对方可能已经在跑，只能用同一个编号追认，不能换 AI 再派
+	TestPassed  bool      `json:"test_passed,omitempty"` // 试跑已经通过（记下来：那台关机后也不会又显示没完成）
 	Hidden      bool      `json:"hidden,omitempty"`      // 用户在第 3/4 步点了"以后再继续"：引导先收起，首页留一个"继续设置"
 }
 
@@ -72,13 +73,12 @@ type ConfigData struct {
 	MeshRevoked []string  `json:"mesh_revoked,omitempty"`
 	MeshSeen    time.Time `json:"mesh_seen,omitempty"` // 帮手：最近一次收到指挥电脑名单的时间。互相派活的授权只在这之后 24 小时内有效
 	// 帮手：握手完成、但还没收到指挥电脑"已记下你"的确认（第一份名单）。这期间不接活，30 分钟没确认就自己解除
-	PairPending bool              `json:"pair_pending,omitempty"`
-	PairAt      time.Time         `json:"pair_at,omitempty"`    // 高级设置：帮手之间互相派活。默认关；指挥电脑决定，随名单下发
-	GroupVer    int64             `json:"group_ver,omitempty"`  // 名单版本：指挥电脑每改一次加一
-	Helpers     []TrustedDevice   `json:"helpers,omitempty"`    // 指挥电脑：已配对的帮手
-	Pair        *PairRecord       `json:"pair,omitempty"`       // 指挥电脑：正在加的电脑
-	RepoURL     string            `json:"repo_url,omitempty"`   // 安装来源（用来生成"帮我装"那句话）
-	OrcaNames   map[string]string `json:"orca_names,omitempty"` // 高级设置：帮手编号 → 它在 Orca 里的名字（用户已经自己连过的）
+	PairPending bool            `json:"pair_pending,omitempty"`
+	PairAt      time.Time       `json:"pair_at,omitempty"`   // 高级设置：帮手之间互相派活。默认关；指挥电脑决定，随名单下发
+	GroupVer    int64           `json:"group_ver,omitempty"` // 名单版本：指挥电脑每改一次加一
+	Helpers     []TrustedDevice `json:"helpers,omitempty"`   // 指挥电脑：已配对的帮手
+	Pair        *PairRecord     `json:"pair,omitempty"`      // 指挥电脑：正在加的电脑
+	RepoURL     string          `json:"repo_url,omitempty"`  // 安装来源（用来生成"帮我装"那句话）
 
 	Schema int `json:"schema,omitempty"` // 设置文件格式版本
 }
@@ -183,7 +183,7 @@ func (c *Config) update(fn func(c *ConfigData) error) error {
 	c.Role, c.MainID, c.BoundSID, c.Invite = n.Role, n.MainID, n.BoundSID, n.Invite
 	c.Group, c.GroupVer, c.Mesh, c.Helpers, c.Pair, c.Schema = n.Group, n.GroupVer, n.Mesh, n.Helpers, n.Pair, n.Schema
 	c.MeshSeen, c.PairPending, c.PairAt = n.MeshSeen, n.PairPending, n.PairAt
-	c.MeshGrant, c.MeshRevoked, c.OrcaNames = n.MeshGrant, n.MeshRevoked, n.OrcaNames
+	c.MeshGrant, c.MeshRevoked = n.MeshGrant, n.MeshRevoked
 	return nil
 }
 
@@ -207,10 +207,9 @@ func (c *Config) migrate() bool {
 		}
 	}
 	if c.Schema < 7 && c.Mesh {
-		if c.Role == "main" {
-			c.MeshGrant = randHex(8) // 已经开着的互派：补一个授权编号，随下一份名单发给帮手
-		}
-		c.MeshSeen = c.MeshSeen.UTC()
+		// 旧版本的"开着"没有授权编号，可能来自恢复的旧备份：一律关掉，要用的话用户重新打开（生成新编号）
+		c.Mesh, c.MeshGrant = false, ""
+		c.GroupVer++
 	}
 	if c.Pair != nil && c.Pair.PairedID != "" {
 		c.Pair.Secret = "" // 老版本配好后没清掉的密钥
@@ -269,6 +268,15 @@ func (c *Config) agentAllowed(name string) bool {
 // 帮手：配对好之后，接指挥电脑和同组帮手的活；也能派给同组帮手（不能派给指挥电脑）。
 // 没配对的帮手、还没决定角色的电脑：不接任何活。
 
+func sidOfList(l []TrustedDevice, id string) string {
+	for _, t := range l {
+		if t.ID == id {
+			return t.SID
+		}
+	}
+	return ""
+}
+
 func inList(l []TrustedDevice, id string) bool {
 	for _, t := range l {
 		if t.ID == id {
@@ -301,7 +309,7 @@ func (c *Config) canDispatchTo(id string) bool {
 	case id == "":
 		return false
 	case c.Role == "main":
-		return inList(c.Helpers, id)
+		return inList(c.Helpers, id) && !helperRevoked(id, sidOfList(c.Helpers, id))
 	case c.Role == "helper" && c.MainID != "" && !c.PairPending:
 		return c.meshLive() && inList(c.Group, id)
 	}

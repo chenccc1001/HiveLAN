@@ -450,8 +450,13 @@ func cmdInit(args []string) error {
 		switch {
 		case cfg.Role == "main":
 			return errors.New("这台电脑是指挥电脑，不能再当帮手。要加电脑，请在这台的网页上点「加一台电脑」")
-		case cfg.Role == "helper" && cfg.MainID != "" && cfg.MainID == inv.MainID:
+		case cfg.Role == "helper" && cfg.MainID != "" && cfg.MainID == inv.MainID && cfg.BoundSID == inv.SID:
 			msg = "这台已经是那台指挥电脑的帮手了，保持不变。"
+		case cfg.Role == "helper" && cfg.MainID != "" && cfg.MainID == inv.MainID:
+			// 同一台指挥电脑发来了新邀请：说明它那边已经不认旧的配对了（比如离线时移除过）。换成新邀请
+			resetHelper(&cfg.ConfigData)
+			cfg.Role, cfg.Invite = "helper", inv
+			msg = "已记下新的邀请（换掉了和这台指挥电脑的旧配对）。指挥电脑会自动找到这台电脑（30 分钟内有效）。"
 		case cfg.Role == "helper" && cfg.MainID != "":
 			return errors.New("这台已经是另一台指挥电脑的帮手。要换，先运行 hivelan unpair，再重新安装")
 		default:

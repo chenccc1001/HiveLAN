@@ -1,21 +1,19 @@
 package main
 
-// 高级设置「用 Orca 当操作台」：在指挥电脑的 Orca 里看见每台电脑的 AI。
-// HiveLAN 只帮着检查和做能自动做的事：查 Orca 装没装、哪台帮手已经连进 Orca、给每台电脑建一个项目（每台一个 main）。
-// 派活仍然走 HiveLAN；Orca 只是一个能同时看所有电脑的窗口。
-// 配对用的访问链接相当于密码：只传给本机的 orca 命令，不写日志、不存盘。
+// 高级设置「用 Orca 当操作台」：只在指挥电脑上用 Orca。
+// 用户在 Orca 里打开这台电脑的一个项目，对里面的 AI 说话；活照样由 HiveLAN 派给帮手，进度在 HiveLAN 网页「最近的活」看。
+// 帮手电脑不用装、不用连 Orca（不多开一套远程权限）。HiveLAN 只做检查，和一件可选的事：建一个专用的空项目文件夹。
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -23,43 +21,43 @@ func orcaBin() string {
 	if p := findBin("orca"); p != "" {
 		return p
 	}
-	home, _ := os.UserHomeDir()
-	if p := filepath.Join(home, ".orca/cli/bin/orca"); fileExists(p) {
+	if p := filepath.Join(homeDir(), ".orca/cli/bin/orca"); fileExists(p) {
 		return p
 	}
 	return ""
 }
 
-// orcaRun：跑一条 orca 命令，取 JSON 里的 result。
-func orcaRun(ctx context.Context, timeout time.Duration, out any, args ...string) error {
+func orcaAppInstalled() bool {
+	return fileExists("/Applications/Orca.app") || fileExists(filepath.Join(homeDir(), "Applications/Orca.app"))
+}
+
+func homeDir() string { h, _ := os.UserHomeDir(); return h }
+
+// orcaRun：跑一条本机的 orca 命令，取 JSON 里的 result。去掉可能指向别的电脑的环境变量：只操作这台自己的 Orca。
+// 出错时只返回预先写好的中文说明，不转述 orca 的原始输出。
+func orcaRun(ctx context.Context, out any, args ...string) error {
 	bin := orcaBin()
 	if bin == "" {
-		return errors.New("这台电脑上没找到 Orca")
+		return errors.New("这台电脑上没找到 Orca 的命令行")
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, append(args, "--json")...)
-	b, err := cmd.Output()
+	for _, e := range os.Environ() {
+		if !strings.HasPrefix(e, "ORCA_ENVIRONMENT=") && !strings.HasPrefix(e, "ORCA_PAIRING_CODE=") {
+			cmd.Env = append(cmd.Env, e)
+		}
+	}
+	b, _ := cmd.Output()
 	var env struct {
 		OK     bool            `json:"ok"`
 		Result json.RawMessage `json:"result"`
-		Error  any             `json:"error"`
 	}
-	if json.Unmarshal(b, &env) != nil {
+	if json.Unmarshal(b, &env) != nil || !env.OK {
 		if ctx.Err() != nil {
-			return errors.New("Orca 没有回应（打开 Orca 再试）")
+			return errors.New("Orca 没有回应：先打开 Orca 再试")
 		}
-		if err != nil {
-			return errors.New("Orca 命令没成功：" + shortErr(err))
-		}
-		return errors.New("看不懂 Orca 的回答")
-	}
-	if !env.OK {
-		msg := "Orca 说没成功"
-		if m, ok := env.Error.(map[string]any); ok && m["message"] != nil {
-			msg += "：" + truncate(strings.TrimSpace(toStr(m["message"])), 200)
-		}
-		return errors.New(msg)
+		return errors.New("Orca 没有完成这一步：打开 Orca 看看它是不是正常运行")
 	}
 	if out != nil {
 		return json.Unmarshal(env.Result, out)
@@ -67,74 +65,27 @@ func orcaRun(ctx context.Context, timeout time.Duration, out any, args ...string
 	return nil
 }
 
-func toStr(v any) string { b, _ := json.Marshal(v); return strings.Trim(string(b), `"`) }
-
 type orcaRepo struct {
 	Path string `json:"path"`
 }
 
-func orcaRepos(ctx context.Context, env string) ([]orcaRepo, error) {
-	var r struct {
-		Repos []orcaRepo `json:"repos"`
-	}
-	args := []string{"repo", "list"}
-	if env != "" {
-		args = append(args, "--environment", env)
-	}
-	err := orcaRun(ctx, 12*time.Second, &r, args...)
-	return r.Repos, err
-}
+// orcaDir：可选的专用项目文件夹。里面放一个标记文件，HiveLAN 只认带标记的（不会接管用户自己的同名文件夹）。
+func orcaDir() string { return filepath.Join(homeDir(), "HiveLAN-指挥") }
 
-// orcaFolderName：每台电脑的项目文件夹名（在 Orca 侧栏里一眼看出是哪台）。
-var notNameRe = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
+const orcaMark = ".hivelan-orca"
 
-func orcaFolderName(machine string) string {
-	n := strings.Trim(notNameRe.ReplaceAllString(strings.TrimPrefix(machine, hostPrefix), "-"), "-")
-	if n == "" {
-		n = "this"
-	}
-	return "HiveLAN-" + truncate(n, 40)
-}
-
-// makeOrcaFolder：在这台电脑上建好项目文件夹（一个只有一次空提交的 git 仓库，分支叫 main）。已经有了就直接用。
-func makeOrcaFolder(machine string) (string, error) {
-	home, _ := os.UserHomeDir()
-	dir := filepath.Join(home, orcaFolderName(machine))
-	if fileExists(filepath.Join(dir, ".git")) {
-		return dir, nil
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
-	}
-	git := findBin("git")
-	if git == "" {
-		return "", errors.New("这台电脑上没有 git（Orca 的项目需要它）")
-	}
-	mail := "hivelan" + "@" + "localhost"
-	for _, a := range [][]string{{"init", "-q", "-b", "main"}, {"-c", "user.name=HiveLAN", "-c", "user.email=" + mail, "commit", "-q", "--allow-empty", "-m", "HiveLAN 项目"}} {
-		cmd := exec.Command(git, a...)
-		cmd.Dir = dir
-		if b, err := cmd.CombinedOutput(); err != nil {
-			return "", errors.New("建项目文件夹没成功：" + truncate(strings.TrimSpace(string(b)), 200))
+func skillInstalled() bool {
+	for _, p := range []string{".claude/skills/hivelan/SKILL.md", ".agents/skills/hivelan/SKILL.md"} {
+		if fileExists(filepath.Join(homeDir(), p)) {
+			return true
 		}
 	}
-	return dir, nil
+	return false
 }
 
-type orcaHelper struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Online  bool   `json:"online"`
-	Env     string `json:"env,omitempty"` // 它在 Orca 里的名字
-	Linked  bool   `json:"linked"`        // Orca 里已经有这台
-	Reach   bool   `json:"reach"`         // 而且现在连得上
-	Project bool   `json:"project"`       // 它上面的项目已经加进 Orca
-	Err     string `json:"err,omitempty"`
-}
-
-// orcaView：网页上"跟着做"清单需要的全部状态。
+// orcaView：网页上"跟着做"清单需要的状态。检测失败就如实说"查不出来"，不当作"没有"。
 func (d *Daemon) orcaView(ctx context.Context) map[string]any {
-	out := map[string]any{"installed": orcaBin() != ""}
+	out := map[string]any{"cli": orcaBin() != "", "app": orcaAppInstalled(), "skill": skillInstalled(), "dir": orcaDir()}
 	if orcaBin() == "" {
 		return out
 	}
@@ -143,207 +94,74 @@ func (d *Daemon) orcaView(ctx context.Context) map[string]any {
 			Reachable bool `json:"reachable"`
 		} `json:"runtime"`
 	}
-	running := orcaRun(ctx, 8*time.Second, &st, "status") == nil && st.Runtime.Reachable
-	out["running"] = running
-	if !running {
+	if err := orcaRun(ctx, &st, "status"); err != nil || !st.Runtime.Reachable {
+		out["running"] = false
 		return out
 	}
-	myDir := filepath.Join(homeDir(), orcaFolderName(d.cfg.Name))
-	if rs, err := orcaRepos(ctx, ""); err == nil {
-		out["local_project"] = hasRepo(rs, myDir)
+	out["running"] = true
+	var rs struct {
+		Repos []orcaRepo `json:"repos"`
 	}
-	out["local_name"] = orcaFolderName(d.cfg.Name)
-	var envs struct {
-		Environments []struct {
-			Name string `json:"name"`
-		} `json:"environments"`
+	if err := orcaRun(ctx, &rs, "repo", "list"); err != nil {
+		out["projects_err"] = err.Error()
+		return out
 	}
-	_ = orcaRun(ctx, 8*time.Second, &envs, "environment", "list")
-	st2 := d.cfg.snapshot()
-	var hs []orcaHelper
-	used := map[string]bool{}
-	for _, h := range st2.Helpers {
-		v := orcaHelper{ID: h.ID, Name: h.Name}
-		if p, err := d.node.PeerByID(h.ID); err == nil {
-			v.Online, v.Name = p.Online, peerName(p)
-		}
-		want := v.Name
-		if n := st2.OrcaNames[h.ID]; n != "" {
-			want = n // 用户说过它在 Orca 里叫什么
-		}
-		for _, e := range envs.Environments {
-			if strings.EqualFold(e.Name, want) {
-				v.Linked, v.Env = true, e.Name
-				used[e.Name] = true
-			}
-		}
-		if v.Linked {
-			if rs, err := orcaRepos(ctx, v.Env); err == nil {
-				v.Reach = true
-				for _, r := range rs {
-					if strings.HasPrefix(filepath.Base(r.Path), "HiveLAN-") {
-						v.Project = true
-					}
-				}
-			} else {
-				v.Err = err.Error()
-			}
-		}
-		hs = append(hs, v)
-	}
-	out["helpers"] = hs
-	var free []string // Orca 里已经连上、但还没对上号的电脑（用户以前自己连的）
-	for _, e := range envs.Environments {
-		if !used[e.Name] {
-			free = append(free, e.Name)
+	out["projects"] = len(rs.Repos)
+	for _, r := range rs.Repos {
+		if filepath.Clean(r.Path) == orcaDir() {
+			out["has_dir"] = true
 		}
 	}
-	out["unmatched"] = free
 	return out
 }
 
-func homeDir() string { h, _ := os.UserHomeDir(); return h }
+var orcaMu sync.Mutex
 
-func hasRepo(rs []orcaRepo, dir string) bool {
-	for _, r := range rs {
-		if filepath.Clean(r.Path) == filepath.Clean(dir) {
-			return true
+// orcaMakeProject：建 ~/HiveLAN-指挥（普通文件夹，不建 git）并加进 Orca。
+// 已经有这个名字、却不是 HiveLAN 建的文件夹（或者是链接）：不碰，请用户自己选一个项目。
+func orcaMakeProject(ctx context.Context) error {
+	orcaMu.Lock()
+	defer orcaMu.Unlock()
+	dir := orcaDir()
+	fi, err := os.Lstat(dir)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			return errors.New("建文件夹没成功：" + err.Error())
+		}
+		if err := os.WriteFile(filepath.Join(dir, orcaMark), []byte("HiveLAN 建的 Orca 项目文件夹，可以放心删除。\n"), 0o644); err != nil {
+			return errors.New("建文件夹没成功：" + err.Error())
+		}
+		readme := "在 Orca 里打开这个项目，对 AI 说：「把这个活放到帮手电脑上做」。\n干活的进度在 HiveLAN 网页的「最近的活」里看。\n"
+		_ = os.WriteFile(filepath.Join(dir, "说明.txt"), []byte(readme), 0o644)
+	case err != nil:
+		return errors.New("看不了 " + dir + "：" + err.Error())
+	case fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() || !fileExists(filepath.Join(dir, orcaMark)):
+		return errors.New("家目录里已经有一个叫 HiveLAN-指挥 的东西，不是 HiveLAN 建的，没有动它。直接在 Orca 里打开你平时的项目也一样")
+	}
+	var rs struct {
+		Repos []orcaRepo `json:"repos"`
+	}
+	if err := orcaRun(ctx, &rs, "repo", "list"); err != nil {
+		return err
+	}
+	for _, r := range rs.Repos {
+		if filepath.Clean(r.Path) == dir {
+			return nil
 		}
 	}
-	return false
-}
-
-var orcaLinkRe = regexp.MustCompile(`^orca://pair\?[A-Za-z0-9._~%=&+/:-]{8,}$`)
-
-// orcaLink：把帮手的访问链接交给本机 Orca 保存（名字用帮手的电脑名，这样 HiveLAN 认得出是哪台）。
-func (d *Daemon) orcaLink(ctx context.Context, helperID, link string) error {
-	link = strings.TrimSpace(link)
-	if len(link) > 4000 {
-		link = ""
-	}
-	if !orcaLinkRe.MatchString(link) {
-		return errors.New("这不像 Orca 的访问链接：应该是 orca://pair? 开头的一整串。在那台电脑的 Orca 里点「复制」再粘贴")
-	}
-	name := ""
-	for _, h := range d.cfg.snapshot().Helpers {
-		if h.ID == helperID {
-			name = h.Name
-			if p, err := d.node.PeerByID(h.ID); err == nil {
-				name = peerName(p)
-			}
-		}
-	}
-	if name == "" {
-		return errors.New("那台电脑不在你的帮手名单里")
-	}
-	return orcaRun(ctx, 30*time.Second, nil, "environment", "add", "--name", name, "--pairing-code", link)
-}
-
-// orcaProjects：给这台和每台已经连进 Orca 的帮手各建一个项目。返回还没做成的原因（做成的不提）。
-func (d *Daemon) orcaProjects(ctx context.Context) []string {
-	var probs []string
-	dir, err := makeOrcaFolder(d.cfg.Name)
-	if err != nil {
-		probs = append(probs, "这台："+err.Error())
-	} else if rs, err := orcaRepos(ctx, ""); err != nil || !hasRepo(rs, dir) {
-		if err := orcaRun(ctx, 20*time.Second, nil, "repo", "add", "--path", dir, "--kind", "git"); err != nil {
-			probs = append(probs, "这台："+err.Error())
-		}
-	}
-	v := d.orcaView(ctx)
-	hs, _ := v["helpers"].([]orcaHelper)
-	for _, h := range hs {
-		if !h.Linked || h.Project {
-			continue
-		}
-		p, err := d.node.PeerByID(h.ID)
-		if err != nil || !p.Online {
-			probs = append(probs, h.Name+"：现在不在线")
-			continue
-		}
-		var r struct {
-			Dir string `json:"dir"`
-		}
-		if err := d.peerPost(ctx, p, "/peer/orca-folder", map[string]string{}, &r, 20*time.Second); err != nil {
-			probs = append(probs, h.Name+"："+err.Error())
-			continue
-		}
-		if err := orcaRun(ctx, 20*time.Second, nil, "repo", "add", "--environment", h.Env, "--path", r.Dir, "--kind", "git"); err != nil {
-			probs = append(probs, h.Name+"："+err.Error())
-		}
-	}
-	return probs
-}
-
-// peerOrcaFolder（帮手）：指挥电脑请这台建好自己的 Orca 项目文件夹（固定在家目录下，名字由这台自己决定）。
-func (d *Daemon) peerOrcaFolder(w http.ResponseWriter, r *http.Request) {
-	_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, 1024))
-	if !d.cfg.isMainOf(callerOf(r).ID) {
-		writeErr(w, 403, "只有指挥电脑能做这件事")
-		return
-	}
-	dir, err := makeOrcaFolder(d.cfg.Name)
-	if err != nil {
-		writeErr(w, 500, err.Error())
-		return
-	}
-	writeJSON(w, 200, map[string]string{"dir": dir})
+	return orcaRun(ctx, nil, "repo", "add", "--path", dir, "--kind", "folder")
 }
 
 func (d *Daemon) orcaRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/orca", func(w http.ResponseWriter, r *http.Request) {
-		if d.cfg.snapshot().Role != "main" {
-			writeErr(w, 409, "只有指挥电脑需要这个")
-			return
-		}
 		writeJSON(w, 200, d.orcaView(r.Context()))
 	})
-	mux.HandleFunc("POST /api/orca/link", func(w http.ResponseWriter, r *http.Request) {
-		var q struct {
-			ID   string `json:"id"`
-			Link string `json:"link"`
-		}
-		if json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&q) != nil {
-			writeErr(w, 400, "请求格式不对")
-			return
-		}
-		if err := d.orcaLink(r.Context(), q.ID, q.Link); err != nil {
+	mux.HandleFunc("POST /api/orca/project", func(w http.ResponseWriter, r *http.Request) {
+		if err := orcaMakeProject(r.Context()); err != nil {
 			writeErr(w, 409, err.Error())
 			return
 		}
 		writeJSON(w, 200, map[string]bool{"ok": true})
-	})
-	mux.HandleFunc("POST /api/orca/name", func(w http.ResponseWriter, r *http.Request) { // "这台在 Orca 里叫 …"
-		var q struct {
-			ID  string `json:"id"`
-			Env string `json:"env"`
-		}
-		if json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&q) != nil || len(q.Env) > 100 {
-			writeErr(w, 400, "请求格式不对")
-			return
-		}
-		err := d.cfg.update(func(c *ConfigData) error {
-			if !inList(c.Helpers, q.ID) {
-				return errors.New("那台电脑不在你的帮手名单里")
-			}
-			if c.OrcaNames == nil {
-				c.OrcaNames = map[string]string{}
-			}
-			c.OrcaNames[q.ID] = q.Env
-			return nil
-		})
-		if err != nil {
-			writeErr(w, 409, err.Error())
-			return
-		}
-		writeJSON(w, 200, map[string]bool{"ok": true})
-	})
-	mux.HandleFunc("POST /api/orca/projects", func(w http.ResponseWriter, r *http.Request) {
-		if d.cfg.snapshot().Role != "main" {
-			writeErr(w, 409, "只有指挥电脑需要这个")
-			return
-		}
-		probs := d.orcaProjects(r.Context())
-		writeJSON(w, 200, map[string]any{"ok": len(probs) == 0, "problems": probs})
 	})
 }

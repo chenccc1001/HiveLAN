@@ -53,9 +53,7 @@ SCENES = {
                        "attempt": 1, "test": {"status": "ok", "result": "1267650600228229401496703205376", "agent": "codex"}}),
     # 高级设置：Orca 操作台引导做到一半
     "advanced": dict(status=status([MAIN, IMAC, AIR_OK], [IMAC, AIR_OK]), jobs=JOBS, pair={"active": False}, open="orca",
-                     orca={"installed": True, "running": True, "local_name": "HiveLAN-MacBook-Pro", "local_project": False, "unmatched": [],
-                           "helpers": [{"id": "IMAC0001", "name": "书房 iMac", "online": True, "env": "书房 iMac", "linked": True, "reach": True, "project": False},
-                                       {"id": "AIR00001", "name": "旧 MacBook Air", "online": True, "linked": False, "reach": False, "project": False}]}),
+                     orca={"cli": True, "app": True, "running": True, "projects": 0, "skill": True, "dir": "~/HiveLAN-指挥"}),
 }
 
 STUB = """<script>
