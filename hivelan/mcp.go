@@ -243,17 +243,16 @@ func mcpCall(name string, args json.RawMessage) (string, error) {
 			wait = maxWait
 		}
 		deadline := time.Now().Add(time.Duration(wait) * time.Second)
-		var j Job
 		for {
+			var j Job
 			if err := c.call("GET", "/api/jobs/"+url.PathEscape(p.Computer)+"/"+url.PathEscape(p.ID), nil, &j); err != nil {
 				return "", fmt.Errorf("%v. The job may still be running there; try hivelan_job again later instead of re-dispatching", err)
 			}
 			if !j.active() || time.Now().After(deadline) {
-				break
+				return formatJob(j), nil
 			}
 			time.Sleep(2 * time.Second)
 		}
-		return formatJob(j), nil
 	}
 	return "", fmt.Errorf("unknown tool %s", name)
 }

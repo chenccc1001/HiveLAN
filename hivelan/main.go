@@ -831,23 +831,22 @@ func cmdJob(args []string) error {
 		return err
 	}
 	deadline := time.Now().Add(time.Duration(*wait) * time.Second)
-	var j Job
 	for {
+		var j Job
 		if err := c.call("GET", "/api/jobs/"+url.PathEscape(pos[0])+"/"+url.PathEscape(pos[1]), nil, &j); err != nil {
 			return err
 		}
 		if !j.active() || time.Now().After(deadline) {
-			break
+			if *asJSON {
+				b, _ := json.Marshal(j)
+				fmt.Println(string(b))
+			} else {
+				fmt.Print(formatJob(j))
+			}
+			return nil
 		}
 		time.Sleep(2 * time.Second)
 	}
-	if *asJSON {
-		b, _ := json.Marshal(j)
-		fmt.Println(string(b))
-		return nil
-	}
-	fmt.Print(formatJob(j))
-	return nil
 }
 
 // ---------- 让 agent 学会派活 ----------
@@ -895,6 +894,14 @@ func cmdSetupAgents() error {
 func cmdDoctor() error {
 	if installPhase() != "" || installPending() {
 		fmt.Println(recoveryHint)
+		return nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	if _, err := os.Lstat(filepath.Join(home, ".local", "bin", ".hivelan-install.lock")); !os.IsNotExist(err) {
+		fmt.Println(lockHint)
 		return nil
 	}
 	ok := func(b bool, good, bad string) {

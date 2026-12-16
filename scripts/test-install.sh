@@ -6,6 +6,10 @@ base=$(mktemp -d)
 trap 'rm -rf "$base"' EXIT
 real_go=$(command -v go || echo "$HOME/.hivelan/go/bin/go")
 (cd "$ROOT/hivelan" && "$real_go" build -o "$base/client" .)
+# 从历史提交编译原版 CLI，确保离线解绑确实绕过新版安装锁。
+mkdir "$base/old"
+git -C "$ROOT" archive c3018dc hivelan | tar -xf - -C "$base/old"
+(cd "$base/old/hivelan" && "$real_go" build -o "$base/old-client" .)
 export PATH="$base/bin:/usr/bin:/bin"
 mkdir "$base/bin"
 cat > "$base/bin/go" <<'GO'
@@ -38,8 +42,18 @@ case "$1" in
   *) exit 1 ;;
 esac
 LAUNCH
+cat > "$base/bin/mv" <<'MOVE'
+#!/bin/bash
+case "$scenario:$1" in
+  old_unpair:*/.hivelan.new) kill -KILL "$PPID"; exit 1 ;;
+  rollback_unpair:*/.hivelan.restore)
+    /bin/mv "$@" || exit 1
+    kill -KILL "$PPID"; exit 1 ;;
+esac
+exec /bin/mv "$@"
+MOVE
 chmod +x "$base/bin/"*
-for scenario in normal legacy legacy_change race empty fresh replaced accepted busy bootout init_error stopped interrupted hung mismatch restart foreign; do
+for scenario in old_unpair rollback_unpair invalid normal legacy legacy_change race empty fresh replaced accepted busy bootout init_error stopped interrupted hung mismatch restart foreign; do
   export scenario HOME="$base/$scenario" HIVELAN_HOME="$base/$scenario/state"
   bin="$HOME/.local/bin"
   plist="$HOME/Library/LaunchAgents/dev.hivelan.agent.plist"
@@ -60,7 +74,9 @@ case "$1" in
     case "$*" in *--invite-stdin*) read -r invite; [ "$invite" = sample ] || exit 1;; esac
     case "$*" in *--check*) exit 0;; esac
     echo '{"role":"helper"}' > "$HIVELAN_HOME/config.json"
-    if [ "$scenario" = fresh ]; then kill -KILL "$PPID"; exit 1; fi
+    if [ "$scenario" = rollback_unpair ]; then
+      echo '{"role":"helper","main_id":"main","bound_sid":"first","web_port":0,"paused":true}' > "$HIVELAN_HOME/config.json"
+    fi
     if [ "$scenario" = init_error ]; then exit 1; fi ;;
   maintenance)
     if [ "$2" = on ] && [ "$scenario" = busy ]; then exit 1; fi
@@ -69,7 +85,8 @@ case "$1" in
       rm -f "$HOME/maint"
       if [ "$scenario" = accepted ] && [ ! -f "$HOME/interrupted" ]; then
         touch "$HOME/interrupted"
-        kill -KILL "$PPID"
+        # maintenance 经限时包装器执行，模拟安装器本身被强制结束。
+        kill -KILL "$(ps -o ppid= -p "$PPID" | tr -d ' ')"
         exit 1
       fi
     fi ;;
@@ -79,7 +96,10 @@ case "$1" in
       echo '{"role":"helper","paused":false,"mesh":false}' > "$HIVELAN_HOME/config.json"
     fi
     if [ "$scenario" = bootout ]; then exit 1; fi ;;
-  up) cmp "$HOME/build" "$HIVELAN_HOME/install-pending" || exit 1
+  up)
+    if [ "$scenario" = fresh ]; then kill -KILL "$PPID"; exit 1; fi
+    if [ "$scenario" = rollback_unpair ]; then exit 1; fi
+    cmp "$HOME/build" "$HIVELAN_HOME/install-pending" || exit 1
     cp "$HOME/build" "$HOME/live"
     touch "$HOME/maint"
     echo "<string>--install=$(cat "$HOME/build")</string>" > "$HOME/Library/LaunchAgents/dev.hivelan.agent.plist"
@@ -91,6 +111,7 @@ case "$1" in
     if [ "$scenario" = hung ] || [ "$scenario" = legacy_change ]; then exit 1; fi ;;
   status)
     build=$(cat "$HOME/live") || exit 1
+    if [ "$scenario" = busy ] && [ -f "$HIVELAN_HOME/install-stage" ]; then sleep 2.7; fi
     if [ "$2" = -build ]; then
       if [ "$scenario" = legacy ] && [ "$build" = old ]; then exit 2; fi
       echo "$build"
@@ -109,10 +130,22 @@ case "$1" in
 esac
 MOCK
   chmod +x "$HOME/mock"
+  if [ "$scenario" = invalid ]; then
+    if printf '%s\n' invalid | bash "$ROOT/scripts/install.sh" --invite-stdin > "$HOME/output"; then exit 1; fi
+    grep -q '检查没通过' "$HOME/output"
+    test ! -e "$HIVELAN_HOME/install-helper"
+    test ! -e "$HIVELAN_HOME/config.json"
+    echo "无效邀请未写帮手标记，通过"
+    continue
+  fi
   if [ "$scenario" != fresh ]; then
     cp "$HOME/mock" "$bin/hivelan"
     echo old > "$HIVELAN_HOME/config.json"
     if [ "$scenario" != stopped ]; then echo old > "$HOME/live"; echo original > "$plist"; fi
+  fi
+  if [[ "$scenario" = *_unpair ]]; then
+    cp "$base/old-client" "$bin/hivelan"
+    echo '{"role":"helper","main_id":"main","bound_sid":"first","web_port":0}' > "$HIVELAN_HOME/config.json"
   fi
   if [ "$scenario" = interrupted ]; then echo stage > "$HIVELAN_HOME/install-stage"; fi
   for i in 1 2 3 4 manual; do
@@ -143,6 +176,29 @@ MOCK
   if [ "$scenario" = normal ] || [ "$scenario" = fresh ]; then args+=(--invite-stdin); fi
   rc=0
   bash "$ROOT/scripts/install.sh" ${args[@]+"${args[@]}"} <<< sample > "$HOME/output" 2>&1 || rc=$?
+  if [[ "$scenario" = *_unpair ]]; then
+    test "$rc" != 0
+    cmp "$base/old-client" "$bin/hivelan"
+    test "$(sed -n '2p' "$HIVELAN_HOME/install-stage")" = replacing
+    grep -q '"main_id":"main"' "$HIVELAN_HOME/config.json"
+    if [ "$scenario" = rollback_unpair ]; then
+      grep -q '"paused":true' "$HIVELAN_HOME/config.json"
+      test "$(sed -n '13p' "$HIVELAN_HOME/install-stage")" = "$(shasum -a 256 < "$HIVELAN_HOME/config.json" | cut -d' ' -f1)"
+    fi
+    "$bin/hivelan" unpair > "$HOME/unpaired"
+    grep -q '已解除配对' "$HOME/unpaired"
+    if grep -q main_id "$HIVELAN_HOME/config.json"; then exit 1; fi
+    test ! -e "$HIVELAN_HOME/revoked"
+    cp "$HIVELAN_HOME/config.json" "$HOME/after"
+    if bash "$ROOT/scripts/install.sh" --recover > "$HOME/recover"; then exit 1; fi
+    grep -q '请复制给 AI' "$HOME/recover"
+    cmp "$HOME/after" "$HIVELAN_HOME/config.json"
+    test -f "$HIVELAN_HOME/install-stage"
+    test -f "$HIVELAN_HOME/install-pending"
+    test ! -e "$HOME/live"
+    echo "$scenario 旧版解绑保留，暂停恢复，通过"
+    continue
+  fi
   if [ "$scenario" = race ]; then
     other_rc=0
     wait "$other" || other_rc=$?
@@ -253,6 +309,29 @@ MOCK
   esac
   echo "$scenario 通过"
 done
+
+# 独立 init 在等输入时被结束。下个命令只回收已退出进程的锁。
+(
+  export HOME="$base/cli" HIVELAN_HOME="$base/cli/state"
+  lock="$HOME/.local/bin/.hivelan-install.lock"
+  mkdir -p "$HIVELAN_HOME" "$lock"
+  echo '{"role":"helper","web_port":0}' > "$HIVELAN_HOME/config.json"
+  "$base/client" doctor > "$HOME/doctor"
+  grep -q -- '--recover' "$HOME/doctor"
+  if grep -q 'hivelan up' "$HOME/doctor"; then exit 1; fi
+  rmdir "$lock"
+  mkfifo "$HOME/input"
+  exec 8<>"$HOME/input"
+  "$base/client" init --invite-stdin <&8 &
+  child=$!
+  for _ in $(seq 1 100); do [ ! -s "$lock/pid" ] || break; sleep 0.05; done
+  kill -KILL "$child"
+  wait "$child" 2>/dev/null || true
+  test "$(cat "$lock/pid")" = "$child"
+  "$base/client" init
+  test ! -e "$lock"
+)
+echo "独立命令中断后回收目录锁，通过"
 
 # 用真实客户端检查安装器传下来的系统锁。单独伪造环境变量不能放行。
 (

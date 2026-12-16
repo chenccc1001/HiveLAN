@@ -33,7 +33,7 @@ func installPhase() string {
 		return ""
 	}
 	lines := strings.Split(string(b), "\n")
-	if err != nil || len(lines) < 11 || lines[0] != "v2" || lines[1] == "" {
+	if err != nil || len(lines) < 11 || (lines[0] != "v2" && lines[0] != "v3") || lines[1] == "" {
 		return "unknown"
 	}
 	return lines[1]
@@ -50,6 +50,45 @@ func installPending() bool {
 		return false
 	}
 	return true
+}
+
+const lockHint = "另一个 HiveLAN 安装或命令可能正在进行。请等它结束再试。若仍提示，请复制给 AI：请在 HiveLAN 仓库运行 bash scripts/install.sh --recover，若无法确认锁的归属，请检查安装进程和 ~/.local/bin/.hivelan-install.lock，先不要删锁。"
+
+// 只在持有系统锁、确认旧进程不存在且 PID 没变时，才回收旧目录锁。
+func acquireSettingsDir(dir string) error {
+	if err := os.Mkdir(dir, 0700); !os.IsExist(err) {
+		return err
+	}
+	unknown := errors.New(lockHint)
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() {
+		return unknown
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "pid" {
+		return unknown
+	}
+	path := filepath.Join(dir, "pid")
+	info, err = os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return unknown
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return unknown
+	}
+	raw := strings.TrimSuffix(string(data), "\n")
+	pid, err := strconv.ParseInt(raw, 10, 32)
+	if err != nil || pid <= 0 || strconv.FormatInt(pid, 10) != raw || syscall.Kill(int(pid), 0) != syscall.ESRCH {
+		return unknown
+	}
+	if again, err := os.ReadFile(path); err != nil || string(again) != string(data) {
+		return unknown
+	}
+	if os.Remove(path) != nil || os.Remove(dir) != nil || os.Mkdir(dir, 0700) != nil {
+		return unknown
+	}
+	return nil
 }
 
 // 安装器把持锁的文件描述符 9 传给子命令。只认同一个文件和对应的安装阶段，
@@ -86,9 +125,9 @@ func lockSettings(command string) (func(), error) {
 		return nil, err
 	}
 	dir := filepath.Join(bin, ".hivelan-install.lock")
-	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil || os.Mkdir(dir, 0700) != nil {
+	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil || acquireSettingsDir(dir) != nil {
 		f.Close()
-		return nil, errors.New("另一个 HiveLAN 安装或命令可能正在进行，请等它结束再试")
+		return nil, errors.New(lockHint)
 	}
 	pid := filepath.Join(dir, "pid")
 	release := func() { os.Remove(pid); os.Remove(dir); f.Close() }
