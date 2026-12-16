@@ -119,6 +119,9 @@ func mcpHandle(req rpcReq) (any, map[string]any) {
 		}
 		text, err := mcpCall(p.Name, p.Arguments)
 		if err != nil {
+			if e, ok := err.(uncertainDispatch); ok {
+				return map[string]any{"content": []any{map[string]any{"type": "text", "text": e.Error()}}, "structuredContent": e, "isError": true}, nil
+			}
 			return map[string]any{"content": []any{map[string]any{"type": "text", "text": "Error: " + err.Error()}}, "isError": true}, nil
 		}
 		return map[string]any{"content": []any{map[string]any{"type": "text", "text": text}}}, nil
@@ -208,7 +211,10 @@ func mcpCall(name string, args json.RawMessage) (string, error) {
 			req.RequestID = "mcp-" + randHex(8)
 		}
 		var j Job
-		if err := c.call("POST", "/api/dispatch", req, &j); err != nil {
+		if err := c.dispatch(req, &j); err != nil {
+			if _, ok := err.(uncertainDispatch); ok {
+				return "", err
+			}
 			return "", fmt.Errorf("%v (request_id=%s; if you retry, reuse it)", err, req.RequestID)
 		}
 		where := map[string]string{"new": "a fresh empty folder", "repo": "a clone of " + j.Req.Repo, "project": "registered project " + j.Req.Project}[j.WorkKind]

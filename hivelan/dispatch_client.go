@@ -1,0 +1,65 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+)
+
+// 保留后台实际选中的电脑和全部回执字段，旧后台没给的才从原请求补。
+type uncertainDispatch map[string]any
+
+func (e uncertainDispatch) Error() string {
+	b, _ := json.Marshal(e)
+	return string(b)
+}
+
+func (e uncertainDispatch) withRequest(req DispatchRequest) error {
+	if e["request_id"] == nil {
+		e["request_id"] = req.RequestID
+	}
+	if e["computer"] == nil {
+		e["computer"] = or(req.Computer, "auto")
+	}
+	e["hint"] = "用同一个 request_id 再确认，不要换编号"
+	return e
+}
+
+func (c *localClient) dispatch(req DispatchRequest, j *Job) error {
+	missing := uncertainDispatch{"uncertain": true, "error": "没能收到完整回执，暂时无法确认是否已派出去"}
+	body, _ := json.Marshal(req)
+	r, err := http.NewRequest("POST", c.base+"/api/dispatch", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	r.Header.Set("X-HiveLAN-Token", c.token)
+	r.Header.Set("Content-Type", "application/json")
+	for k, v := range c.extra {
+		r.Header.Set(k, v)
+	}
+	resp, err := c.hc.Do(r)
+	if err != nil {
+		return missing.withRequest(req)
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return missing.withRequest(req)
+	}
+	var e uncertainDispatch
+	if json.Unmarshal(b, &e) == nil && e["uncertain"] == true {
+		return e.withRequest(req)
+	}
+	if resp.StatusCode != http.StatusOK {
+		if msg, ok := e["error"].(string); ok && msg != "" {
+			return fmt.Errorf("%s", msg)
+		}
+		return fmt.Errorf("%s", resp.Status)
+	}
+	if err := json.Unmarshal(b, j); err != nil || j.ID == "" {
+		return missing.withRequest(req)
+	}
+	return nil
+}

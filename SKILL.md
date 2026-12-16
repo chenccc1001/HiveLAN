@@ -25,9 +25,8 @@ description: 把活派到用户自己的另一台电脑上，用那台电脑的 
    再核对分支：`git -C ~/HiveLAN-src rev-parse --abbrev-ref HEAD` 应该是 `main`，不是就**停下来问用户**。
    然后 `git -C ~/HiveLAN-src pull --ff-only origin main`，再核对 `git -C ~/HiveLAN-src rev-parse HEAD` 和 `git -C ~/HiveLAN-src rev-parse origin/main` 完全一样，不一样就**停下来问用户**。
 2. 用户给了**邀请**（以 `HL1.` 开头的一长串，来自指挥电脑网页上复制的那句话）→ 这台是**帮手电脑**：
-   `printf '%s\n' '<邀请>' | bash ~/HiveLAN-src/scripts/install.sh --invite-stdin`
+   运行 `bash ~/HiveLAN-src/scripts/install.sh --invite-stdin`，用客户端的标准输入接口直接传入邀请并结束输入。不要把邀请拼进命令、写进文件或日志，也不要转发。客户端不支持单独传标准输入时，让用户在终端运行同一条命令，等提示后粘贴邀请（输入时不显示）。
    没有邀请 → 这台是**指挥电脑**：`bash ~/HiveLAN-src/scripts/install.sh`。指挥电脑就是用户平时用的这台：网页和用户的 AI 都在这台上。
-   手动安装时只运行 `bash ~/HiveLAN-src/scripts/install.sh --invite-stdin`，等提示后再粘贴邀请。把邀请直接写进 printf 命令仍可能留在终端历史中。邀请里含一次性的密钥：只用在这条安装命令里，不要写进文件、日志或别的地方，也不要转发。
 3. 第一次编译要几分钟，耐心等完。失败时脚本会尝试恢复原来的版本，并说明恢复结果；把最后几行原话和恢复结果用大白话告诉用户。常见原因：网络（让用户打开代理软件的"系统代理"再试）、邀请过期（让用户回指挥电脑的网页，点「重新生成」，把新的那句话再发过来）。
 4. 普通升级时，如果脚本提示原来已停止，告诉用户升级完成、仍保持停止，不要自行启动。其他情况装完运行 `~/.local/bin/hivelan status`，再告诉用户：
    - **指挥电脑**：「装好了。在打开的网页上点「添加第一台帮手电脑」，按步骤把第一台帮手电脑加进来。」

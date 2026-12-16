@@ -43,7 +43,9 @@ Your agent follows [`SKILL.md`](SKILL.md): it builds and installs HiveLAN, then 
 1. **On the new computer** — paste the sentence the page gives you (it contains a one-time invite) to that computer's agent. It installs itself.
 2. **Here** — click to open the sign-in page for the new computer (auto-discovered on the same Wi-Fi). Sign in with **the same network account you used on the main computer**.
 3. **Here** — its AI is usually already signed in; if not, you can authorize Codex from this computer (Claude and Antigravity need one sign-in on that computer).
-4. **Automatic** — a tiny test job runs; the step only turns green when the answer is correct.
+4. **Usually automatic** — a tiny test job runs; the step only turns green when the answer is correct.
+
+Setup is fastest when both computers are on the same Wi-Fi and the helper is signed in to Codex or Claude. The page will guide you through any extra steps. If Antigravity is the only agent installed, click the test button on the web page once and explicitly ask for Antigravity on future jobs.
 
 **Antigravity is experimental.** The full background workflow has yet to be tested. If you signed in to `agy` over SSH, the HiveLAN background service may miss that sign-in. Try running `agy` in Terminal on the helper itself, sign in, then click “重新检测” (check again) on the web page. If it still shows you as signed out, use Codex or Claude for now.
 
