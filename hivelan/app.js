@@ -60,6 +60,7 @@ let recheckAt = "";     // 上次点"重新检测"的时间（显示给用户看
 let celebrated = "";   // 已经为哪次加电脑刷新过任务
 // ---------- 角色和电脑分组 ----------
 const leaving = () => S.role === "helper" && (S.unpairing || S.bind === "unpairing");
+const listed = (id) => (S.helpers || []).some((h) => h.id === id); // 名单里有、但暂时核对不了权限的，也还是帮手（不用重装）
 function groups() {
   // 解除期间，上一轮负载不能让本机仍显示为正在接活。
   const cs = leaving() ? S.computers.map(c => c.self
@@ -72,7 +73,6 @@ function groups() {
     helpers = cs.filter((c) => c.self || c.member);
   } else {
     main = self;
-    const listed = (id) => (S.helpers || []).some((h) => h.id === id); // 名单里有、但暂时核对不了权限的，也还是帮手（不用重装）
     helpers = cs.filter((c) => !c.self && (c.member || listed(c.id)));
   }
   const others = cs.filter((c) => c !== main && !helpers.includes(c));
@@ -86,6 +86,11 @@ function meter(label, hive, other, right) {
     <div class="bar"><i class="hive" style="width:${hive.toFixed(1)}%"></i><i class="other" style="width:${other.toFixed(1)}%"></i></div></div>`;
 }
 // 配对和试跑共用一个巢格。收起引导不会把尚未试跑成功的电脑算作帮手。
+function dispatchRefused(c) {
+  return S.role === "main" && c?.online && !c.self && c.info && !c.info.paused &&
+      (c.member || listed(c.id)) && (!c.member || c.info.trusts_you === false) &&
+      !(P.active && P.paired?.id === c.id && P.test?.status !== "ok");
+}
 function connectionIssue(c) {
   const sources = [c];
   if (c?.self && S.role === "helper") sources.push(S);
@@ -93,6 +98,7 @@ function connectionIssue(c) {
   if (c?.id) sources.push(S.helpers?.find(h => h.id === c.id));
   if (sources.some(x => ["verify", "revoked"].includes(x?.bind))) return "需要重新连接";
   if (sources.some(x => x?.bind === "unknown")) return "请检查权限";
+  if (dispatchRefused(c)) return "已暂停派活";
   if (sources.some(x => x?.needs_upgrade)) return "需要升级";
   return "";
 }
@@ -251,12 +257,13 @@ function computerLabels() {
 }
 
 function agentStates(c) {
+  const paused = dispatchRefused(c);
   return (c?.info?.agents || []).filter(a => a.installed).map(a => {
     const sleep = !c.online || !ready(a);
     const working = !sleep && !(c.self && leaving()) && (workingAgents.get(c.id)?.has(a.name) ||
       (c.self && workingAgents.get("local")?.has(a.name)));
     const status = !c.online ? "离线" : !a.allowed ? "不开放" : a.logged_in === "no" ? "没登录" :
-      sleep ? "登录未确认" : working ? "干活中" : "闲着";
+      sleep ? "登录未确认" : working ? "干活中" : paused ? "已暂停派活" : "闲着";
     return { name: a.name, sleep, working, label: `${AGN[a.name] || a.name} ${status}` };
   });
 }

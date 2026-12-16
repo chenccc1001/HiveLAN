@@ -94,6 +94,7 @@ def scenes():
             for j, c in enumerate((a, b)):
                 c["info"]["display"] = s["helpers"][j]["name"] = "演示组长时间运行测试专用电脑" + chr(65+j)
         elif name == "pending":
+            s["install_id"] = "demo-install"
             s["unconfirmed"] = ["demo-request-001", "demo-request-002", "demo-request-003"]
             s["next_action"] = dict(kind="confirm", target=s["unconfirmed"][0],
                                     title="上个活可能已经在运行，先确认一下，避免重复派活。", button="帮我确认")
@@ -207,6 +208,12 @@ def check_state(page, name):
     actual = page.locator(".controls .btn:visible").all_inner_texts()
     assert actual == ([button] if button else []), (name, actual, button)
     assert hint in page.locator(".controls").inner_text(), (name, hint)
+    if name == "25-refused":
+        cell = page.locator(".node:not(.queen)")
+        for attr in ("title", "aria-label"):
+            label = cell.get_attribute(attr)
+            assert "已暂停派活" in label and "闲着" not in label, label
+        assert "已暂停派活" in page.locator("#fleet").inner_text()
     if name == "26-mixed":
         assert "需要升级" in page.locator("#fleet").inner_text()
     if name == "14-verify":
