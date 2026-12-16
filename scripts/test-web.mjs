@@ -201,6 +201,7 @@ function browser(t) {
     };
     for (const el of Object.values(nodes)) el.click = () => el.emit("click", { target: el });
     tab.window = tab;
+    tab.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} }); // 测试里当作"减少动画"
     tab.localStorage = storage(local, event => {
       for (const other of tabs) if (other !== tab)
         queue.push(() => other.emit("storage", { ...event, storageArea: other.localStorage }));
