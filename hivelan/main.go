@@ -671,7 +671,7 @@ func cmdDoctor() error {
 				case !a.Allowed:
 					info("这台电脑没开放 " + a.Name + " 给别的电脑用（设置文件里的 agents）")
 				case a.LoggedIn == "no":
-					ok(false, "", "本机 "+a.Name+" 没登录 → 先在终端里运行 "+a.Name+" 登录一次")
+					ok(false, "", "本机 "+a.Name+" 没登录 → 先在终端里运行 "+agentCmd[a.Name]+" 登录一次")
 				case a.LoggedIn == "unknown":
 					info("本机 " + a.Name + " 的登录状态查不出来，第一次派活时就知道了")
 				default:

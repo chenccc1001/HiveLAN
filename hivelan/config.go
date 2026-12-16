@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -103,7 +104,7 @@ func loadConfig() (*Config, error) { return loadConfigOpt(true) }
 
 // loadConfigOpt：create=false 时，没有设置文件也不新建、旧格式也不改写（安装前的检查用）。
 func loadConfigOpt(create bool) (*Config, error) {
-	cfg := &Config{ConfigData: ConfigData{Name: machineName(), Agents: allAgents, MaxJobs: 2, JobMins: 60, WebPort: 7788}}
+	cfg := &Config{ConfigData: ConfigData{Name: machineName(), Agents: slices.Clone(allAgents), MaxJobs: 2, JobMins: 60, WebPort: 7788}}
 	home, _ := os.UserHomeDir()
 	cfg.WorkDir = filepath.Join(home, "HiveLAN", "jobs")
 	b, err := os.ReadFile(configPath())
@@ -197,7 +198,7 @@ func (c *Config) migrate() bool {
 	}
 	if c.Schema < 6 {
 		if len(c.Agents) == 2 && c.Agents[0] == "codex" && c.Agents[1] == "claude" { // 还是老的默认值：把新支持的 Antigravity 也打开
-			c.Agents = append([]string{}, allAgents...)
+			c.Agents = slices.Clone(allAgents)
 		}
 	}
 	if c.Schema < 7 && c.Mesh {

@@ -317,12 +317,23 @@ func (i Info) agent(name string) *AgentInfo {
 	return nil
 }
 
+// 自动派活要先确认登录。手动指定电脑和 AI 时仍能试跑。
+func (i Info) ready(name string) (bool, string) {
+	if ok, why := i.usable(name); !ok {
+		return false, why
+	}
+	if i.agent(name).LoggedIn != "yes" {
+		return false, name + " 还没确认登录，请稍后再试"
+	}
+	return true, ""
+}
+
 // usable：这台电脑能不能接这个 agent 的活。理由用大白话，网页和 agent 都会看到。
 func (i Info) usable(name string) (bool, string) {
 	a := i.agent(name)
 	switch {
 	case !i.TrustsYou:
-		return false, "这台电脑还没允许你派活（在那台电脑的 HiveLAN 网页上点「允许」）"
+		return false, "这台电脑还不能接你的活，请在指挥电脑上打开 HiveLAN，检查两台电脑是否已配对"
 	case i.Paused:
 		return false, "暂停接活中"
 	case a == nil || !a.Installed:

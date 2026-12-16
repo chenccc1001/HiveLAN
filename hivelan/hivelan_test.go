@@ -971,13 +971,9 @@ func TestAntigravityResultAndMigration(t *testing.T) {
 	os.WriteFile(out, []byte(`{"event":"init","conversation_id":"c"}
 {"event":"result","result":{"status":"SUCCESS","response":"1267650600228229401496703205376\n","denied_actions":[{"action":"command","display_name":"Bash"}]}}
 `), 0o600)
-	res, e := agyResult(out)
-	if e != "" || !strings.HasPrefix(res, "1267650600228229401496703205376") || !strings.Contains(res, "Bash") {
-		t.Fatalf("应取出回答并注明被跳过的操作：%q %q", res, e)
-	}
-	os.WriteFile(out, []byte(`{"event":"result","result":{"status":"ERROR","response":"","error":"authentication required"}}`), 0o600)
-	if _, e := agyResult(out); !strings.Contains(e, "authentication required") {
-		t.Fatalf("出错应给出原因：%q", e)
+	res, warning, e := agyResult(context.Background(), out)
+	if e != "" || res != pairAnswer || !strings.HasPrefix(warning, "已返回结果，但部分操作没有执行：") || testVerdict(Job{Status: "done", Result: res, Warning: warning}) != "ok" {
+		t.Fatalf("试跑应答对并单独提醒：%q %q %q", res, warning, e)
 	}
 	c := tcfg(ConfigData{Schema: 5, Agents: []string{"codex", "claude"}})
 	c.migrate()

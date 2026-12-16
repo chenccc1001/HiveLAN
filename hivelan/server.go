@@ -272,8 +272,9 @@ func pick(cs []Computer, req *DispatchRequest) (Computer, string, error) {
 		where = "auto"
 	}
 	agents := []string{strings.ToLower(req.Agent)}
-	if req.Agent == "" || strings.EqualFold(req.Agent, "auto") {
-		agents = allAgents
+	autoAgent := req.Agent == "" || strings.EqualFold(req.Agent, "auto")
+	if autoAgent {
+		agents = []string{"codex", "claude"} // Antigravity 尚在试用，只在明确指定时使用
 	}
 	var pool []Computer
 	switch where {
@@ -341,8 +342,12 @@ func pick(cs []Computer, req *DispatchRequest) (Computer, string, error) {
 			why = append(why, short+"：没有登记项目 "+req.Project)
 			continue
 		}
+		check := c.Info.usable
+		if where == "auto" || autoAgent || req.AllowLocalFallback && c.Self {
+			check = c.Info.ready
+		}
 		for _, a := range agents {
-			if ok, reason := c.Info.usable(a); ok {
+			if ok, reason := check(a); ok {
 				cands = append(cands, cand{c, a, busyScore(c.Info)})
 				break
 			} else if len(agents) == 1 || a == agents[len(agents)-1] {
@@ -352,7 +357,7 @@ func pick(cs []Computer, req *DispatchRequest) (Computer, string, error) {
 	}
 	if len(cands) == 0 {
 		if where == "auto" && req.AllowLocalFallback {
-			req.Computer, req.AllowLocalFallback = "local", false
+			req.Computer = "local"
 			return pick(cs, req)
 		}
 		if len(pool) == 0 && where == "auto" {
