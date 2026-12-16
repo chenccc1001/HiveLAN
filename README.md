@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/hivelan-banner.svg" alt="HiveLAN" width="900" />
+  <img src="docs/assets/hivelan-banner.svg" alt="HiveLAN：蜂王指挥，工蜂一起干活" width="100%" />
 </p>
 
 <h3 align="center">让你的 Codex / Claude Code / Antigravity，把活派到另一台电脑上干。</h3>
@@ -74,10 +74,10 @@ Claude Code：      → 发现旧 MacBook 空闲、装着 Codex → 派过去 �
 
 ## ➕ 加一台电脑：4 步，每一步都告诉你"在哪做、为了什么"
 
-在网页上点「添加第一台帮手电脑」，跟着走就行。做完的步骤会**自动打勾、变灰**，你只需要盯着亮着的那一步。
+在网页上点「添加第一台帮手电脑」，跟着走就行。网页只展开**当前这一步**，上方显示已完成几步。
 
 <p align="center">
-  <img src="docs/assets/screen-adding.png" alt="加一台电脑：左边是你的电脑们和它们的占用，中间是连线图，右边是步骤" width="900" />
+  <img src="docs/assets/screen-adding.png" alt="加一台电脑：左边是蜂巢和电脑占用，右边是当前步骤" width="100%" />
 </p>
 
 | 步 | 在哪做 | 做什么 | 为了什么 |
@@ -89,14 +89,14 @@ Claude Code：      → 发现旧 MacBook 空闲、装着 Codex → 派过去 �
 
 两台在同一个 Wi-Fi、帮手已登录 Codex 或 Claude 时最快；其他情况网页会告诉你还需要做什么。只装 Antigravity 时，需要在网页手动点一次试跑，以后派活也要明确说用 Antigravity。
 
-再加一台，点「再叫一台电脑来帮忙」，还是这 4 步。左边会列出每台电脑装了哪些 AI、CPU 负载和内存，**橙色那段是 HiveLAN 派的活大约占的**（估算）。
+再加一台，点「再叫一台电脑来帮忙」，还是这 4 步。深色格里戴王冠的是指挥电脑（蜂王），旁边是帮手（工蜂）。工蜂脚下有蜂蜜，表示正在干活。「电脑占用」列出每台电脑能用的 AI，点「详细」可看 CPU 负载和内存。
 
 <a id="use"></a>
 
 ## 💬 加完之后：不用再打开网页
 
 <p align="center">
-  <img src="docs/assets/screen-done.png" alt="加好之后：直接对你的 AI 说话" width="900" />
+  <img src="docs/assets/screen-done.png" alt="手机上的蜂巢：一只工蜂在干活，另一只闲着" width="390" />
 </p>
 
 以后直接对你的 Codex / Claude / Antigravity 说话就行，比如：
