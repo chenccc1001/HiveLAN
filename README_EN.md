@@ -24,7 +24,7 @@
 
 ## Get started
 
-**You need:** two or more Macs (macOS only for now), Codex, Claude Code or Antigravity (the `agy` CLI) on the computer you use every day, and one of them signed in on each helper (Codex can be authorized from your computer in step 3).
+**You need:** two or more Macs (macOS only for now), Codex, Claude Code or Antigravity (experimental support via `agy`) on the computer you use every day, and one of them signed in on each helper (Codex can be authorized from your computer in step 3).
 
 Give this sentence to Codex, Claude Code or Antigravity on the computer you use every day:
 
@@ -41,9 +41,11 @@ Your agent follows [`SKILL.md`](SKILL.md): it builds and installs HiveLAN, then 
 <p align="center"><img src="docs/assets/screen-adding.png" alt="Adding a computer" width="900" /></p>
 
 1. **On the new computer** — paste the sentence the page gives you (it contains a one-time invite) to that computer's agent. It installs itself.
-2. **Here** — click to open the sign-in page for the new computer (auto-discovered on the same Wi-Fi).
+2. **Here** — click to open the sign-in page for the new computer (auto-discovered on the same Wi-Fi). Sign in with **the same network account you used on the main computer**.
 3. **Here** — its AI is usually already signed in; if not, you can authorize Codex from this computer (Claude and Antigravity need one sign-in on that computer).
 4. **Automatic** — a tiny test job runs; the step only turns green when the answer is correct.
+
+**Antigravity is experimental.** The full background workflow has yet to be tested. If you signed in to `agy` over SSH, the HiveLAN background service may miss that sign-in. Try running `agy` in Terminal on the helper itself, sign in, then click “重新检测” (check again) on the web page. If it still shows you as signed out, use Codex or Claude for now.
 
 Then just talk to your agent: *"run this on a helper computer"*, *"run the full test suite on the iMac"*, *"ask the other computer's Claude to review this independently"*.
 
@@ -55,6 +57,6 @@ Then just talk to your agent: *"run this on a helper computer"*, *"run the full 
 - Pairing uses a one-time, 30-minute invite that pairs exactly one computer, with mutual HMAC verification; the secret itself is not sent between computers — but **it is inside the sentence you copy**, so only give it to the new computer's agent.
 - Through HiveLAN's normal commands and APIs, a running remote job is blocked from dispatching, re-pairing or reconfiguring HiveLAN. This is HiveLAN's own restriction, not OS-level isolation: what files the agent can touch depends on that AI's own settings on that computer.
 - Networking is an embedded, open-source Tailscale node (tsnet): end-to-end encrypted, direct when possible, encrypted relay otherwise. HiveLAN has no server of its own.
-- Jobs run in fresh folders under `~/HiveLAN/jobs/`, registered project folders, or a git checkout of a given commit, using **that computer's own** Codex / Claude / Antigravity subscription.
+- Jobs run in fresh folders under `~/HiveLAN/jobs/`, registered project folders, or a git checkout of a given commit. Billing and usage limits follow the **AI account signed in on the computer doing the work**. Computers signed in to the same account share its limits.
 
-Early preview (v0.6), macOS only. Most docs are in Chinese for now. MIT licensed.
+Early preview (v0.6.4), macOS only. Most docs are in Chinese for now. MIT licensed.

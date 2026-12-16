@@ -12,12 +12,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
 var (
-	version = "0.6.3-dev"
+	version = "0.6.4-dev"
 	build   = "dev" // 安装脚本编译时填上（源码版本 + 时间），用来确认"跑起来的就是刚装的那个"
 )
 
@@ -211,22 +213,58 @@ func xmlEsc(s string) string {
 }
 
 func cmdDown() error {
-	uid := fmt.Sprint(os.Getuid())
-	_ = exec.Command("launchctl", "bootout", "gui/"+uid+"/"+launchLabel).Run()
-	if fileExists(plistPath()) {
-		if err := os.Remove(plistPath()); err != nil {
-			return err
+	target := fmt.Sprintf("gui/%d/%s", os.Getuid(), launchLabel)
+	// launchctl print 返回 113 表示服务未注册，其他错误不能当成已停止。
+	service := func() (bool, int, error) {
+		out, err := exec.Command("launchctl", "print", target).Output()
+		if err != nil {
+			if e, ok := err.(*exec.ExitError); ok && e.ExitCode() == 113 {
+				return false, 0, nil
+			}
+			return false, 0, errors.New("暂时查不到 HiveLAN 的开机启动状态，请稍后再试")
+		}
+		for _, line := range strings.Split(string(out), "\n") {
+			if value, ok := strings.CutPrefix(strings.TrimSpace(line), "pid = "); ok {
+				pid, err := strconv.Atoi(value)
+				if err != nil || pid <= 0 {
+					return false, 0, errors.New("认不出正在运行的 HiveLAN，请稍后再试")
+				}
+				return true, pid, nil
+			}
+		}
+		if strings.Contains(string(out), "state = running") {
+			return false, 0, errors.New("暂时查不到 HiveLAN 的进程编号，请稍后再试")
+		}
+		return true, 0, nil // 已注册但当前没有进程
+	}
+	registered, pid, err := service()
+	if err != nil {
+		return err
+	}
+	if registered {
+		if err := exec.Command("launchctl", "bootout", target).Run(); err != nil {
+			return fmt.Errorf("没能停下 HiveLAN，请稍后再试（%w）", err)
 		}
 	}
 	port := 7788
 	if cfg, err := loadConfigOpt(false); err == nil {
 		port = cfg.WebPort
 	}
-	for i := 0; i < 20 && portBusy(port); i++ { // 确认真的停下了
+	for i := 0; ; i++ {
+		registered, _, err = service()
+		if err != nil {
+			return err
+		}
+		if !registered && (pid == 0 || syscall.Kill(pid, 0) == syscall.ESRCH) && !portBusy(port) {
+			break
+		}
+		if i >= 20 {
+			return errors.New("还不能确认 HiveLAN 已停止。请在「活动监视器」查看 hivelan 是否仍在运行，稍后再试")
+		}
 		time.Sleep(500 * time.Millisecond)
 	}
-	if portBusy(port) {
-		return errors.New("没能停下：HiveLAN 后台还在运行（可能是手动启动的）。用「活动监视器」结束 hivelan，或重启电脑")
+	if err := os.Remove(plistPath()); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("没能取消开机自动运行（%w）", err)
 	}
 	fmt.Println("已停止，开机不再自动运行。（登录状态和设置还在 ~/.hivelan，下次 hivelan up 不用重新登录）")
 	return nil
