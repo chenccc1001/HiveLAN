@@ -55,7 +55,6 @@ type Daemon struct {
 	expiredAt   time.Time                       // 指挥电脑：上一个邀请过期作废的时间（网页据此说明"邀请过期了"）
 	testMu      sync.Mutex                      // 试跑一次只处理一个请求
 	meshBlocked atomic.Bool                     // 用户关了互派（或发现旧授权）：这次运行里不再下发"开着"，存没存上都一样
-	bindMu      sync.Mutex                      // 加帮手（握手完成）和移除帮手：一次只做一件，记录和设置的先后不会交错
 	meshMu      sync.Mutex                      // 开关互派、自动关闭、重试保存：一次只做一件
 	closeVer    atomic.Int64                    // 关闭名单用的版本号（比这里和已知帮手的都高）：设置存不上时也能让帮手收下
 	chal        map[string]pairChal             // 帮手：配对握手进行到一半的
@@ -152,9 +151,13 @@ func (d *Daemon) loop() {
 			if !wasLoggedIn {
 				log.Printf("已登录：%s", st.Account)
 			}
-			d.node.RefreshPeers(ctx)
-			if d.beginOperation() {
-				d.pairTick(ctx)
+			before := d.cfg.snapshot()
+			if d.node.RefreshPeers(ctx) && d.beginOperation() {
+				// 刷新和补发不共享超时，每台帮手从实际发起请求时计时。
+				if before.Role == "main" {
+					d.reconcileHelpers(context.Background(), before)
+				}
+				d.pairTick(context.Background())
 				d.endOperation()
 			}
 		}
@@ -202,6 +205,8 @@ func (d *Daemon) peerHandler() http.Handler {
 			writeErr(w, 400, "请求格式不对")
 			return
 		}
+		sid := r.Header.Get(bindingHeader)
+		c.expectedSID = &sid
 		j, err := d.jobs.SubmitGeneration(req, c, localInfo(d.cfg, d.jobs, d.node.Status().SelfID, &c), r.Header.Get(generationHeader))
 		if err != nil {
 			writeErr(w, 409, err.Error())
@@ -315,6 +320,7 @@ type Computer struct {
 	Info         *Info     `json:"info,omitempty"`
 	Error        string    `json:"error,omitempty"`
 	LatencyMs    int64     `json:"latency_ms"`
+	Candidate    string    `json:"candidate_sid,omitempty"`
 	Member       bool      `json:"member"` // 本机能不能往它派活（指挥电脑：它是我的帮手；帮手：它是同组帮手）
 	NeedsUpgrade bool      `json:"needs_upgrade,omitempty"`
 	Bind         string    `json:"bind,omitempty"` // 指挥电脑：名单里的帮手 ok / revoked（旧配对失效，要重新加）/ unknown（暂时核对不了，不用重装）
@@ -333,10 +339,19 @@ func (d *Daemon) computers() []Computer {
 	for _, p := range d.node.Peers() {
 		seen[p.ID] = true
 		c := Computer{ID: p.ID, Name: p.Name, Online: p.Online, Stale: p.Stale, Info: p.Info, Error: p.Error,
-			LatencyMs: p.LatencyMs, Member: d.cfg.canDispatchTo(p.ID), Updated: p.Updated}
-		if st.Role == "main" && inList(st.Helpers, p.ID) {
-			c.Bind = bindName(helperState(p.ID, sidOf(st.Helpers, p.ID)))
+			LatencyMs: p.LatencyMs, Updated: p.Updated}
+		if st.Role != "main" {
+			c.Member = d.cfg.canDispatchTo(p.ID)
+		} else if inList(st.Helpers, p.ID) {
+			sid := sidOf(st.Helpers, p.ID)
+			state := helperState(p.ID, sid)
+			if state == bindOK && p.Online && !p.Stale && !matchesBinding(sid, p.Info) {
+				state = bindVerify
+			}
+			c.Bind = bindName(state)
+			c.Member = state == bindOK
 			c.NeedsUpgrade = d.needsUpgrade(st, p)
+			c.Candidate = replacementSID(st, p.ID)
 		}
 		out = append(out, c)
 	}
@@ -344,7 +359,7 @@ func (d *Daemon) computers() []Computer {
 		for _, h := range st.Helpers {
 			if !seen[h.ID] {
 				state := helperState(h.ID, h.SID)
-				out = append(out, Computer{ID: h.ID, Name: h.Name, Member: state == bindOK, Bind: bindName(state), NeedsUpgrade: d.needsUpgrade(st, &PeerView{ID: h.ID}), Error: "暂时不在线"})
+				out = append(out, Computer{ID: h.ID, Name: h.Name, Candidate: replacementSID(st, h.ID), Member: state == bindOK, Bind: bindName(state), NeedsUpgrade: d.needsUpgrade(st, &PeerView{ID: h.ID}), Error: "暂时不在线"})
 			}
 		}
 	}
@@ -414,12 +429,16 @@ func pick(cs []Computer, req *DispatchRequest) (Computer, string, error) {
 	var why []string
 	for _, c := range pool {
 		short := strings.TrimPrefix(c.Name, hostPrefix)
-		if !c.Online || c.Info == nil {
+		if !c.Online || c.Stale || c.Info == nil {
 			why = append(why, short+"：不在线")
 			continue
 		}
 		if c.Info.Role == "main" {
 			why = append(why, short+"：是指挥电脑，只派活、不接活")
+			continue
+		}
+		if c.Bind == "verify" {
+			why = append(why, short+"："+errBindingChanged.Error())
 			continue
 		}
 		if !c.Self && !c.Member {
@@ -462,14 +481,15 @@ func pick(cs []Computer, req *DispatchRequest) (Computer, string, error) {
 }
 
 type relayLogin struct {
-	PairedID string    `json:"paired_id"`
-	SID      string    `json:"sid"`
-	Agent    string    `json:"agent"`
-	URL      string    `json:"url"`
-	Code     string    `json:"code"`
-	At       time.Time `json:"at"`
+	PairedID string `json:"paired_id"`
+	SID      string `json:"sid"`
+	Agent    string `json:"agent"`
+	loginReply
 }
 
+var errBindingChanged = errors.New("配对编号对不上，已暂停派活，请重新连接这台帮手")
+
+const bindingHeader = "X-HiveLAN-Bound-SID"
 const generationHeader = "X-HiveLAN-Request-Generation"
 
 // sentRec：一个 request_id 第一次派出去的样子。
@@ -630,6 +650,9 @@ func (d *Daemon) dispatch(ctx context.Context, req DispatchRequest) (Job, error)
 		}
 	}
 	j, err := d.submitGeneration(ctx, rec.Computer, req, rec.Generation)
+	if retry && errors.Is(err, errBindingChanged) {
+		return Job{}, fmt.Errorf("%v%w", err, errMaybeSent)
+	}
 	if retry && err != nil && !errors.Is(err, errMaybeSent) {
 		// 本次被拒绝不能证明上一次没有接单。仍占着这个编号，直接走查单作废协议。
 		out, _ := d.confirmKnown(ctx, req.RequestID, rec)
@@ -956,6 +979,30 @@ func (d *Daemon) askPeer(ctx context.Context, computer, rid string, void bool, g
 	return Job{}, false, errors.New(p.Name + " 说不清楚（可能是老版本，或者它的记录有问题）")
 }
 
+// 发送正文前重新问一次，防止帮手在上轮轮询后恢复成旧版本和旧配对。
+// 网络往返不占设置锁，回来后再核实本机仍允许派给这次配对。
+func (d *Daemon) dispatchSID(ctx context.Context, p *PeerView) (string, error) {
+	sid, ok := d.cfg.dispatchBinding(p.ID)
+	if !ok {
+		return "", errors.New("那台电脑已经不在你的组里了")
+	}
+	if sid == "" {
+		return "", nil // 帮手之间互派
+	}
+	if !matchesBinding(sid, p.Info) {
+		return "", errBindingChanged
+	}
+	var live Info
+	if err := getJSON(ctx, d.dispatchClient(6*time.Second), "http://"+p.Addr+"/peer/info", &live); err != nil {
+		return "", errors.New("暂时核对不了帮手的配对，请等它上线后重试")
+	}
+	current, ok := d.cfg.dispatchBinding(p.ID)
+	if !ok || current != sid || !matchesBinding(sid, &live) || live.ID != p.ID {
+		return "", errBindingChanged
+	}
+	return sid, nil
+}
+
 // submitTo：把活交给指定的电脑（"local" 是本机）。
 func (d *Daemon) submitTo(ctx context.Context, computer string, req DispatchRequest) (Job, error) {
 	return d.submitGeneration(ctx, computer, req, "")
@@ -967,15 +1014,19 @@ func (d *Daemon) submitGeneration(ctx context.Context, computer string, req Disp
 		j.ComputerID = "local"
 		return j, err
 	}
-	if !d.cfg.canDispatchTo(computer) {
-		return Job{}, errors.New("那台电脑已经不在你的组里了")
-	}
 	p, err := d.node.PeerByID(computer) // 只按稳定编号：原来那台不在了就报错，不会发给名字相同的别的电脑
-	if err != nil || p.ID != computer || !d.cfg.canDispatchTo(p.ID) {
+	if err != nil || p.ID != computer || !p.Online || p.Stale {
 		return Job{}, errors.New("现在找不到那台电脑，活没有发出去：等它上线后用同一个 request_id 再试")
+	}
+	sid, err := d.dispatchSID(ctx, p)
+	if err != nil {
+		return Job{}, err
 	}
 	body, _ := json.Marshal(req.JobRequest)
 	hreq, _ := http.NewRequestWithContext(ctx, "POST", "http://"+p.Addr+"/peer/jobs", bytes.NewReader(body))
+	if sid != "" {
+		hreq.Header.Set(bindingHeader, sid)
+	}
 	hreq.Header.Set(generationHeader, generation)
 	hreq.Header.Set("Content-Type", "application/json")
 	hreq.Header.Set("X-HiveLAN-Peer", "1")
@@ -1300,6 +1351,18 @@ func (d *Daemon) localHandler() http.Handler {
 		http.Redirect(w, r, "/#k="+k, http.StatusSeeOther)
 	})
 	mux.HandleFunc("POST /api/maintenance", d.maintenanceHandler)
+	mux.HandleFunc("POST /api/reset-pairings", func(w http.ResponseWriter, r *http.Request) {
+		if d.token == "" || r.Header.Get("X-HiveLAN-Token") != d.token {
+			writeErr(w, 403, "只有本机命令行可以重置配对")
+			return
+		}
+		if err := d.resetPairings(); err != nil {
+			writeErr(w, 409, err.Error())
+			return
+		}
+		d.stopLogin()
+		writeJSON(w, 200, true)
+	})
 	mux.HandleFunc("POST /api/ticket", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-HiveLAN-Token") != d.token { // 只有命令行（能读口令文件的本人）能要票据
 			writeErr(w, 401, "缺少本机口令")
@@ -1324,15 +1387,24 @@ func (d *Daemon) localHandler() http.Handler {
 	})
 	mux.HandleFunc("POST /api/pair/new", func(w http.ResponseWriter, r *http.Request) {
 		var q struct {
-			SID string `json:"sid"` // 网页看到的邀请（没有就是空）
+			SID      string `json:"sid"` // 网页看到的邀请（没有就是空）
+			TargetID string `json:"target_id"`
 		}
-		_ = json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&q)
-		// 双击、或另一个标签页刚生成了一个：不覆盖，直接给回刚生成的那个
-		if _, err := d.newPair(q.SID); err != nil && !errors.Is(err, errJustMade) {
+		if json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&q) != nil {
+			writeErr(w, 400, "请刷新网页，核对邀请目标")
+			return
+		}
+		rec, err := d.newPair(q.SID, q.TargetID)
+		if err != nil {
 			writeErr(w, 409, err.Error())
 			return
 		}
-		writeJSON(w, 200, d.pairView(r.Context()))
+		view := d.pairView(r.Context())
+		if view["sid"] != rec.SID {
+			writeErr(w, 409, errStalePage.Error())
+			return
+		}
+		writeJSON(w, 200, view)
 	})
 	mux.HandleFunc("POST /api/pair/cancel", func(w http.ResponseWriter, r *http.Request) {
 		var q struct {
@@ -1399,10 +1471,7 @@ func (d *Daemon) localHandler() http.Handler {
 		writeJSON(w, 200, map[string]any{"ok": true, "pending": d.groupPending(d.cfg.snapshot())})
 	})
 	mux.HandleFunc("POST /api/pair/agent-login", func(w http.ResponseWriter, r *http.Request) {
-		var q struct {
-			Agent string `json:"agent"`
-			SID   string `json:"sid"`
-		}
+		var q loginRequest
 		_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&q)
 		rec := d.currentPair()
 		if rec == nil || rec.PairedID == "" {
@@ -1422,10 +1491,14 @@ func (d *Daemon) localHandler() http.Handler {
 			writeErr(w, 404, err.Error())
 			return
 		}
-		var out struct {
-			URL  string `json:"url"`
-			Code string `json:"code"`
+		// 已经给网页显示过这次配对的验证码，再点就是明确要求重新授权。
+		d.mu.Lock()
+		if l := d.relay; l != nil && l.PairedID == rec.PairedID && l.SID == rec.SID {
+			q.Renew = true
+			d.relay = nil
 		}
+		d.mu.Unlock()
+		var out loginReply
 		ctx, cancel := context.WithTimeout(r.Context(), loginStartWait+15*time.Second)
 		defer cancel()
 		if err := d.peerPost(ctx, p, "/peer/agent-login", q, &out, loginStartWait+10*time.Second); err != nil {
@@ -1436,22 +1509,31 @@ func (d *Daemon) localHandler() http.Handler {
 			writeErr(w, 502, "那台电脑给的登录网址不对")
 			return
 		}
+		if out.Expires.IsZero() {
+			writeErr(w, 409, "请先升级那台帮手，再重新授权")
+			return
+		}
+		if !time.Now().Before(out.Expires) {
+			writeErr(w, 409, "验证码已过期，请重新授权")
+			return
+		}
 		d.mu.Lock()
-		d.relay = &relayLogin{PairedID: rec.PairedID, SID: rec.SID, Agent: q.Agent, URL: out.URL, Code: out.Code, At: time.Now()}
+		d.relay = &relayLogin{PairedID: rec.PairedID, SID: rec.SID, Agent: q.Agent, loginReply: out}
 		d.mu.Unlock()
 		writeJSON(w, 200, out)
 	})
 	mux.HandleFunc("POST /api/helpers/remove", func(w http.ResponseWriter, r *http.Request) {
 		var q struct {
-			ID  string `json:"id"`
-			SID string `json:"sid"` // 网页看到的那次配对：它重新配过对的话，旧网页删不掉新的
+			Candidate string `json:"candidate_sid"`
+			ID        string `json:"id"`
+			SID       string `json:"sid"` // 网页看到的那次配对：它重新配过对的话，旧网页删不掉新的
 		}
 		if json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&q) != nil || q.ID == "" {
 			writeErr(w, 400, "请求格式不对")
 			return
 		}
-		if err := d.removeHelper(r.Context(), q.ID, true, q.SID); errors.Is(err, errStalePage) {
-			writeErr(w, 409, "这台电脑刚刚重新配过对：刷新页面再看")
+		if err := d.removeHelper(r.Context(), q.ID, true, q.SID, q.Candidate); errors.Is(err, errStalePage) {
+			writeErr(w, 409, "这台电脑的配对正在变化，请刷新页面再看")
 			return
 		} else if err != nil {
 			writeErr(w, 500, err.Error())
@@ -1462,23 +1544,13 @@ func (d *Daemon) localHandler() http.Handler {
 	for _, path := range []string{"/api/unpair", "/api/invite/cancel", "/api/unpair/legacy"} {
 		mux.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) {
 			legacy := path == "/api/unpair/legacy"
-			var q struct {
-				MainID string  `json:"main_id"`
-				SID    *string `json:"sid"` // 旧配对也要明确传空串，漏传或 null 不算核对过
-			}
+			var q leaveRequest
 			b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1024))
 			if err != nil || json.Unmarshal(b, &q) != nil || q.MainID == "" || q.SID == nil || (*q.SID == "") != legacy {
 				writeErr(w, 400, "请刷新网页，核对当前配对或邀请")
 				return
 			}
-			if legacy {
-				// 核对和解除共用设置锁，旧页面不能解除刚换好的配对。
-				err = d.unpairIf(func(c *ConfigData) bool {
-					return c.MainID == q.MainID && c.BoundSID == ""
-				}, manualUnpair)
-			} else {
-				err = d.leave(unpairRequest{q.MainID, *q.SID}, path == "/api/invite/cancel")
-			}
+			err = d.leave(q, path == "/api/invite/cancel")
 			if errors.Is(err, errNotMain) {
 				err = errors.New("配对刚刚变了：刷新网页再看看")
 			}
@@ -1786,7 +1858,7 @@ func (d *Daemon) pairView(ctx context.Context) map[string]any {
 		out["test"] = map[string]any{"status": "queued", "agent": rec.TestAgent}
 	}
 	d.mu.Lock()
-	if l := d.relay; l != nil && l.PairedID == rec.PairedID && l.SID == rec.SID && time.Since(l.At) < 15*time.Minute {
+	if l := d.relay; l != nil && l.PairedID == rec.PairedID && l.SID == rec.SID && time.Now().Before(l.Expires) {
 		out["login"] = *l
 	}
 	d.mu.Unlock()

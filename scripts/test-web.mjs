@@ -52,6 +52,7 @@ class Server {
         return reply({ role: "main", net: { state: "running" }, helpers: [helper],
           computers: [{ id: "main", self: true, online: true, name: "主力机" }, helper],
           unconfirmed: this.unconfirmed(), ...this.status });
+      case "POST /api/helpers/remove":
       case "POST /api/unpair":
       case "POST /api/unpair/legacy":
       case "POST /api/invite/cancel":
@@ -72,7 +73,7 @@ class Server {
         return reply({ ok: true });
       case "POST /api/pair/new":
         if (q.sid !== (this.pair.sid || "")) break;
-        this.pair = { active: true, sid: "B", say: "新邀请 B", expires: new Date(Date.now() + 1800000) };
+        this.pair = { active: true, sid: "B", target_id: q.target_id, say: "新邀请 B", expires: new Date(Date.now() + 1800000) };
         return reply(this.pair);
       case "POST /api/dispatch": {
         const id = q.request_id;
@@ -438,6 +439,7 @@ for (const source of ["status", "pair"]) {
       } else {
         assert.equal(view.match(/<button/g)?.length, 1);
         await a.action("reconnect");
+        assert.equal(server.pair.target_id, helper.id);
         assert.match(a.nodes.right.innerHTML, /新邀请 B/);
       }
     });
@@ -449,6 +451,7 @@ test("没有引导时也能从名单直接重新邀请", async t => {
   server.status.computers = [{ ...helper, member: false, bind: "revoked" }];
   const a = await open();
   await a.action("reconnect");
+  assert.equal(server.pair.target_id, helper.id);
   assert.match(a.nodes.right.innerHTML, /新邀请 B/);
 });
 
@@ -483,12 +486,23 @@ test("解除中优先于旧负载和等待配对，不能重复解除", async t 
   }
 });
 
-test("有候选邀请时解除现有配对仍用绑定编号", async t => {
+test("收到替换邀请时优先等确认，旧配对有无编号都不提示清理或派活", async t => {
+  const { open, server } = browser(t);
+  for (const sid of ["bound", ""]) {
+    server.status = { ...bound, bound_sid: sid, bind: sid ? "ok" : "verify",
+      invite_main_id: bound.main_id, invite_sid: "new", awaiting: true };
+    const a = await open();
+    assert.match(a.nodes.right.innerHTML, /已收到新邀请，回指挥电脑等待确认/);
+    assert.doesNotMatch(a.nodes.right.innerHTML + a.nodes.groupList.innerHTML, /直接对 AI|清理旧配对|解除配对|✓/);
+  }
+});
+
+test("有候选邀请时解除现有配对核对两份编号", async t => {
   const { open, server } = browser(t);
   server.status = { ...bound, ...invite };
   const a = await open();
   await a.action("unpair", "groupList");
-  assert.deepEqual(server.leaves, [{ path: "/api/unpair", body: { main_id: "main", sid: "bound" } }]);
+  assert.deepEqual(server.leaves, [{ path: "/api/unpair", body: { main_id: "main", sid: "bound", ...invite } }]);
 });
 
 for (const panel of ["right", "groupList"]) {
@@ -526,7 +540,7 @@ for (const panel of ["right", "groupList"]) {
     assert.deepEqual(server.leaves, []);
     a.confirm = () => true;
     await a.action("legacyUnpair", panel);
-    assert.deepEqual(server.leaves, [{ path: "/api/unpair/legacy", body: { main_id: "main", sid: "" } }]);
+    assert.deepEqual(server.leaves, [{ path: "/api/unpair/legacy", body: { main_id: "main", sid: "", ...invite } }]);
   });
 }
 
@@ -566,4 +580,12 @@ test("已确认关闭的旧帮手不挡住添加电脑，升级提醒保留在�
   assert.match(a.nodes.right.innerHTML, /data-act="start"/);
   await a.nodes.advBtn.click();
   assert.match(a.nodes.advSheet.innerHTML, /请先升级/);
+});
+
+test("移除帮手带上页面看到的换绑编号", async t => {
+  const { open, server } = browser(t);
+  server.status = { helpers: [{ ...helper, sid: "old" }], computers: [{ ...helper, candidate_sid: "new" }] };
+  const a = await open();
+  await a.action("removeHelper", "groupList");
+  assert.deepEqual(server.leaves, [{ path: "/api/helpers/remove", body: { id: helper.id, sid: "old", candidate_sid: "new" } }]);
 });

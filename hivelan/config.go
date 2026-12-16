@@ -32,24 +32,26 @@ type Invite struct {
 
 // PairRecord：指挥电脑上正在进行的"加一台电脑"。写在设置文件里，后台重启也不丢。
 type PairRecord struct {
-	SID         string    `json:"sid"`
-	Secret      string    `json:"secret"`
-	Created     time.Time `json:"created"`
-	Expires     time.Time `json:"expires"`
-	CandidateID string    `json:"candidate_id,omitempty"` // 已经证明自己有邀请密钥的那台（一个邀请只认一台）
-	PairedID    string    `json:"paired_id,omitempty"`
-	PairedName  string    `json:"paired_name,omitempty"`
-	TestRequest string    `json:"test_request,omitempty"`
-	TestAttempt int       `json:"test_attempt,omitempty"`
-	TestID      string    `json:"test_id,omitempty"`
-	TestAgent   string    `json:"test_agent,omitempty"`  // 这次试跑用哪个 AI
-	TestErr     string    `json:"test_err,omitempty"`    // 这次试跑没派出去的原因（网页据此给"再试一次"）
-	TestAt      time.Time `json:"test_at,omitempty"`     // 这次试跑开始派的时间（派到一半后台重启了，过一会儿自动用同一个编号补派）
-	TestUnsure  bool      `json:"test_unsure,omitempty"` // 试跑派出去了但没收到回执：对方可能已经在跑，只能用同一个编号追认，不能换 AI 再派
-	TestPassed  bool      `json:"test_passed,omitempty"` // 试跑已经通过（记下来：那台关机后也不会又显示没完成）
-	TestWarn    string    `json:"test_warn,omitempty"`   // 试跑通过时带回来的警告（比如有操作被跳过）
-	TestResult  string    `json:"test_result,omitempty"` // 试跑通过时的回答
-	Hidden      bool      `json:"hidden,omitempty"`      // 用户在第 3/4 步点了"以后再继续"：引导先收起，首页留一个"继续设置"
+	TargetID     string    `json:"target_id,omitempty"`
+	RemovalFloor int       `json:"removal_floor,omitempty"` // 发邀请时撤销文件的最后一行，防止恢复移除之前的邀请
+	SID          string    `json:"sid"`
+	Secret       string    `json:"secret"`
+	Created      time.Time `json:"created"`
+	Expires      time.Time `json:"expires"`
+	CandidateID  string    `json:"candidate_id,omitempty"` // 已经证明自己有邀请密钥的那台（一个邀请只认一台）
+	PairedID     string    `json:"paired_id,omitempty"`
+	PairedName   string    `json:"paired_name,omitempty"`
+	TestRequest  string    `json:"test_request,omitempty"`
+	TestAttempt  int       `json:"test_attempt,omitempty"`
+	TestID       string    `json:"test_id,omitempty"`
+	TestAgent    string    `json:"test_agent,omitempty"`  // 这次试跑用哪个 AI
+	TestErr      string    `json:"test_err,omitempty"`    // 这次试跑没派出去的原因（网页据此给"再试一次"）
+	TestAt       time.Time `json:"test_at,omitempty"`     // 这次试跑开始派的时间（派到一半后台重启了，过一会儿自动用同一个编号补派）
+	TestUnsure   bool      `json:"test_unsure,omitempty"` // 试跑派出去了但没收到回执：对方可能已经在跑，只能用同一个编号追认，不能换 AI 再派
+	TestPassed   bool      `json:"test_passed,omitempty"` // 试跑已经通过（记下来：那台关机后也不会又显示没完成）
+	TestWarn     string    `json:"test_warn,omitempty"`   // 试跑通过时带回来的警告（比如有操作被跳过）
+	TestResult   string    `json:"test_result,omitempty"` // 试跑通过时的回答
+	Hidden       bool      `json:"hidden,omitempty"`      // 用户在第 3/4 步点了"以后再继续"：引导先收起，首页留一个"继续设置"
 }
 
 // ConfigData 是写进设置文件的全部内容。
@@ -84,7 +86,8 @@ type ConfigData struct {
 	Pair        *PairRecord         `json:"pair,omitempty"`       // 指挥电脑：正在加的电脑
 	RepoURL     string              `json:"repo_url,omitempty"`   // 安装来源（用来生成"帮我装"那句话）
 
-	Schema int `json:"schema,omitempty"` // 设置文件格式版本
+	PairReset string `json:"pair_reset,omitempty"` // 仅在撤销文件损坏并主动重置后使用
+	Schema    int    `json:"schema,omitempty"`     // 设置文件格式版本
 }
 
 type Config struct {
@@ -150,6 +153,14 @@ func loadConfigOpt(create bool) (*Config, error) {
 	}
 	if cfg.Projects == nil {
 		cfg.Projects = map[string]string{}
+	}
+	// 恢复重置前的设置时不沿用其中任何配对、候选邀请或互派授权。
+	if m, err := revoked(); err == nil && m["reset"] && !m["reset "+cfg.PairReset] {
+		for key := range m {
+			if id, ok := strings.CutPrefix(key, "reset "); ok {
+				cfg.resetPairings(id)
+			}
+		}
 	}
 	cfg.recoverUnpair()
 	return cfg, nil
@@ -299,15 +310,6 @@ func (c *Config) agentAllowed(name string) bool {
 // 帮手：配对好之后，接指挥电脑和同组帮手的活；也能派给同组帮手（不能派给指挥电脑）。
 // 没配对的帮手、还没决定角色的电脑：不接任何活。
 
-func sidOfList(l []TrustedDevice, id string) string {
-	for _, t := range l {
-		if t.ID == id {
-			return t.SID
-		}
-	}
-	return ""
-}
-
 func inList(l []TrustedDevice, id string) bool {
 	for _, t := range l {
 		if t.ID == id {
@@ -332,19 +334,31 @@ func (c *Config) canAcceptLocked(id string) bool {
 	return id == c.MainID || (c.meshLive() && inList(c.Group, id))
 }
 
+// 是否仍是这次配对，只看帮手实际报告的身份，与互派协议版本无关。
+func matchesBinding(sid string, i *Info) bool {
+	return sid != "" && i != nil && i.YourHelper && i.BoundSID == sid
+}
+
 // canDispatchTo：这台电脑能不能往 id 派活。
 func (c *Config) canDispatchTo(id string) bool {
+	_, ok := c.dispatchBinding(id)
+	return ok
+}
+
+// 指挥电脑派活时还要核对配对编号。帮手之间只按互派名单授权。
+func (c *Config) dispatchBinding(id string) (string, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	switch {
 	case id == "":
-		return false
+		return "", false
 	case c.Role == "main":
-		return inList(c.Helpers, id) && !helperRevoked(id, sidOfList(c.Helpers, id))
+		sid := sidOf(c.Helpers, id)
+		return sid, sid != "" && !helperRevoked(id, sid)
 	case c.bindLiveLocked():
-		return c.meshLive() && inList(c.Group, id)
+		return "", c.meshLive() && inList(c.Group, id)
 	}
-	return false
+	return "", false
 }
 
 // meshLeaseFor：帮手之间互相派活的授权有效期。指挥电脑在线时会定期续；联系不上指挥电脑超过这么久，帮手之间就停止互派。

@@ -202,8 +202,9 @@ func (n *Node) poll(ctx context.Context) {
 
 // Caller 是经过核验的请求方。
 type Caller struct {
-	ID   string // 稳定编号
-	Name string
+	ID          string // 稳定编号
+	Name        string
+	expectedSID *string // 网络接活时必填，空字符串表示发送方没有带配对编号
 }
 
 // identify：对方必须和本机是同一个账号的普通设备（不是标签设备、不是别人共享进来的设备）。
@@ -231,14 +232,14 @@ func (n *Node) ListenPeers() (net.Listener, error) {
 }
 
 // RefreshPeers 找出网络里所有同账号的 hivelan 电脑，并向每台要最新情况。
-func (n *Node) RefreshPeers(ctx context.Context) {
+func (n *Node) RefreshPeers(ctx context.Context) bool {
 	lc := n.client()
 	if lc == nil || !n.LoggedIn() {
-		return
+		return false
 	}
 	st, err := lc.Status(ctx)
 	if err != nil || st.Self == nil {
-		return
+		return false
 	}
 	type found struct {
 		id, host, addr string
@@ -298,6 +299,7 @@ func (n *Node) RefreshPeers(ctx context.Context) {
 		}
 	}
 	n.mu.Unlock()
+	return ctx.Err() == nil
 }
 
 func shortID(id string) string {
