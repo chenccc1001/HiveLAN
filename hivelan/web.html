@@ -178,7 +178,8 @@
   .atip { background: #eef0ff; border-radius: 10px; padding: 10px 12px; margin: 12px 0 0 36px; font-size: 12.5px; }
   .sub2 { color: var(--ink2); font-size: 12.5px; }
   .acard .btn { white-space: nowrap; flex: none; }
-  .pend { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #fff7e6; color: #8a5a00; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  [hidden] { display: none !important; }
+  .pend { margin: 10px 0; padding: 10px 12px; border-radius: 10px; background: #fff7e6; color: #8a5a00; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .pend .btn { white-space: nowrap; }
   footer { margin-top: 22px; font-size: 11.5px; color: var(--ink3); text-align: center; }
 </style>
@@ -206,6 +207,7 @@
 
   <div class="lower" id="lower">
     <div class="panel">
+      <div class="pend" id="pend" hidden><span id="pendMsg">上一个活还没确认，可能已经在那台电脑上运行。</span><button class="btn sm" type="button" id="pendCheck">帮我确认</button><button class="link" type="button" id="fdiscard">不等了，当新活派</button></div>
       <p class="ptitle">最近的活</p>
       <div id="jobs"><div class="hint">还没有活。连好电脑后，直接对你的 Codex / Claude / Antigravity 说"把这个放到帮手电脑上做"。</div></div>
     </div>
@@ -223,8 +225,7 @@
             <label>版本（可选）<input id="commit" placeholder="提交编号"></label>
             <label>或者：那台电脑登记过的项目名<input id="project"></label>
           </details>
-          <div class="pend" id="pend" hidden>上一个活还没确认，可能已经在那台电脑上运行。<button class="btn sm" type="button" id="pendCheck">帮我确认</button></div>
-          <div style="margin-top:10px;display:flex;gap:8px;align-items:center"><button class="btn" type="submit" id="fsubmit">派出去</button><button class="btn ghost sm" type="button" id="fdiscard" hidden>放弃确认，当新活派</button><span class="err" id="ferr"></span></div>
+          <div style="margin-top:10px;display:flex;gap:8px;align-items:center"><button class="btn" type="submit" id="fsubmit">派出去</button><span class="err" id="ferr"></span></div>
         </form>
       </details>
       <details class="fold">

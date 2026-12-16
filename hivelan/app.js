@@ -15,6 +15,7 @@ const api = (p, opt = {}) =>
     return j;
   });
 let writeSeq = 0; // 每次改东西 +1：改之前发出的查询，回来时作废（旧状态不能盖住刚改的）
+async function fetchP() { const seq = writeSeq, p = await api("/api/pair"); if (seq === writeSeq) P = p; }
 const post = (p, body) => { writeSeq++; return api(p, { method: "POST", body: JSON.stringify(body || {}) }).finally(() => writeSeq++); };
 // 页面过期：马上清掉屏幕上的邀请、验证码等，停止刷新
 let dead = false;
@@ -196,7 +197,9 @@ const minsLeft = () => Math.max(0, Math.ceil((new Date(P.expires).getTime() - Da
 const waitedLong = () => P.created && Date.now() - new Date(P.created).getTime() > 90 * 1000;
 function helperCount() { return groups().helpers.length; }
 function headline() {
-  const n = helperCount(), stuck = groups().helpers.filter((c) => !c.member).length;
+  const n = helperCount(), hs = groups().helpers;
+  const stale = hs.filter((c) => c.bind === "revoked").length, stuck = hs.filter((c) => !c.member && c.bind !== "revoked").length;
+  if (stale) return { q: "有帮手要重新连接", s: `有 ${stale} 台的旧配对已经失效（恢复过旧设置？）。点下面「再加一台帮手电脑」，把它重新加一次就好。` };
   if (stuck) return { q: "帮手电脑都还在", s: `有 ${stuck} 台暂时核对不了权限，先不往它派活。不用重装，也不用重新加：通常是 ~/.hivelan 的权限被改了，修好后自动恢复。` };
   return n === 0
     ? { q: "让第一台电脑替你跑 agent 吗？", s: "把闲着的电脑叫来帮忙：你在这台说一句，它在那边干活。" }
@@ -452,16 +455,17 @@ function renderForm() {
   $("ver").textContent = S.version + (S.build ? "（" + String(S.build).slice(0, 12) + "）" : ""); // 内测时一眼看出是不是同一个版本
 }
 // 正在派、还没确认的手动派活：本标签页只记编号和内容的摘要（不存任务原文和地址），刷新后再派同样的内容仍用同一个编号（不会派两遍）
-let pendingReq = JSON.parse(sessionStorage.getItem("hivelan_pending") || "null");
-if (pendingReq && !pendingReq.h) pendingReq = null; // 老版本存过原文：丢掉
-if (pendingReq && pendingReq.sent) pendingReq.unsure = true; // 发出去以后网页刷新了：不知道那边收没收到，一律当"说不准"
-const savePending = () => { pendingReq ? sessionStorage.setItem("hivelan_pending", JSON.stringify(pendingReq)) : sessionStorage.removeItem("hivelan_pending"); showPend(); };
+// 存在 localStorage（关掉网页、让 AI 重新打开也还在）；sessionStorage 里上一版留下的也接过来
+let pendingReq = JSON.parse(localStorage.getItem("hivelan_pending") || sessionStorage.getItem("hivelan_pending") || "null");
+sessionStorage.removeItem("hivelan_pending");
+if (pendingReq && (!pendingReq.h || !pendingReq.id)) pendingReq = null; // 老版本存过原文：丢掉
+if (pendingReq) pendingReq.unsure = true; // 网页重新打开时还留着的：不知道那边收没收到，一律先确认（包括上一版留下的）
+const savePending = () => { pendingReq ? localStorage.setItem("hivelan_pending", JSON.stringify(pendingReq)) : localStorage.removeItem("hivelan_pending"); showPend(); };
 let fBusy = false; // 派活/确认/放弃 同时只做一件
 function showPend() {
   const u = !!(pendingReq && pendingReq.unsure);
   $("pend").hidden = !u;
-  $("fsubmit").textContent = u ? "确认上一次派活" : "派出去";
-  if (!u) $("fdiscard").hidden = true;
+  $("fsubmit").hidden = u; // 说不准时只有一个主按钮「帮我确认」
   for (const id of ["fsubmit", "fdiscard", "pendCheck"]) $(id).disabled = fBusy;
 }
 savePending();
@@ -472,30 +476,30 @@ async function digest(s) {
 const credRe = /^(https?|ssh):\/\/[^\/@\s]*:[^\/@\s]*@|^https?:\/\/[^\/@\s]+@/i;
 $("f").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (fBusy) return;
+  if (pendingReq && pendingReq.unsure) { $("pendCheck").click(); return; } // 上一个还说不准：先确认，不派新的
+  fBusy = true; showPend(); // 第一个 await 之前就锁住
+  try { await submitForm(); } finally { fBusy = false; savePending(); }
+});
+const formNow = () => ({ computer: $("computer").value, agent: $("agent").value, prompt: $("prompt").value,
+  mode: $("review").checked ? "review" : "task", repo: $("repo").value.trim(), commit: $("commit").value.trim(), project: $("project").value.trim() });
+function clearForm() { for (const id of ["prompt", "repo", "commit", "project"]) $(id).value = ""; $("review").checked = false; }
+async function submitForm() {
   $("ferr").textContent = "";
   const body = { computer: $("computer").value, agent: $("agent").value, prompt: $("prompt").value,
     mode: $("review").checked ? "review" : "task", repo: $("repo").value.trim(), commit: $("commit").value.trim(), project: $("project").value.trim() };
   if (credRe.test(body.repo)) { $("ferr").textContent = "仓库地址里带了账号或口令：去掉它们，用 https://github.com/… 这样的地址"; return; }
   const sig = JSON.stringify(body), h = await digest(sig);
-  if (pendingReq && pendingReq.unsure && pendingReq.h !== h) {
-    // 上一个活还说不准派出去没有，内容却改了：不能悄悄换编号（那就成了第二个活）
-    $("ferr").textContent = "上一个活还没确认派出去没有，内容却改了。先把内容改回去点「确认上一次派活」；确定要派一个新的，点「放弃确认，当新活派」。";
-    $("fdiscard").hidden = false; return;
-  }
-  if (fBusy) return;
   if (!pendingReq || pendingReq.h !== h) pendingReq = { h, id: "web-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) };
   const wasUnsure = !!pendingReq.unsure, myId = pendingReq.id;
   pendingReq.sent = true; // 发之前就记下"发过"：回执回来之前刷新网页，也知道要先确认，不会换编号
-  fBusy = true; savePending();
+  localStorage.setItem("hivelan_pending", JSON.stringify(pendingReq));
   const mine = () => pendingReq && pendingReq.id === myId; // 回执只处理自己这个编号（期间用户可能放弃了）
   try {
     const r = await post("/api/dispatch", { ...body, request_id: myId });
     if (!r || !r.id) { const e = new Error("没收到完整的回执：这个活可能已经派出去了。点「帮我确认」"); e.uncertain = true; throw e; }
     if (mine()) pendingReq = null;
-    if (JSON.stringify({ ...body, prompt: $("prompt").value, repo: $("repo").value.trim(), commit: $("commit").value.trim(), project: $("project").value.trim(), computer: $("computer").value, agent: $("agent").value, mode: $("review").checked ? "review" : "task" }) === sig) {
-      for (const id of ["prompt", "repo", "commit", "project"]) $(id).value = ""; // 用户在等回执时又改了表单：不清掉新写的
-      $("review").checked = false;
-    }
+    if (JSON.stringify(formNow()) === sig) clearForm(); // 用户在等回执时又改了表单：不清掉新写的
     toast("派出去了"); refreshJobs();
   } catch (err) {
     $("ferr").textContent = err.message;
@@ -508,25 +512,26 @@ $("f").addEventListener("submit", async (e) => {
     } else if (err.status === 400 || err.status === 409) {
       pendingReq = null; // 第一次就被明确拒绝：没派出去，编号不用留
     }
-  } finally { fBusy = false; savePending(); }
-});
+  }
+}
 $("fdiscard").addEventListener("click", () => {
-  if (fBusy || !confirm("放弃确认上一个活？如果它其实已经派出去了，那边会照样做完；接下来派的会是一个新活。")) return;
-  pendingReq = null; savePending(); $("ferr").textContent = "";
+  if (fBusy || !confirm("不等上一个活的确认了？如果它其实已经派出去了，那边会照样做完；接下来派的会是一个新活。")) return;
+  pendingReq = null; savePending(); $("ferr").textContent = ""; $("pendMsg").textContent = "上一个活还没确认，可能已经在那台电脑上运行。";
 });
 // 「帮我确认」：只凭编号问一下上一个活派出去没有，不用重新输入内容
 $("pendCheck").addEventListener("click", async () => {
   if (fBusy || !pendingReq) return;
-  const myId = pendingReq.id;
-  fBusy = true; showPend(); $("ferr").textContent = "正在确认…";
+  const myId = pendingReq.id, h = pendingReq.h, say = (t) => { $("pendMsg").textContent = t; };
+  fBusy = true; showPend(); say("正在确认…");
   try {
-    const r = await api("/api/requests/" + encodeURIComponent(myId));
+    const r = await post("/api/requests/" + encodeURIComponent(myId) + "/confirm");
     if (!pendingReq || pendingReq.id !== myId) return;
-    if (r.state === "sent") { $("ferr").textContent = ""; pendingReq = null; toast("确认了：上一个活已经派出去了，在下面「最近的活」里"); refreshJobs(); }
-    else if (r.state === "not_sent") { $("ferr").textContent = "确认了：上一个活没有派出去。需要的话再点「派出去」。"; pendingReq = null; }
-    else if (r.state === "conflict") { $("ferr").textContent = r.error; pendingReq = null; }
-    else $("ferr").textContent = "还确认不了：" + (r.error || "过一会儿再点「帮我确认」");
-  } catch (err) { $("ferr").textContent = "还确认不了：" + err.message; }
+    if (r.state === "sent") {
+      pendingReq = null; say("上一个活还没确认，可能已经在那台电脑上运行。"); toast("确认了：上一个活已经派出去了，在下面「最近的活」里"); refreshJobs();
+      if ((await digest(JSON.stringify(formNow()))) === h) clearForm(); // 表单还是那个活：清掉，免得再点一次又派
+    } else if (r.state === "not_sent") { pendingReq = null; $("ferr").textContent = "确认了：上一个活没有派出去。需要的话再点「派出去」。"; }
+    else say((r.state === "conflict" ? "" : "还确认不了：") + (r.error || "过一会儿再点「帮我确认」"));
+  } catch (err) { say("还确认不了：" + err.message); }
   finally { fBusy = false; savePending(); }
 });
 $("pauseBtn").addEventListener("click", () => post("/api/pause", { paused: !$("pauseBtn").dataset.paused }).then(refresh, (e) => toast(e.message)));
@@ -605,7 +610,7 @@ document.addEventListener("click", async (e) => {
   if (d.copy) return copy(d.copy);
   try {
     if (d.act === "start") { startErr = ""; P = await post("/api/pair/new", { sid: P.active ? P.sid : "" }); loginErr = null; renderAll(); }
-    if (d.act === "cancel") { await post("/api/pair/cancel", { sid: P.active ? P.sid : "" }); P = await api("/api/pair"); rightKey = ""; renderAll(); }
+    if (d.act === "cancel") { await post("/api/pair/cancel", { sid: P.active ? P.sid : "" }); await fetchP(); rightKey = ""; renderAll(); }
     if (d.act === "resume") { P = await post("/api/pair/resume", { sid: P.sid }); backToLogin = ""; rightKey = ""; renderAll(); }
     if (d.act === "backlogin") { backToLogin = P.sid + "/" + P.attempt; rightKey = ""; renderAll(); }
     if (d.act === "retest" || d.act === "trytest" || d.act === "resumeTest") {
@@ -615,7 +620,7 @@ document.addEventListener("click", async (e) => {
     }
     if (d.act === "login") {
       t.disabled = true; t.textContent = "正在请那台电脑准备…"; loginErr = null;
-      try { await post("/api/pair/agent-login", { agent: d.agent, sid: P.sid }); P = await api("/api/pair"); }
+      try { await post("/api/pair/agent-login", { agent: d.agent, sid: P.sid }); await fetchP(); }
       catch (err) { loginErr = { agent: d.agent, err: err.message }; }
       finally { rightKey = ""; renderAll(); }
     }

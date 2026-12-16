@@ -115,7 +115,7 @@ func setupRunner(t *testing.T, script string) (*JobRunner, *Config) {
 	os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\n"+script+"\n"), 0o755)
 	t.Setenv("PATH", bin+":/usr/bin:/bin")
 	cfg := tcfg(ConfigData{
-		Name: "t", Role: "helper", MainID: "A",
+		Name: "t", Role: "helper", MainID: "A", BoundSID: "s1",
 		Mesh: true, MeshGrant: "test", MeshSeen: time.Now(), Group: []TrustedDevice{{ID: "a"}, {ID: "B"}},
 		Agents: []string{"codex"}, MaxJobs: 2, JobMins: 5, WorkDir: filepath.Join(home, "jobs"), Projects: map[string]string{}})
 	return NewJobRunner(cfg), cfg
@@ -735,7 +735,7 @@ func TestMeshOffSendsEmptyGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.pushGroup(context.Background())
-	if len(sent) != 1 || sent[0]["mesh"] != false || len(sent[0]["helpers"].([]TrustedDevice)) != 0 || sent[0]["ver"].(int64) != 4 {
+	if len(sent) != 1 || sent[0]["mesh"] != false || len(sent[0]["helpers"].([]TrustedDevice)) != 0 || sent[0]["ver"].(int64) <= 3 {
 		t.Fatalf("关掉后应马上下发空名单和新版本：%v", sent)
 	}
 	if n := d.groupPending(cfg.snapshot()); n != 2 {
@@ -871,7 +871,8 @@ func TestLegacySentRecordsAndRepoCreds(t *testing.T) {
 }
 
 func TestMeshLeaseExpires(t *testing.T) {
-	c := tcfg(ConfigData{Role: "helper", MainID: "MAIN", Mesh: true, MeshGrant: "g", MeshSeen: time.Now().UTC(), Group: []TrustedDevice{{ID: "HLP2"}}})
+	t.Setenv("HIVELAN_HOME", t.TempDir())
+	c := tcfg(ConfigData{Role: "helper", MainID: "MAIN", BoundSID: "s1", Mesh: true, MeshGrant: "g", MeshSeen: time.Now().UTC(), Group: []TrustedDevice{{ID: "HLP2"}}})
 	if !c.canAcceptFrom("HLP2") || !c.canDispatchTo("HLP2") {
 		t.Fatal("刚收到名单时应能互派")
 	}
@@ -1035,6 +1036,7 @@ func TestRemovedHelperStaysRemovedAfterRestore(t *testing.T) {
 	if cfg.canDispatchTo("HLPA") {
 		t.Fatal("移除过的这次配对不能再派活")
 	}
+	_ = addRevoked("paired HLPA s2")                                                  // 用新邀请重新握手（finishPair 会先记下）
 	_ = cfg.update(func(c *ConfigData) error { c.Helpers[0].SID = "s2"; return nil }) // 用新邀请重新加回来
 	if !cfg.canDispatchTo("HLPA") {
 		t.Fatal("重新配对（新的配对编号）后应能派活")

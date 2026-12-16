@@ -52,7 +52,8 @@ type Daemon struct {
 	found       *LANFound                       // 指挥电脑：局域网里发现的、还没登录的新电脑
 	expiredAt   time.Time                       // 指挥电脑：上一个邀请过期作废的时间（网页据此说明"邀请过期了"）
 	testMu      sync.Mutex                      // 试跑一次只处理一个请求
-	meshBlocked atomic.Bool                     // 关掉互派的设置没存上：这次运行里不再下发"开着"
+	meshBlocked atomic.Bool                     // 用户关了互派（或发现旧授权）：这次运行里不再下发"开着"，存没存上都一样
+	closeVer    atomic.Int64                    // 关闭名单用的版本号（比这里和已知帮手的都高）：设置存不上时也能让帮手收下
 	chal        map[string]pairChal             // 帮手：配对握手进行到一半的
 	pairFails   map[string]int                  // 帮手：每台电脑配对校验错了几次
 	syncAt      map[string]time.Time            // 指挥电脑：上次给这台帮手推名单的时间
@@ -93,6 +94,15 @@ func runDaemon() error {
 	}
 
 	log.Printf("HiveLAN %s 已启动：本机名字 %s，网页 http://127.0.0.1:%d", version, d.node.name, cfg.WebPort)
+	go func() { // 本机的过期清理不依赖联网：网络起不来时，过期的邀请、超时的配对照样清掉
+		for {
+			if d.beginOperation() {
+				d.helperTick()
+				d.endOperation()
+			}
+			time.Sleep(5 * time.Second)
+		}
+	}()
 	go func() {
 		// 网页先跑起来；连网放到后台，卡住时网页照样能打开、能看到原因
 		go d.announceLAN() // 还没登录时也要能在局域网里被指挥电脑发现
@@ -131,10 +141,6 @@ func (d *Daemon) loop() {
 				d.endOperation()
 			}
 		}
-		if d.beginOperation() {
-			d.helperTick()
-			d.endOperation()
-		} // 离线时也要清理过期的邀请
 		wasLoggedIn = st.State == "running"
 		cancel()
 		time.Sleep(3 * time.Second)
@@ -277,16 +283,22 @@ type Computer struct {
 	Info      *Info     `json:"info,omitempty"`
 	Error     string    `json:"error,omitempty"`
 	LatencyMs int64     `json:"latency_ms"`
-	Member    bool      `json:"member"` // 本机能不能往它派活（指挥电脑：它是我的帮手；帮手：它是同组帮手）
+	Member    bool      `json:"member"`         // 本机能不能往它派活（指挥电脑：它是我的帮手；帮手：它是同组帮手）
+	Bind      string    `json:"bind,omitempty"` // 指挥电脑：名单里的帮手 ok / revoked（旧配对失效，要重新加）/ unknown（暂时核对不了，不用重装）
 	Updated   time.Time `json:"updated"`
 }
 
 func (d *Daemon) computers() []Computer {
 	self := localInfo(d.cfg, d.jobs, d.node.Status().SelfID, nil)
 	out := []Computer{{ID: self.ID, Name: self.Name, Self: true, Online: true, Info: &self, Updated: time.Now()}}
+	st := d.cfg.snapshot()
 	for _, p := range d.node.Peers() {
-		out = append(out, Computer{ID: p.ID, Name: p.Name, Online: p.Online, Stale: p.Stale, Info: p.Info, Error: p.Error,
-			LatencyMs: p.LatencyMs, Member: d.cfg.canDispatchTo(p.ID), Updated: p.Updated})
+		c := Computer{ID: p.ID, Name: p.Name, Online: p.Online, Stale: p.Stale, Info: p.Info, Error: p.Error,
+			LatencyMs: p.LatencyMs, Member: d.cfg.canDispatchTo(p.ID), Updated: p.Updated}
+		if st.Role == "main" && inList(st.Helpers, p.ID) {
+			c.Bind = [...]string{bindOK: "ok", bindRevoked: "revoked", bindUnknown: "unknown"}[helperState(p.ID, sidOf(st.Helpers, p.ID))]
+		}
+		out = append(out, c)
 	}
 	return out
 }
@@ -420,6 +432,18 @@ type sentRec struct {
 	From     string    `json:"from,omitempty"`     // 派出时本机的稳定编号：身份换过就不能按新身份去问"收到过没有"
 	Body     string    `json:"body,omitempty"`     // 真正发出去的内容摘要（不含目标）：查单时核对那台电脑上的活是不是这一个
 	Conflict bool      `json:"conflict,omitempty"` // 那台电脑上这个编号对应的是别的活：以后同编号一律拒绝
+	Tried    time.Time `json:"tried,omitempty"`    // 最后一次真的发出去的时间：之后几分钟内那台"查不到"不算数（请求可能还在路上）
+}
+
+// lateFor：发出去之后这么久，那台还查不到，才算确定没收到（请求超时 20 秒，留足余量）。
+const lateFor = 3 * time.Minute
+
+// computerKey：摘要里的目标。没写和 auto 是一回事（MCP 省略时为空，CLI 和网页写 auto）。
+func computerKey(c string) string {
+	if c = strings.ToLower(strings.TrimSpace(c)); c == "" {
+		return "auto"
+	}
+	return c
 }
 
 // bodySum：活本身（AI、模式、仓库、版本、项目、正文）的摘要，按接活电脑的规则规范化之后算。
@@ -431,6 +455,14 @@ func bodySum(r JobRequest) string {
 }
 
 // reqSumV1：v0.6 的摘要（没有"允许本机兜底"这一项），升级后的重试也认得出。
+// reqSumOld：c3018dc 之前的摘要（目标原样，不把空当成 auto）。
+func reqSumOld(req DispatchRequest) string {
+	b, _ := json.Marshal([]string{strings.ToLower(strings.TrimSpace(req.Computer)), req.Agent, req.Mode, req.Repo, req.Commit, req.Project, req.Prompt,
+		fmt.Sprint(req.AllowLocalFallback)})
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:12])
+}
+
 func reqSumV1(req DispatchRequest) string {
 	b, _ := json.Marshal([]string{strings.ToLower(strings.TrimSpace(req.Computer)), req.Agent, req.Mode, req.Repo, req.Commit, req.Project, req.Prompt})
 	h := sha256.Sum256(b)
@@ -438,7 +470,7 @@ func reqSumV1(req DispatchRequest) string {
 }
 
 func reqSum(req DispatchRequest) string {
-	b, _ := json.Marshal([]string{strings.ToLower(strings.TrimSpace(req.Computer)), req.Agent, req.Mode, req.Repo, req.Commit, req.Project, req.Prompt,
+	b, _ := json.Marshal([]string{computerKey(req.Computer), req.Agent, req.Mode, req.Repo, req.Commit, req.Project, req.Prompt,
 		fmt.Sprint(req.AllowLocalFallback)})
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:12])
@@ -476,13 +508,30 @@ func (d *Daemon) dispatch(ctx context.Context, req DispatchRequest) (Job, error)
 		if rec.Sum == "" && rec.JobID == "" { // 老版本留下的记录：确认不了内容，不能把新内容发出去
 			return Job{}, errors.New("这个 request_id 是老版本留下的，确认不了当时派的是什么：先在网页「最近的活」里看看原来那个活，确实没派出去再换一个新编号")
 		}
-		if rec.Sum != "" && rec.Sum != sum && rec.Sum != reqSumV1(req) { // v0.6 的摘要少一项，也认
+		alt := req
+		if computerKey(req.Computer) == "auto" { // 上一版的摘要把"没写"和 auto 当成两样：两种都认
+			alt.Computer = map[bool]string{true: "auto", false: ""}[strings.TrimSpace(req.Computer) == ""]
+		}
+		if rec.Sum != "" && rec.Sum != sum && rec.Sum != reqSumV1(req) && rec.Sum != reqSumOld(alt) && rec.Sum != reqSumV1(alt) { // v0.6 的摘要少一项，也认
 			return Job{}, errors.New("这个 request_id 已经用在内容或目标不同的活上了：换一个新的编号")
 		}
 		if rec.JobID != "" { // 已经派出去了：只查，不重发（查不到也不重发，免得那台丢了记录后再干一遍）
 			j, err := d.job(ctx, rec.Computer, rec.JobID)
 			if err != nil {
-				return Job{}, fmt.Errorf("这个活已经派出去了（编号 %s），现在查不到：%v。稍后用 hivelan job 再查%w", rec.JobID, err, errMaybeSent)
+				return Job{}, fmt.Errorf("这个活已经派出去了（编号 %s），现在查不到：%v。稍后用 ~/.local/bin/hivelan job 再查%w", rec.JobID, err, errMaybeSent)
+			}
+			want := rec.Body
+			if want == "" { // 老记录没存内容摘要：拿这次的请求核对
+				r2 := req.JobRequest
+				r2.Agent = rec.Agent
+				want = bodySum(r2)
+			}
+			if bodySum(j.Req) != want || j.Req.RequestID != req.RequestID {
+				rec.Conflict = true
+				if e := d.rememberSent(req.RequestID, rec); e != nil {
+					d.keepSent(req.RequestID, rec)
+				}
+				return Job{}, errors.New("这个 request_id 记着的活和这次的内容不一样：换一个新的编号再派")
 			}
 			return j, nil
 		}
@@ -511,6 +560,12 @@ func (d *Daemon) dispatch(ctx context.Context, req DispatchRequest) (Job, error)
 			}
 		}
 	}
+	if req.RequestID != "" {
+		rec.Tried = time.Now()
+		if e := d.rememberSent(req.RequestID, rec); e != nil {
+			d.keepSent(req.RequestID, rec)
+		}
+	}
 	j, err := d.submitTo(ctx, rec.Computer, req)
 	if err == nil && req.RequestID != "" {
 		rec.JobID = j.ID
@@ -531,8 +586,9 @@ func (d *Daemon) keepSent(rid string, rec sentRec) {
 // checkSent：上次没拿到回执的活，问那台"收到过这个编号没有"。
 // 收到过且内容一样：返回那个活；确定没收到：got=false、err=nil（调用方可以重发）；其余一律说不准或明确拒绝，不重发。
 func (d *Daemon) checkSent(ctx context.Context, rid string, rec sentRec) (Job, bool, error) {
-	if rec.From != "" && rec.From != d.node.Status().SelfID {
-		return Job{}, false, fmt.Errorf("这台电脑的联网身份换过，问不清那台电脑收到过没有：请在那台电脑的「最近的活」里核对，确实没有再当新活派%w", errMaybeSent)
+	if rec.From != d.node.Status().SelfID && rec.Computer != "local" {
+		// 身份换过（或者老记录没记身份）：那台按现在的身份查不到，也不能说明没收到
+		return Job{}, false, fmt.Errorf("这条派活记录核对不了身份（这台电脑的联网身份换过，或者是老版本的记录）：请在那台电脑的「最近的活」里核对，确实没有再当新活派%w", errMaybeSent)
 	}
 	var j Job
 	var got bool
@@ -548,6 +604,8 @@ func (d *Daemon) checkSent(ctx context.Context, rid string, rec sentRec) (Job, b
 	switch {
 	case err != nil:
 		return Job{}, false, fmt.Errorf("还确认不了上次派出去没有（%v）。过一会儿用同一个 request_id 再确认%w", err, errMaybeSent)
+	case !got && rec.Body == "":
+		return Job{}, false, fmt.Errorf("这是老版本留下的记录，核对不了内容：请在那台电脑的「最近的活」里核对，确实没有再当新活派%w", errMaybeSent)
 	case !got:
 		return Job{}, false, nil
 	case rec.Body == "":
@@ -579,8 +637,17 @@ func (d *Daemon) confirmRequest(ctx context.Context, rid string) (map[string]any
 	d.sending[rid] = true
 	d.mu.Unlock()
 	defer func() { d.mu.Lock(); delete(d.sending, rid); d.mu.Unlock() }()
-	if !ok { // 先记下再发：这里没有记录，就是根本没发出去
-		return map[string]any{"state": "not_sent"}, nil
+	if !ok {
+		if sentDamaged() { // 记录坏过：可能是坏掉之前派的
+			return map[string]any{"state": "uncertain", "error": "这台的派活记录坏过，确认不了：请在「最近的活」里看看有没有这个活"}, nil
+		}
+		return map[string]any{"state": "not_sent"}, nil // 先记下再发：这里没有记录，就是根本没发出去
+	}
+	if rec.Conflict {
+		return map[string]any{"state": "conflict", "error": "这个编号在那台电脑上对应的是另一个活：上一个活没有用这个编号派出去"}, nil
+	}
+	if rec.JobID != "" && rec.Body == "" {
+		return map[string]any{"state": "uncertain", "error": "这是老版本留下的记录（编号 " + rec.JobID + "），核对不了内容：请在「最近的活」里看看是不是这个活"}, nil
 	}
 	if rec.JobID != "" {
 		j, err := d.job(ctx, rec.Computer, rec.JobID)
@@ -597,6 +664,9 @@ func (d *Daemon) confirmRequest(ctx context.Context, rid string) (map[string]any
 		return map[string]any{"state": "conflict", "error": err.Error()}, nil
 	case got:
 		return map[string]any{"state": "sent", "job": j}, nil
+	case time.Since(rec.Tried) < lateFor || time.Since(rec.At) < lateFor:
+		// 那台现在查不到，但请求可能还在路上（它读完了、还没接下）：这时说"没派出去"会让用户再派一遍
+		return map[string]any{"state": "uncertain", "error": "那台电脑上暂时还查不到，可能还在路上：过两三分钟再点「帮我确认」"}, nil
 	}
 	return map[string]any{"state": "not_sent"}, nil
 }
@@ -618,12 +688,14 @@ func (d *Daemon) lookupRequest(ctx context.Context, computer, rid string) (Job, 
 		return Job{}, false, errors.New("连不上 " + p.Name + "：" + shortErr(err))
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	body, rerr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	var v struct {
 		Job
 		NeverReceived bool `json:"never_received"`
 	}
-	_ = json.Unmarshal(body, &v)
+	if rerr != nil || json.Unmarshal(body, &v) != nil {
+		return Job{}, false, errors.New(p.Name + " 的回答没收完整，说不清楚")
+	}
 	switch {
 	case resp.StatusCode == 200 && jobIDRe.MatchString(v.ID) && v.Req.RequestID == rid:
 		v.Job.ComputerID, v.Job.Computer = p.ID, p.Name
@@ -959,7 +1031,7 @@ func (d *Daemon) localHandler() http.Handler {
 		if !d.validSession(r) {
 			w.WriteHeader(401)
 			io.WriteString(w, `<!doctype html><meta charset="utf-8"><title>HiveLAN</title><body style="font:16px -apple-system,sans-serif;max-width:560px;margin:60px auto;line-height:1.7">
-<h2>🐝 请从 HiveLAN 打开这个页面</h2><p>为了安全，这个页面要通过 HiveLAN 打开。在终端里运行：</p><pre style="background:#f3f4f6;padding:12px;border-radius:8px">hivelan open</pre><p>会自动打开浏览器并登录到这个页面。</p></body>`)
+<h2>🐝 请从 HiveLAN 打开这个页面</h2><p>为了安全，这个页面要通过 HiveLAN 打开。在终端里运行：</p><pre style="background:#f3f4f6;padding:12px;border-radius:8px">~/.local/bin/hivelan open</pre><p>会自动打开浏览器并登录到这个页面。</p></body>`)
 			return
 		}
 		io.WriteString(w, webHTML)
@@ -979,7 +1051,7 @@ func (d *Daemon) localHandler() http.Handler {
 		}
 		s, k, ok := d.redeemTicket(r.URL.Query().Get("t"), existing)
 		if !ok {
-			http.Error(w, "这个链接已经用过或过期了，请重新运行 hivelan open", 401)
+			http.Error(w, "这个链接已经用过或过期了，请重新运行 ~/.local/bin/hivelan open", 401)
 			return
 		}
 		http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: s, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 7 * 24 * 3600})
@@ -1187,7 +1259,7 @@ func (d *Daemon) localHandler() http.Handler {
 		}
 		writeJSON(w, 200, j)
 	})
-	mux.HandleFunc("GET /api/requests/{rid}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/requests/{rid}/confirm", func(w http.ResponseWriter, r *http.Request) { // POST：会写派活记录，维护时一起挡住
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
 		out, _ := d.confirmRequest(ctx, r.PathValue("rid"))
@@ -1305,7 +1377,7 @@ func (d *Daemon) localHandler() http.Handler {
 			k := r.Header.Get("X-HiveLAN-UI")
 			byWeb := ok && ws.hasKey(k)
 			if !byToken && !byWeb {
-				writeErr(w, 401, "请从 HiveLAN 打开（hivelan open）")
+				writeErr(w, 401, "请从 HiveLAN 打开（~/.local/bin/hivelan open）")
 				return
 			}
 		}
@@ -1337,7 +1409,7 @@ func (d *Daemon) statusView() map[string]any {
 	return map[string]any{"net": d.node.Status(), "name": d.node.name, "display": displayName(), "version": version, "build": build,
 		"pid": os.Getpid(), "instance": instanceID(), "maintenance_proto": maintenanceProto,
 		"maintenance": d.cfg.maintaining(), "computers": d.computers(), "projects": projects, "paused": st.Paused,
-		"role": st.Role, "main_id": st.MainID, "helpers": st.Helpers, "group": st.Group, "mesh": st.Mesh, "group_pending": d.groupPending(st), "pair_pending": st.PairPending,
+		"role": st.Role, "main_id": st.MainID, "helpers": st.Helpers, "group": st.Group, "mesh": d.meshOn(st), "group_pending": d.groupPending(st), "pair_pending": st.PairPending,
 		"awaiting": st.Role == "helper" && st.MainID == "" && validInvite(st.Invite)}
 }
 
@@ -1454,7 +1526,7 @@ func newLocalClient() (*localClient, error) {
 	}
 	b, err := os.ReadFile(stateDir() + "/token")
 	if err != nil {
-		return nil, errors.New("HiveLAN 还没运行过：先运行 hivelan up")
+		return nil, errors.New("HiveLAN 还没运行过：先运行 ~/.local/bin/hivelan up")
 	}
 	return &localClient{base: fmt.Sprintf("http://127.0.0.1:%d", cfg.WebPort), token: strings.TrimSpace(string(b)),
 		hc: &http.Client{Timeout: 45 * time.Second}, extra: jobMarker()}, nil
@@ -1485,7 +1557,7 @@ func (c *localClient) call(method, path string, in, out any) error {
 	}
 	resp, err := c.hc.Do(req)
 	if err != nil {
-		return errors.New("连不上本机的 HiveLAN 后台（运行 hivelan up 了吗？）")
+		return errors.New("连不上本机的 HiveLAN 后台（运行 ~/.local/bin/hivelan up 了吗？）")
 	}
 	return readJSON(resp, out)
 }

@@ -127,10 +127,10 @@ func (d *Daemon) newPair(seen string) (*PairRecord, error) {
 	rec := &PairRecord{SID: randHex(4), Secret: randHex(16), Created: time.Now(), Expires: time.Now().Add(pairValidFor)}
 	if err := d.cfg.update(func(c *ConfigData) error {
 		if c.Role == "helper" && c.MainID != "" {
-			return errors.New("这台电脑是别的指挥电脑的帮手。要让它当指挥电脑，先运行 hivelan unpair")
+			return errors.New("这台电脑是别的指挥电脑的帮手。要让它当指挥电脑，先运行 ~/.local/bin/hivelan unpair")
 		}
-		if p := c.Pair; p != nil && p.PairedID == "" && p.SID != seen && time.Since(p.Created) < 15*time.Second && time.Now().Before(p.Expires) {
-			return errJustMade
+		if p := c.Pair; p != nil && p.PairedID == "" && p.SID != seen && time.Now().Before(p.Expires) {
+			return errJustMade // 别的标签页刚生成的、还有效的邀请：不覆盖，直接用它（主动"重新生成"会带上它的编号）
 		}
 		c.Role, c.Invite, c.Pair = "main", nil, rec
 		return nil
@@ -360,6 +360,11 @@ func (d *Daemon) finishPair(ctx context.Context, rec *PairRecord, p *PeerView) {
 			return
 		}
 	}
+	// 先记下"这次是新握手的配对"（放在设置备份之外）：这台以前被移除过，也认得出这是移除之后重新加的
+	if err := addRevoked("paired " + p.ID + " " + rec.SID); err != nil {
+		log.Printf("记不下 %s 的新配对（下一轮重试）：%v", p.Name, err)
+		return
+	}
 	err := d.cfg.update(func(c *ConfigData) error {
 		if c.Pair == nil || c.Pair.SID != rec.SID || c.Pair.CandidateID != p.ID {
 			return errors.New("这台不是这次邀请验证过的电脑")
@@ -432,7 +437,7 @@ func (d *Daemon) reconcileHelpers(ctx context.Context, _ ConfigData) {
 			d.throttled("revoked-unknown", func() {
 				log.Print("撤销记录读不了：暂停往帮手派活和续期，配对不动。检查 ~/.hivelan/revoked 的权限")
 			})
-			if (!st.Mesh || d.meshBlocked.Load()) && (p.Info.GroupVer != st.GroupVer || p.Info.GroupSum != want) {
+			if !d.meshOn(st) && (p.Info.GroupVer != d.effVer(st) || p.Info.GroupSum != want) {
 				d.syncHelper(ctx, p, st, false) // 关闭名单照样发：收回权限总是安全的
 			}
 		case mine && helperState(p.ID, sidOf(st.Helpers, p.ID)) == bindRevoked:
@@ -445,19 +450,33 @@ func (d *Daemon) reconcileHelpers(ctx context.Context, _ ConfigData) {
 		case mine && p.Info.Role == "helper" && !p.Info.YourHelper:
 			log.Printf("%s 已经不再是这台的帮手，从名单里去掉", p.Name)
 			_ = d.removeHelper(ctx, p.ID, false)
+		case mine && st.Mesh && d.meshBlocked.Load():
+			// 已经决定关掉、但设置还没存上：每台都补发关闭名单（版本比它手里的高），再试着存一次
+			if p.Info.GroupVer >= d.effVer(st) && p.Info.GroupSum != want {
+				d.blockMesh(st, p.Info.GroupVer)
+			}
+			if p.Info.GroupVer != d.effVer(st) || p.Info.GroupSum != want {
+				d.syncHelper(ctx, p, st, false)
+			}
+			d.throttled("mesh-save", func() { d.saveMeshOff() })
 		case mine && st.Mesh && slices.Contains(p.Info.MeshRevoked, st.MeshGrant):
 			d.closeRevokedGrant(ctx, p, st)
 		case mine && (p.Info.GroupVer > st.GroupVer || (p.Info.GrantProto && p.Info.GroupVer == st.GroupVer && p.Info.GroupSum != want)):
 			// 帮手手里的版本比这里新、或同一版本内容不同（这台恢复过旧备份）：旧备份里的"互相派活"可能是用户后来关掉的，
 			// 一律先关掉再把版本号跳到它前面下发；要用的话用户再手动打开
+			if st.Mesh {
+				d.blockMesh(st, p.Info.GroupVer)
+			}
 			if err := d.cfg.update(func(c *ConfigData) error {
 				if c.GroupVer <= p.Info.GroupVer {
-					revokeMesh(c, p.Info.GroupVer)
+					revokeMesh(c, max(p.Info.GroupVer, d.closeVer.Load()))
 				}
 				return nil
 			}); err != nil {
-				d.meshBlocked.Store(true)
-				log.Printf("关掉互派没保存成功（先停止下发）：%v", err)
+				log.Printf("关掉互派没保存成功（先停止下发，继续补发关闭名单）：%v", err)
+				if st.Mesh {
+					d.syncHelper(ctx, p, st, false)
+				}
 				continue
 			}
 			log.Printf("这台的帮手名单和 %s 手里的对不上（恢复过备份？）：已关闭帮手互相派活，需要的话请重新打开", p.Name)
@@ -478,23 +497,67 @@ func (d *Daemon) reconcileHelpers(ctx context.Context, _ ConfigData) {
 
 // closeRevokedGrant：帮手见过这次授权被关掉，这里的"开着"来自旧备份。关掉，要用的话用户重新打开
 func (d *Daemon) closeRevokedGrant(ctx context.Context, p *PeerView, st ConfigData) {
-	d.meshBlocked.Store(true) // 先停止下发"开着"，再存设置
+	first := !d.meshBlocked.Load()
+	d.blockMesh(st, p.Info.GroupVer) // 先停止下发"开着"，再存设置
 	if err := d.cfg.update(func(c *ConfigData) error {
 		if c.Mesh && c.MeshGrant == st.MeshGrant {
-			revokeMesh(c, p.Info.GroupVer)
+			revokeMesh(c, max(p.Info.GroupVer, d.closeVer.Load()))
 		}
 		return nil
 	}); err != nil {
-		log.Printf("关掉互派没保存成功（这次运行里先停止下发）：%v", err)
-	} else {
-		log.Printf("%s 说这次的帮手互派授权早就关掉了（这台恢复过旧备份？）：已关闭，需要的话请重新打开", p.Name)
+		if first { // 存不上：只在第一次整组推一遍关闭名单，之后由对账逐台补发
+			log.Printf("关掉互派没保存成功（这次运行里先停止下发）：%v", err)
+			d.pushGroup(ctx)
+		}
+		return
 	}
+	log.Printf("%s 说这次的帮手互派授权早就关掉了（这台恢复过旧备份？）：已关闭，需要的话请重新打开", p.Name)
 	d.pushGroup(ctx)
+}
+
+// blockMesh：从现在起不再下发"开着"；关闭名单的版本号比这里和已知帮手手里的都高（帮手才会收下）。
+func (d *Daemon) blockMesh(st ConfigData, seen int64) {
+	v := max(st.GroupVer, seen)
+	for _, p := range d.node.Peers() {
+		if p.Info != nil && inList(st.Helpers, p.ID) {
+			v = max(v, p.Info.GroupVer)
+		}
+	}
+	for {
+		old := d.closeVer.Load()
+		if old > v || d.closeVer.CompareAndSwap(old, v+1) {
+			break
+		}
+	}
+	d.meshBlocked.Store(true)
+}
+
+// meshOn：这次运行里实际还允许互派吗（设置开着、而且没被挡住）。网页、下发、对账都按这个。
+func (d *Daemon) meshOn(st ConfigData) bool { return st.Mesh && !d.meshBlocked.Load() }
+
+// effVer：帮手手里应有的版本号。关闭还没存上时用关闭名单的版本号。
+func (d *Daemon) effVer(st ConfigData) int64 {
+	if st.Mesh && d.meshBlocked.Load() {
+		return max(st.GroupVer+1, d.closeVer.Load())
+	}
+	return st.GroupVer
+}
+
+// saveMeshOff：关闭的决定还没存上：再试着存一次。
+func (d *Daemon) saveMeshOff() {
+	if err := d.cfg.update(func(c *ConfigData) error {
+		if c.Mesh && d.meshBlocked.Load() {
+			revokeMesh(c, d.closeVer.Load())
+		}
+		return nil
+	}); err != nil {
+		log.Printf("关掉互派的设置还是存不上（这次运行里已经停止互派，继续通知帮手）：%v", err)
+	}
 }
 
 // wantSum：这台帮手手里应有的名单摘要——按这里真正会发给它的内容算（老版本、或者互派被挡住时发的是关闭名单）。
 func (d *Daemon) wantSum(st ConfigData, p *PeerView) string {
-	if !st.Mesh || p.Info == nil || !p.Info.GrantProto || d.meshBlocked.Load() {
+	if !d.meshOn(st) || p.Info == nil || !p.Info.GrantProto || helperState(p.ID, sidOf(st.Helpers, p.ID)) != bindOK {
 		return groupSum(nil, false, "", p.ID)
 	}
 	return groupSum(groupFor(st), st.Mesh, st.MeshGrant, p.ID)
@@ -540,12 +603,13 @@ func groupFor(st ConfigData) []TrustedDevice {
 
 func (d *Daemon) syncHelper(ctx context.Context, p *PeerView, st ConfigData, now bool) {
 	send := func() {
-		grant, mesh, group, ver := "", st.Mesh, groupFor(st), st.GroupVer
+		grant, mesh, group, ver := "", st.Mesh, groupFor(st), d.effVer(st)
 		if mesh && d.meshBlocked.Load() {
 			// 用户关了互派，但设置没存上（这里还显示开着）：用更高的版本号发关闭名单，帮手一定收下
-			mesh, group, ver = false, nil, st.GroupVer+1
+			mesh, group = false, nil
 		}
-		if mesh && (p.Info == nil || !p.Info.GrantProto) { // 老版本帮手不认授权编号、也没有租约：不给开
+		// 老版本帮手不认授权编号、也没有租约；或者这台自己的绑定不是确定有效的：不给开（关闭名单照发）
+		if mesh && (p.Info == nil || !p.Info.GrantProto || helperState(p.ID, sidOf(st.Helpers, p.ID)) != bindOK) {
 			mesh, group = false, nil
 		}
 		if mesh {
@@ -635,8 +699,8 @@ func (d *Daemon) groupPending(st ConfigData) int {
 	n := 0
 	for _, h := range st.Helpers {
 		p, err := d.node.PeerByID(h.ID)
-		if err != nil || p.Info == nil || p.Info.GroupVer != st.GroupVer || p.Info.GroupSum != d.wantSum(st, p) ||
-			p.Info.Pending || (st.Mesh && time.Now().UTC().Sub(p.Info.MeshSeen.UTC()) > meshLeaseFor) {
+		if err != nil || p.Info == nil || p.Info.GroupVer != d.effVer(st) || (p.Info.GrantProto && p.Info.GroupSum != d.wantSum(st, p)) ||
+			p.Info.Pending || (d.meshOn(st) && time.Now().UTC().Sub(p.Info.MeshSeen.UTC()) > meshLeaseFor) {
 			n++
 		}
 	}
@@ -646,7 +710,7 @@ func (d *Daemon) groupPending(st ConfigData) int {
 // setMesh（指挥电脑，高级设置）：帮手之间能不能互相派活。改完由调用方马上推给所有帮手。
 func (d *Daemon) setMesh(on bool) error {
 	if !on {
-		d.meshBlocked.Store(true) // 用户要关：先停止下发"开着"，不管后面存不存得上
+		d.blockMesh(d.cfg.snapshot(), 0) // 用户要关：先停止下发"开着"，不管后面存不存得上
 	}
 	if on {
 		if _, err := revoked(); err != nil {
@@ -658,22 +722,23 @@ func (d *Daemon) setMesh(on bool) error {
 		if c.Role != "main" {
 			return errors.New("只有指挥电脑能改这个设置")
 		}
-		if c.Mesh == on {
+		if c.Mesh == on && (!on || !d.meshBlocked.Load()) {
 			return nil
 		}
 		if on {
-			c.MeshGrant = randHex(8) // 每次打开都是新的授权编号
+			c.MeshGrant = randHex(8) // 每次打开都是新的授权编号（之前没存上的关闭也算关过）
 			c.Mesh = true
-			c.GroupVer++
+			c.GroupVer = max(c.GroupVer, d.closeVer.Load()) + 1
 			return nil
 		}
-		if err := revokeMesh(c, 0); err != nil {
+		if err := revokeMesh(c, d.closeVer.Load()); err != nil {
 			recErr = err
 		}
 		return nil
 	})
 	if on && err == nil {
 		d.meshBlocked.Store(false) // 打开并且存上了，才解除
+		d.closeVer.Store(0)
 	}
 	if !on && err != nil {
 		return errors.New("这次运行里已经停止帮手互派，正在通知在线的帮手；但设置没保存成功（" + err.Error() + "），重启后可能又显示开着。检查 ~/.hivelan 的权限后再关一次")
@@ -720,27 +785,33 @@ func addRevoked(line string) error {
 
 // revoked：全部撤销记录。读不了（不是"还没有"）就报错：调用方按"不安全"处理。
 func revoked() (map[string]bool, error) {
+	m, _, err := revokedOrdered()
+	return m, err
+}
+
+// revokedOrdered：同 revoked，另外给出每条记录最后出现在第几行（判断"移除之后又重新配过"）。
+func revokedOrdered() (map[string]bool, map[string]int, error) {
 	revokedMu.Lock()
 	defer revokedMu.Unlock()
-	m := map[string]bool{}
+	m, at := map[string]bool{}, map[string]int{}
 	b, err := os.ReadFile(revokedPath())
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, err
+		return nil, nil, err
 	}
-	for _, l := range strings.Split(string(b), "\n") {
+	for i, l := range strings.Split(string(b), "\n") {
 		if l = strings.TrimSpace(l); l != "" {
-			m[l] = true
+			m[l], at[l] = true, i+1
 		}
 	}
 	// 上一个测试版（634e4a9）只记授权编号、存在另一个文件里：新文件还没有时也要读它（两个都读、合在一起）
 	old, err := os.ReadFile(filepath.Join(stateDir(), "mesh-revoked"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, g := range strings.Fields(string(old)) {
 		m["grant "+g] = true
 	}
-	return m, nil
+	return m, at, nil
 }
 
 func helperKey(id, sid string) string {
@@ -758,7 +829,7 @@ const (
 )
 
 func helperState(id, sid string) int {
-	m, err := revoked()
+	m, at, err := revokedOrdered()
 	switch {
 	case err != nil:
 		return bindUnknown
@@ -766,6 +837,9 @@ func helperState(id, sid string) int {
 		return bindRevoked
 	case sid == "":
 		return bindRevoked // 没有配对编号的老绑定（更早的备份）：一律不认，请用户重新加
+	case m["helper "+id+" *"] && at["paired "+id+" "+sid] < at["helper "+id+" *"]:
+		// 这台移除过，而这次配对不是移除之后新握手的（旧版换过配对编号、又恢复了更早的备份）：不认，请用户重新加
+		return bindRevoked
 	}
 	return bindOK
 }
@@ -783,13 +857,13 @@ func (d *Daemon) meshCheckRevoked() {
 	if !bad(st.MeshGrant) {
 		return
 	}
+	d.blockMesh(st, 0)
 	if err := d.cfg.update(func(c *ConfigData) error {
 		if c.Mesh && bad(c.MeshGrant) {
-			revokeMesh(c, 0)
+			revokeMesh(c, d.closeVer.Load())
 		}
 		return nil
 	}); err != nil {
-		d.meshBlocked.Store(true)
 		log.Printf("关掉互派没保存成功（这次运行里先停止下发）：%v", err)
 		return
 	}
