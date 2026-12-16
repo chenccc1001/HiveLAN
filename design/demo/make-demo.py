@@ -51,13 +51,18 @@ SCENES = {
     "done": dict(status=status([MAIN, IMAC, AIR_OK], [IMAC, AIR_OK]), jobs=JOBS,
                  pair={"active": True, "sid": "0badc0de", "created": "2026-12-15T10:20:00+08:00", "paired": {"id": "AIR00001", "name": "旧 MacBook Air"},
                        "attempt": 1, "test": {"status": "ok", "result": "1267650600228229401496703205376", "agent": "codex"}}),
+    # 高级设置：Orca 操作台引导做到一半
+    "advanced": dict(status=status([MAIN, IMAC, AIR_OK], [IMAC, AIR_OK]), jobs=JOBS, pair={"active": False}, open="orca",
+                     orca={"installed": True, "running": True, "local_name": "HiveLAN-MacBook-Pro", "local_project": False, "unmatched": [],
+                           "helpers": [{"id": "IMAC0001", "name": "书房 iMac", "online": True, "env": "书房 iMac", "linked": True, "reach": True, "project": False},
+                                       {"id": "AIR00001", "name": "旧 MacBook Air", "online": True, "linked": False, "reach": False, "project": False}]}),
 }
 
 STUB = """<script>
 (() => {
   const D = %s;
   window.fetch = async (p) => {
-    const body = p === "/api/status" ? D.status : p === "/api/pair" ? D.pair : p === "/api/jobs" ? D.jobs : {};
+    const body = p === "/api/status" ? D.status : p === "/api/pair" ? D.pair : p === "/api/jobs" ? D.jobs : p === "/api/orca" ? D.orca : {};
     return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
   };
 })();
@@ -65,7 +70,10 @@ STUB = """<script>
 """
 
 for name, d in SCENES.items():
-    page = WEB.replace('<script src="/app.js"></script>', STUB % json.dumps(d, ensure_ascii=False) + "<script>\n" + APP + "\n</script>")
+    opener = ""
+    if d.get("open"):  # 演示：自动打开高级设置里的那一项
+        opener = "<script>setTimeout(() => { document.getElementById('advBtn').click(); document.querySelector('[data-card=%s]').click(); }, 600);</script>" % d["open"]
+    page = WEB.replace('<script src="/app.js"></script>', STUB % json.dumps(d, ensure_ascii=False) + "<script>\n" + APP + "\n</script>" + opener)
     assert page != WEB, "web.html 里找不到 app.js 的引用"
     out = ROOT / "design/demo" / f"demo-{name}.html"
     out.write_text(page)
