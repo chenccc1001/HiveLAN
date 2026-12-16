@@ -92,12 +92,15 @@
   .overview { overflow:hidden }
   .overview .heading { margin-bottom:var(--s1) }
   #workerCount { font-weight:600; font-size:var(--small) }
-  #combScroll { overflow-x:auto; padding:var(--s4) var(--s2) }
+  #combScroll { padding:var(--s4) var(--s2) }
   .topo { position:relative; margin:var(--s3) calc(-1 * var(--pad)) 0 }
   #busySummary { text-align:right }
   #busyNames { max-width:24em }
   #cells { position:relative; margin:auto }
-  .slot { position:absolute; transform:translate(-50%,-50%) }
+  .slot { position:absolute }
+  #moreWorkers { margin:0 var(--pad); text-align:center }
+  #outerCells { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s2); padding:var(--s2) 0 }
+  #outerCells .node { position:relative; height:auto; aspect-ratio:0.866 }
   .node {
     --base:var(--surface-raised); --edge:var(--outline);
     display:flex; align-items:center; justify-content:center; flex-direction:column;
@@ -117,24 +120,23 @@
   .queen .rim,.alert .rim,.pending .rim { z-index:1 }
   .rim { overflow:visible; fill:none; stroke:var(--edge); stroke-width:1; stroke-linejoin:round }
   .swarm { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; gap:4% }
-  .worker { width:40%; overflow:visible; fill:var(--text); transform:translateY(-8%) }
+  .worker { width:40%; overflow:visible; fill:var(--text) }
   /* 气泡使用各自工蜂的坐标，在三角形里向外错开。 */
   .worker > :not(.bee) { transform:translate(37px,0) scale(.8) }
   .worker:only-child { width:60% }
   .worker:only-child > :not(.bee) { transform:translate(37px,0) scale(.55) }
-  .trio .worker:first-child { position:absolute; top:11%; transform:none }
+  .trio .worker:first-child { position:absolute; top:19% }
   .trio .worker:first-child > :not(.bee) { transform:translate(24px,-3px) scale(.8) }
   .trio .worker:nth-child(2) > :not(.bee) { transform:translate(11px,-5px) scale(.8) }
-  .trio .worker:not(:first-child) { transform:translateY(16%) }
+  .trio .worker:not(:first-child) { transform:translateY(39%) }
   .bubble { fill:var(--surface-raised); stroke:var(--text); stroke-width:.8 }
   .bee { stroke:var(--text); stroke-width:2; stroke-linecap:round; stroke-linejoin:round }
   .asleep .bee { stroke:var(--disabled); fill:var(--disabled) }
   .asleep .bubble { stroke:var(--disabled); fill:var(--track) }
   .asleep { filter:grayscale(1) }
   .asleep > use { opacity:.55 }
-  .nm { position:absolute; top:73%; transform:translateY(-50%); font-weight:600 }
   .queen { --base:var(--text); --edge:var(--text); color:var(--surface); font-size:var(--body) }
-  .royal { position:absolute; width:78%; top:44%; transform:translateY(-50%) }
+  .royal { position:absolute; width:78%; top:50%; transform:translateY(-50%) }
   .tiara { stroke:var(--text); stroke-width:2; stroke-linejoin:round }
   .attention { position:absolute; top:25%; right:1%; width:11%; z-index:2 }
   .pending { --edge:var(--text-secondary) }
@@ -142,7 +144,6 @@
   .pending .rim { stroke-dasharray:6 5 }
   .alert { --edge:var(--danger) }
   .alert .rim { stroke-width:2 }
-  .compact .node { font-size:var(--note) }
   @media (prefers-reduced-motion:no-preference) {
     .working .wings { transform-origin:25px 22px; animation:flap .8s ease-in-out infinite }
     @keyframes flap { 50% { transform:scale(.93,.65) } }
@@ -360,7 +361,10 @@
         <div class="topo" id="topo">
           <div id="combScroll"><div id="cells"></div></div>
         </div>
-        <div class="hint" id="panHint" hidden>左右滑动查看全部电脑</div>
+        <details id="moreWorkers" hidden>
+          <summary id="moreCount"></summary>
+          <div id="outerCells"></div>
+        </details>
       </section>
       <section class="panel resources">
         <div class="heading"><h2>电脑占用</h2></div>
