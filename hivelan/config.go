@@ -4,6 +4,7 @@ package main
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -56,6 +57,7 @@ type PairRecord struct {
 
 // ConfigData 是写进设置文件的全部内容。
 type ConfigData struct {
+	disk     *[32]byte         // 同一份设置的写入副本共享上次读写的摘要，普通快照不带它。
 	Name     string            `json:"name"`        // 电脑在网络里的名字（自动取电脑名）
 	Agents   []string          `json:"agents"`      // 允许别的电脑使用的 agent，默认 ["codex","claude","antigravity"]
 	MaxJobs  int               `json:"max_jobs"`    // 同时最多接几个活
@@ -119,6 +121,8 @@ func loadConfigOpt(create bool) (*Config, error) {
 	b, err := os.ReadFile(configPath())
 	switch {
 	case err == nil:
+		sum := sha256.Sum256(b)
+		cfg.disk = &sum
 		if err := json.Unmarshal(b, &cfg.ConfigData); err != nil {
 			return nil, errors.New("设置文件 " + configPath() + " 格式不对：" + err.Error())
 		}
@@ -135,6 +139,7 @@ func loadConfigOpt(create bool) (*Config, error) {
 		if err := os.MkdirAll(stateDir(), 0o700); err != nil {
 			return nil, err
 		}
+		cfg.disk = new([32]byte)
 		if err := cfg.Save(); err != nil {
 			return nil, err
 		}
@@ -174,10 +179,39 @@ func saveData(d *ConfigData) error {
 	if err != nil {
 		return errors.New("设置写不出来：" + err.Error()) // 编码失败绝不替换原文件
 	}
-	if d.Unpairing != "" || (d.Role == "helper" && d.Mesh && d.MeshSeen.IsZero()) {
-		return writeFileDurable(configPath(), append(b, '\n'), 0600)
+	durable := d.Unpairing != "" || (d.Role == "helper" && d.Mesh && d.MeshSeen.IsZero())
+	b = append(b, '\n')
+	if err := replaceFile(configPath(), b, 0600, durable, d.disk); err != nil {
+		return err
 	}
-	return writeFileAtomic(configPath(), append(b, '\n'), 0o600)
+	if d.disk != nil {
+		*d.disk = sha256.Sum256(b)
+	}
+	return nil
+}
+
+var errConfigChanged = errors.New("设置已变化，已暂停本次操作。请刷新网页核对配对，若仍提示请重启 HiveLAN")
+
+func configUnchanged(sum *[32]byte) bool {
+	if sum == nil {
+		return true
+	}
+	b, err := os.ReadFile(configPath())
+	return err == nil && sha256.Sum256(b) == *sum
+}
+
+// 极早版离线解绑不认安装锁。重新按启动规则核对撤销记录，发现变化这一轮不放行。
+// 启动参数不能在线换，或本机还有未保存的解除决定时，继续停权。
+func (c *Config) refreshLocked() error {
+	if configUnchanged(c.disk) {
+		return nil
+	}
+	n, err := loadConfigOpt(false)
+	if err == nil && n.disk != nil && c.Unpairing == "" && c.Name == n.Name && slices.Equal(c.Agents, n.Agents) &&
+		c.MaxJobs == n.MaxJobs && c.JobMins == n.JobMins && c.WorkDir == n.WorkDir && c.WebPort == n.WebPort && c.MTU == n.MTU {
+		c.apply(n.ConfigData)
+	}
+	return errConfigChanged
 }
 
 // update 是运行中改设置的常规入口（解除和撤权写盘失败时还要在锁内先暂停权限）：在一份副本上修改、写盘，成功后才换上去；
@@ -188,16 +222,26 @@ func (c *Config) update(fn func(c *ConfigData) error) error {
 	if c.maintenance {
 		return errMaintenance
 	}
+	if err := c.refreshLocked(); err != nil {
+		return err
+	}
 	n, err := c.ConfigData.clone()
 	if err != nil {
 		return err
 	}
+	n.disk = c.disk
 	if err := fn(&n); err != nil {
 		return err
 	}
 	if err := saveData(&n); err != nil {
 		return err
 	}
+	c.apply(n)
+	return nil
+}
+
+func (c *Config) apply(n ConfigData) {
+	c.disk, c.PairReset = n.disk, n.PairReset
 	c.Projects, c.Paused, c.RepoURL = n.Projects, n.Paused, n.RepoURL
 	c.Role, c.MainID, c.BoundSID, c.Invite = n.Role, n.MainID, n.BoundSID, n.Invite
 	c.Group, c.GroupVer, c.Mesh, c.Helpers, c.Pair, c.Schema = n.Group, n.GroupVer, n.Mesh, n.Helpers, n.Pair, n.Schema
@@ -205,7 +249,6 @@ func (c *Config) update(fn func(c *ConfigData) error) error {
 	c.MeshPeers = n.MeshPeers
 	c.Unpairing = n.Unpairing
 	c.MeshGrant, c.MeshRevoked = n.MeshGrant, n.MeshRevoked
-	return nil
 }
 
 // migrate：旧版本升级上来，返回是否改了。旧的 8 位配对码、旧的"允许名单"都直接作废（旧名单会让撤销过的权限复活）；
@@ -248,15 +291,15 @@ var (
 func knownAgent(name string) bool { _, ok := agentCmd[name]; return ok }
 
 func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	return replaceFile(path, data, perm, false)
+	return replaceFile(path, data, perm, false, nil)
 }
 
 // 权限决定必须先同步内容，再发布并同步目录项。
 func writeFileDurable(path string, data []byte, perm os.FileMode) error {
-	return replaceFile(path, data, perm, true)
+	return replaceFile(path, data, perm, true, nil)
 }
 
-func replaceFile(path string, data []byte, perm os.FileMode, durable bool) error {
+func replaceFile(path string, data []byte, perm os.FileMode, durable bool, expected *[32]byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
@@ -281,6 +324,12 @@ func replaceFile(path string, data []byte, perm os.FileMode, durable bool) error
 	}
 	if err := tmp.Close(); err != nil {
 		return err
+	}
+	if expected != nil && *expected == [32]byte{} {
+		return os.Link(tmp.Name(), path)
+	}
+	if !configUnchanged(expected) {
+		return errConfigChanged
 	}
 	if err := os.Rename(tmp.Name(), path); err != nil || !durable {
 		return err
@@ -350,7 +399,7 @@ func (c *Config) dispatchBinding(id string) (string, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	switch {
-	case id == "":
+	case id == "" || c.Role == "main" && c.refreshLocked() != nil:
 		return "", false
 	case c.Role == "main":
 		sid := sidOf(c.Helpers, id)
@@ -395,7 +444,7 @@ func (c *Config) isMainOf(id string) bool {
 
 // bindLiveLocked（帮手，调用方持锁）：这次配对现在确定有效吗。接活、互派、收名单、登录代传都看它。
 func (c *Config) bindLiveLocked() bool {
-	return c.Role == "helper" && c.MainID != "" && c.BoundSID != "" && !c.PairPending &&
+	return c.refreshLocked() == nil && c.Role == "helper" && c.MainID != "" && c.BoundSID != "" && !c.PairPending &&
 		c.recoverUnpair() && c.Unpairing == ""
 }
 
