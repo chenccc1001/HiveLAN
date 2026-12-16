@@ -336,7 +336,7 @@ func (d *Daemon) computers() []Computer {
 		for _, h := range st.Helpers {
 			if !seen[h.ID] {
 				state := helperState(h.ID, h.SID)
-				out = append(out, Computer{ID: h.ID, Name: h.Name, Member: state == bindOK, Bind: bindName(state), Error: "暂时不在线"})
+				out = append(out, Computer{ID: h.ID, Name: h.Name, Member: state == bindOK, Bind: bindName(state), NeedsUpgrade: d.needsUpgrade(st, &PeerView{ID: h.ID}), Error: "暂时不在线"})
 			}
 		}
 	}
@@ -1402,15 +1402,26 @@ func (d *Daemon) localHandler() http.Handler {
 		}
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
-	for path, cancel := range map[string]bool{"/api/unpair": false, "/api/invite/cancel": true} {
+	for _, path := range []string{"/api/unpair", "/api/invite/cancel", "/api/unpair/legacy"} {
 		mux.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) {
-			var q unpairRequest
+			legacy := path == "/api/unpair/legacy"
+			var q struct {
+				MainID string  `json:"main_id"`
+				SID    *string `json:"sid"` // 旧配对也要明确传空串，漏传或 null 不算核对过
+			}
 			b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1024))
-			if err != nil || json.Unmarshal(b, &q) != nil || q.MainID == "" || q.SID == "" {
+			if err != nil || json.Unmarshal(b, &q) != nil || q.MainID == "" || q.SID == nil || (*q.SID == "") != legacy {
 				writeErr(w, 400, "请刷新网页，核对当前配对或邀请")
 				return
 			}
-			err = d.leave(q, cancel)
+			if legacy {
+				// 核对和解除共用设置锁，旧页面不能解除刚换好的配对。
+				err = d.unpairIf(func(c *ConfigData) bool {
+					return c.MainID == q.MainID && c.BoundSID == ""
+				}, manualUnpair)
+			} else {
+				err = d.leave(unpairRequest{q.MainID, *q.SID}, path == "/api/invite/cancel")
+			}
 			if errors.Is(err, errNotMain) {
 				err = errors.New("配对刚刚变了：刷新网页再看看")
 			}
@@ -1618,6 +1629,7 @@ func (d *Daemon) statusView() map[string]any {
 	bind, inviteMain, inviteSID := "", "", ""
 	mesh := d.meshOn(st)
 	if st.Role == "helper" {
+		st.recoverUnpair()
 		mesh = false
 		if st.Invite != nil {
 			inviteMain, inviteSID = st.Invite.MainID, st.Invite.SID
@@ -1634,9 +1646,17 @@ func (d *Daemon) statusView() map[string]any {
 			mesh = bind == "ok" && !st.PairPending && st.meshLive()
 		}
 	}
+	computers := d.computers()
+	upgrades := 0
+	for _, computer := range computers {
+		if computer.NeedsUpgrade {
+			upgrades++
+		}
+	}
+	meshPaused := bind == "ok" && !st.PairPending && !mesh && (st.Mesh || meshOutOfSync(st))
 	return map[string]any{"net": d.node.Status(), "name": d.node.name, "display": displayName(), "version": version, "build": build,
 		"pid": os.Getpid(), "instance": instanceID(), "maintenance_proto": maintenanceProto,
-		"maintenance": d.cfg.maintaining(), "computers": d.computers(), "projects": projects, "paused": st.Paused,
+		"maintenance": d.cfg.maintaining(), "computers": computers, "mesh_upgrade": upgrades, "mesh_paused": meshPaused, "projects": projects, "paused": st.Paused,
 		"role": st.Role, "main_id": st.MainID, "bound_sid": st.BoundSID, "helpers": st.Helpers, "group": st.Group, "mesh": mesh, "unconfirmed": d.unconfirmed(), "group_pending": d.groupPending(st), "pair_pending": st.PairPending,
 		"bind": bind, "unpairing": st.Unpairing != "", "invite_main_id": inviteMain, "invite_sid": inviteSID, "awaiting": awaitingInvite(st)}
 }
@@ -1673,7 +1693,7 @@ func (d *Daemon) pairView(ctx context.Context) map[string]any {
 			if c.ID == rec.PairedID {
 				out["computer"] = c
 				out["bind"], out["needs_upgrade"] = c.Bind, c.NeedsUpgrade
-				if rec.TestErr == "" && (c.Bind != "ok" || c.NeedsUpgrade || (c.Info != nil && (c.Info.Pending || c.Info.Awaiting))) {
+				if rec.TestErr == "" && (c.Bind != "ok" || (c.Info != nil && (c.Info.Pending || c.Info.Awaiting))) {
 					return out
 				}
 			}

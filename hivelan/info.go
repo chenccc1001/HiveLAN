@@ -298,6 +298,14 @@ func fillRole(i *Info, cfg *Config, caller *Caller) {
 		i.YourHelper, i.BoundSID, i.GroupVer = true, st.BoundSID, st.GroupVer
 		i.GroupSum = groupSum(st.Group, st.Mesh, st.MeshGrant, "") // 帮手手里的名单 = 指挥电脑的名单去掉自己
 		i.MeshSeen, i.Pending, i.GrantProto, i.MeshRevoked = st.MeshSeen, st.PairPending, true, st.MeshRevoked
+		// 让主控看到已接受的最高版本，同时明确要求补发，避免给回退的设置续期。
+		last, err := readMeshRecord(st)
+		if err != nil || last != currentMeshRecord(st) && (st.Mesh || last.Sum != "") {
+			i.Pending, i.MeshSeen = true, time.Time{}
+			if last.Sum != "" && last.Version >= st.GroupVer {
+				i.GroupVer, i.GroupSum = last.Version, last.Sum
+			}
+		}
 		if st.MeshGrant != "" {
 			// 只有明确撤销才报告给指挥电脑，暂时读不了只暂停本机互派。
 			if m, err := revoked(); err == nil && m["grant "+st.MeshGrant] {

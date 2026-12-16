@@ -71,16 +71,17 @@ type ConfigData struct {
 	Mesh     bool            `json:"mesh,omitempty"`
 	// 互相派活的授权编号：指挥电脑每次由用户打开互派时新生成一个。帮手见过被关掉的编号就记进 MeshRevoked，
 	// 以后再收到同一个编号（比如指挥电脑恢复了旧备份）一律不认——只有用户重新打开（新编号）才算数
-	MeshGrant   string          `json:"mesh_grant,omitempty"`
-	MeshRevoked []string        `json:"mesh_revoked,omitempty"`
-	MeshSeen    time.Time       `json:"mesh_seen,omitempty"`    // 帮手：最近一次收到指挥电脑名单的时间。互相派活的授权只在这之后 24 小时内有效
-	Unpairing   string          `json:"unpairing,omitempty"`    // manual 同时撤销候选邀请，auto 保留有效的新邀请
-	PairPending bool            `json:"pair_pending,omitempty"` // 握手完成，等待第一份名单。30 分钟没确认就自己解除
-	PairAt      time.Time       `json:"pair_at,omitempty"`
-	GroupVer    int64           `json:"group_ver,omitempty"` // 名单版本：指挥电脑每改一次加一
-	Helpers     []TrustedDevice `json:"helpers,omitempty"`   // 指挥电脑：已配对的帮手
-	Pair        *PairRecord     `json:"pair,omitempty"`      // 指挥电脑：正在加的电脑
-	RepoURL     string          `json:"repo_url,omitempty"`  // 安装来源（用来生成"帮我装"那句话）
+	MeshGrant   string              `json:"mesh_grant,omitempty"`
+	MeshRevoked []string            `json:"mesh_revoked,omitempty"`
+	MeshSeen    time.Time           `json:"mesh_seen,omitempty"`    // 帮手：最近一次收到指挥电脑名单的时间。互相派活的授权只在这之后 24 小时内有效
+	Unpairing   string              `json:"unpairing,omitempty"`    // manual 同时撤销候选邀请，auto 保留有效的新邀请
+	PairPending bool                `json:"pair_pending,omitempty"` // 握手完成，等待第一份名单。30 分钟没确认就自己解除
+	PairAt      time.Time           `json:"pair_at,omitempty"`
+	GroupVer    int64               `json:"group_ver,omitempty"`  // 名单版本：指挥电脑每改一次加一
+	MeshPeers   map[string]meshPeer `json:"mesh_peers,omitempty"` // 指挥电脑按配对记住互派协议能力和关闭尝试
+	Helpers     []TrustedDevice     `json:"helpers,omitempty"`    // 指挥电脑：已配对的帮手
+	Pair        *PairRecord         `json:"pair,omitempty"`       // 指挥电脑：正在加的电脑
+	RepoURL     string              `json:"repo_url,omitempty"`   // 安装来源（用来生成"帮我装"那句话）
 
 	Schema int `json:"schema,omitempty"` // 设置文件格式版本
 }
@@ -149,6 +150,7 @@ func loadConfigOpt(create bool) (*Config, error) {
 	if cfg.Projects == nil {
 		cfg.Projects = map[string]string{}
 	}
+	cfg.recoverUnpair()
 	return cfg, nil
 }
 
@@ -159,6 +161,9 @@ func saveData(d *ConfigData) error {
 	b, err := json.MarshalIndent(d, "", "  ")
 	if err != nil {
 		return errors.New("设置写不出来：" + err.Error()) // 编码失败绝不替换原文件
+	}
+	if d.Unpairing != "" || (d.Role == "helper" && d.Mesh && d.MeshSeen.IsZero()) {
+		return writeFileDurable(configPath(), append(b, '\n'), 0600)
 	}
 	return writeFileAtomic(configPath(), append(b, '\n'), 0o600)
 }
@@ -185,6 +190,7 @@ func (c *Config) update(fn func(c *ConfigData) error) error {
 	c.Role, c.MainID, c.BoundSID, c.Invite = n.Role, n.MainID, n.BoundSID, n.Invite
 	c.Group, c.GroupVer, c.Mesh, c.Helpers, c.Pair, c.Schema = n.Group, n.GroupVer, n.Mesh, n.Helpers, n.Pair, n.Schema
 	c.MeshSeen, c.PairPending, c.PairAt = n.MeshSeen, n.PairPending, n.PairAt
+	c.MeshPeers = n.MeshPeers
 	c.Unpairing = n.Unpairing
 	c.MeshGrant, c.MeshRevoked = n.MeshGrant, n.MeshRevoked
 	return nil
@@ -230,6 +236,15 @@ var (
 func knownAgent(name string) bool { _, ok := agentCmd[name]; return ok }
 
 func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+	return replaceFile(path, data, perm, false)
+}
+
+// 权限决定必须先同步内容，再发布并同步目录项。
+func writeFileDurable(path string, data []byte, perm os.FileMode) error {
+	return replaceFile(path, data, perm, true)
+}
+
+func replaceFile(path string, data []byte, perm os.FileMode, durable bool) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
@@ -246,10 +261,24 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 		tmp.Close()
 		return err
 	}
+	if durable {
+		if err := tmp.Sync(); err != nil {
+			tmp.Close()
+			return err
+		}
+	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	if err := os.Rename(tmp.Name(), path); err != nil || !durable {
+		return err
+	}
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
 }
 
 func (c *Config) agentAllowed(name string) bool {
@@ -327,7 +356,7 @@ func (c *ConfigData) meshLive() bool {
 	if !c.Mesh || c.MeshGrant == "" || c.MeshSeen.IsZero() {
 		return false
 	}
-	if grantRevoked(*c, c.MeshGrant) {
+	if !meshConfirmed(*c) || grantRevoked(*c, c.MeshGrant) {
 		return false
 	}
 	age := time.Now().UTC().Sub(c.MeshSeen.UTC())
@@ -352,7 +381,7 @@ func (c *Config) isMainOf(id string) bool {
 // bindLiveLocked（帮手，调用方持锁）：这次配对现在确定有效吗。接活、互派、收名单、登录代传都看它。
 func (c *Config) bindLiveLocked() bool {
 	return c.Role == "helper" && c.MainID != "" && c.BoundSID != "" && !c.PairPending &&
-		c.Unpairing == "" && unpairState(c.MainID, c.BoundSID) == bindOK
+		c.recoverUnpair() && c.Unpairing == ""
 }
 
 func (c *Config) projectDir(name string) (string, bool) {

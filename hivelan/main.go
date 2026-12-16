@@ -159,6 +159,7 @@ type statusResp struct {
 	InviteSID        string          `json:"invite_sid"`
 	Bind             string          `json:"bind"`
 	Unpairing        bool            `json:"unpairing"`
+	MeshPaused       bool            `json:"mesh_paused"`
 	Helpers          []TrustedDevice `json:"helpers"`
 	PairPending      bool            `json:"pair_pending"`
 	Awaiting         bool            `json:"awaiting"`
@@ -556,6 +557,10 @@ func cmdStatus(args []string) error {
 		}
 		if x.Self {
 			name += "（这台）"
+			if note := s.localBindingNotice(); note != "" {
+				fmt.Println(name, note)
+				continue
+			}
 		}
 		if note := bindingNotice(x.Bind, x.NeedsUpgrade); note != "" {
 			fmt.Println(name, note)
@@ -729,6 +734,20 @@ func portBusyContext(ctx context.Context, port int) bool {
 	return err == nil || ctx.Err() != nil
 }
 
+func (s statusResp) localBindingNotice() string {
+	if s.Unpairing || s.Bind == "unpairing" {
+		return bindingNotice("unpairing", false)
+	}
+	// 旧后台可能不返回绑定编号，握手尚未结束时不能引导清理。
+	if s.Role == "helper" && s.MainID != "" && s.BoundSID == "" && !(s.Bind == "" && s.PairPending) {
+		return "旧配对已暂停接活，请运行 ~/.local/bin/hivelan unpair 清理后重新加为帮手"
+	}
+	if s.MeshPaused && s.Bind == "ok" {
+		return "帮手互派已暂停，请检查磁盘空间并让指挥电脑上线同步名单"
+	}
+	return bindingNotice(s.Bind, false)
+}
+
 func bindingNotice(bind string, upgrade bool) string {
 	switch bind {
 	case "verify", "revoked":
@@ -739,7 +758,7 @@ func bindingNotice(bind string, upgrade bool) string {
 		return "正在解除配对，已停止接活，请检查磁盘空间和权限，暂勿重启"
 	}
 	if upgrade {
-		return "请升级这台帮手，尚未确认它已停止互派"
+		return "请升级这台帮手，再核对互派状态"
 	}
 	return ""
 }
@@ -755,8 +774,10 @@ func cmdUnpair() error {
 		q, path := unpairRequest{st.MainID, st.BoundSID}, "/api/unpair"
 		if st.MainID == "" {
 			q, path = unpairRequest{st.InviteMainID, st.InviteSID}, "/api/invite/cancel"
+		} else if st.BoundSID == "" && st.Role == "helper" {
+			path = "/api/unpair/legacy"
 		}
-		if q.MainID == "" || q.SID == "" {
+		if q.MainID == "" || (q.SID == "" && path != "/api/unpair/legacy") {
 			return errors.New("没有可核对的配对或邀请")
 		}
 		if err := c.call("POST", path, q, nil); err != nil {
@@ -979,10 +1000,10 @@ func cmdDoctor() error {
 	}
 	if s.Maintenance != nil && *s.Maintenance {
 		info("这台电脑正在维护，暂时不接新活，也不能改设置。")
-	} else if s.Paused && s.Role != "main" {
+	} else if s.Paused && s.Role != "main" && (s.Bind == "ok" || s.Bind == "") && !s.Unpairing {
 		info("这台电脑暂停接活中（网页上可以恢复）")
 	}
-	if note := bindingNotice(s.Bind, false); note != "" {
+	if note := s.localBindingNotice(); note != "" {
 		info(note)
 	} else if s.Awaiting {
 		info("已收到新邀请，请回指挥电脑网页等待配对完成。")
@@ -1012,6 +1033,8 @@ func cmdDoctor() error {
 				default:
 					if s.Role != "helper" || x.Info.Paused || s.Paused || s.PairPending || s.Awaiting || s.Bind != "ok" || s.MainID == "" || (s.Maintenance != nil && *s.Maintenance) {
 						ok(true, "本机 "+a.Name+" 已登录", "")
+					} else if s.MeshPaused {
+						ok(true, "本机 "+a.Name+" 可以接指挥电脑的活", "")
 					} else {
 						ok(true, "本机 "+a.Name+" 可以接活", "")
 					}
