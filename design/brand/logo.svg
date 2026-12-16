@@ -1,14 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>HiveLAN 蜂王</title>
   <defs>
-    <path id="hl-wings" fill="#fffcf5" fill-opacity=".93" d="M26 22C34 2 17 2 20 13L24 22Z M25 22C15 1 1 13 12 20Q17 23 25 22Z"/>
+    <path id="hl-wings" fill="#fffbf6" fill-opacity=".93" d="M26 22C34 2 17 2 20 13L24 22Z M25 22C15 1 1 13 12 20Q17 23 25 22Z"/>
     <g id="hl-royal">
-      <path d="M1 29L7 26C16 15 39 15 41 28C41 41 15 43 7 32Z" fill="#f5a524"/>
+      <path d="M1 29L7 26C16 15 39 15 41 28C41 41 15 43 7 32Z" fill="#eda94a"/>
       <path stroke="none" d="M15 21Q9 29 15 37L20 39Q14 29 20 19Z M25 18Q19 29 25 39L30 38Q24 29 30 18Z"/>
-      <circle cx="43" cy="28" r="9.5" fill="#fffcf5"/>
+      <circle cx="43" cy="28" r="9.5" fill="#fffbf6"/>
       <circle cx="46" cy="27" r="1.9" stroke="none"/>
     </g>
-    <path id="hl-tiara" fill="#f5a524" d="M35 16L32 5 40 10 43 3 47 10 54 5 51 16Z"/>
+    <path id="hl-tiara" fill="#eda94a" d="M35 16L32 5 40 10 43 3 47 10 54 5 51 16Z"/>
   </defs>
   <path d="M32 1L59 16.5V47.5L32 63 5 47.5V16.5Z" stroke="#1d2233" fill="#1d2233" stroke-width="2" stroke-linejoin="round"/>
   <g transform="translate(7 11) scale(.9)">

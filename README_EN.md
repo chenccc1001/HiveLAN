@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img alt="status" src="https://img.shields.io/badge/status-early%20preview-f5a524?style=flat-square" />
+  <img alt="status" src="https://img.shields.io/badge/status-early%20preview-eda94a?style=flat-square" />
   <img alt="platform" src="https://img.shields.io/badge/platform-macOS-5b5bd6?style=flat-square&logo=apple&logoColor=white" />
   <img alt="agents" src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20Codex%20%7C%20Antigravity-1d1f2b?style=flat-square" />
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT-8b8bf0?style=flat-square" /></a>
