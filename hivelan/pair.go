@@ -1800,6 +1800,7 @@ func (d *Daemon) startPairTest(ctx context.Context, sid string, after int, agent
 			// 上一次已经有结果，或换了 AI：开新的一次；上一次没派出去：沿用同一个编号再派（对方认得出是同一个活）
 			if p.TestAttempt == 0 || p.TestID != "" || p.TestAgent != agent {
 				p.TestAttempt++
+				p.TestRequest = "pairtest-" + d.requestEpoch + "-" + randHex(8)
 				p.TestID, p.TestPassed, p.TestWarn, p.TestResult = "", false, "", ""
 			}
 			p.TestAgent, p.TestErr, p.TestAt = agent, "", time.Now()
@@ -1818,8 +1819,11 @@ func (d *Daemon) startPairTest(ctx context.Context, sid string, after int, agent
 	if rec.TestID != "" {
 		return d.job(ctx, rec.PairedID, rec.TestID) // 别人刚派过
 	}
+	if rec.TestRequest == "" {
+		rec.TestRequest = fmt.Sprintf("pairtest-%s-%d", rec.SID, rec.TestAttempt)
+	}
 	j, err := d.dispatch(ctx, DispatchRequest{Computer: rec.PairedID, JobRequest: JobRequest{Agent: rec.TestAgent,
-		Prompt: pairPrompt, RequestID: fmt.Sprintf("pairtest-%s-%d", rec.SID, rec.TestAttempt)}})
+		Prompt: pairPrompt, RequestID: rec.TestRequest}})
 	if err != nil {
 		_ = d.cfg.update(func(c *ConfigData) error { // 记下原因：网页显示出来，并给"再试一次"
 			if c.Pair != nil && c.Pair.SID == rec.SID && c.Pair.TestAttempt == rec.TestAttempt && c.Pair.TestID == "" {

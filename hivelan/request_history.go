@@ -1,123 +1,12 @@
 package main
 
 import (
-	"bytes"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 )
-
-// 两本只追加的账各有独立的校验文件。每次写入先同步日志再更新摘要。
-// 中途断电、半行、单独恢复旧日志或旧摘要，一律暂停核对，不能当成空账。
-// 同时回滚整个状态目录无法仅靠本机文件识别。
-type requestLog struct {
-	path, head, digest string
-	complete           bool
-}
-
-var errHistory = errors.New("编号记录不完整，暂时说不准，请先核对任务记录")
-
-func absent(path string) bool {
-	_, err := os.Lstat(path)
-	return os.IsNotExist(err)
-}
-
-func logDigest(b []byte) string {
-	return fmt.Sprintf("%d %x\n", len(b), sha256.Sum256(b))
-}
-
-func (l *requestLog) open(path, head string, complete bool, initial []byte, replay func([]byte) error) error {
-	l.path, l.head = path, head
-	if absent(path) && absent(head) {
-		b := append(fmt.Appendf(nil, "v1 %t\n", complete), initial...)
-		if err := writeFileAtomic(path, b, 0600); err != nil {
-			return err
-		}
-		if err := writeFileAtomic(head, []byte(logDigest(b)), 0600); err != nil {
-			return err
-		}
-	}
-	b, err := l.read()
-	if err != nil {
-		return err
-	}
-	header, rest, ok := bytes.Cut(b, []byte("\n"))
-	if !ok || (string(header) != "v1 true" && string(header) != "v1 false") {
-		return errHistory
-	}
-	for len(rest) > 0 {
-		var line []byte
-		line, rest, ok = bytes.Cut(rest, []byte("\n"))
-		if !ok || replay(line) != nil {
-			return errHistory
-		}
-	}
-	l.complete = string(header) == "v1 true"
-	l.digest = logDigest(b)
-	return nil
-}
-
-func (l *requestLog) read() ([]byte, error) {
-	b, err := os.ReadFile(l.path)
-	if err != nil {
-		return nil, errHistory
-	}
-	head, err := os.ReadFile(l.head)
-	if err != nil || string(head) != logDigest(b) || l.digest != "" && string(head) != l.digest {
-		return nil, errHistory
-	}
-	return b, nil
-}
-
-func (l *requestLog) check() error {
-	if l.digest == "" {
-		return errHistory
-	}
-	_, err := l.read()
-	return err
-}
-
-func (l *requestLog) add(v any) error {
-	line, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	return l.appendLines(append(line, '\n'))
-}
-
-func (l *requestLog) appendLines(line []byte) error {
-	if l.digest == "" {
-		return errHistory
-	}
-	b, err := l.read()
-	if err != nil {
-		return err
-	}
-	f, err := os.OpenFile(l.path, os.O_WRONLY|os.O_APPEND, 0600)
-	if err != nil {
-		return err
-	}
-	if _, err = f.Write(line); err == nil {
-		err = f.Sync()
-	}
-	closeErr := f.Close()
-	if err != nil {
-		return err
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	digest := logDigest(append(b, line...))
-	if err = writeFileAtomic(l.head, []byte(digest), 0600); err != nil {
-		return err
-	}
-	l.digest = digest
-	return l.check()
-}
 
 // 凭证只含路由、编号、时间、摘要和状态，不保存任务正文。详细列表淘汰时不动凭证。
 type receipt struct {
@@ -126,36 +15,73 @@ type receipt struct {
 }
 
 func (d *Daemon) loadReceipts() {
-	d.receipts = make(map[string]sentRec)
 	path := filepath.Join(stateDir(), "dispatch.log")
+	head := filepath.Join(d.jobs.dir, "dispatch.head")
+	// 无法证明中断位置时保留原件，旧编号只能查证，不能续派。
+	// 新编号写入隔离的日志，不给旧账补签摘要。重启后始终沿用这本账。
+	if absent(path+".new") && absent(head+".new") && absent(head+".new.proof") {
+		d.openReceipts(path, head)
+		if d.history.digest != "" {
+			return
+		}
+	}
+	d.isolated = true
+	d.historyIncomplete = true
+	d.openReceipts(path+".new", head+".new")
+}
+
+func (d *Daemon) openReceipts(path, head string) {
+	d.receipts = make(map[string]sentRec)
 	fresh := d.jobs.fresh && d.jobs.indexErr == nil && absent(sentToPath()) && absent(sentDamagedPath())
 	d.sentTo = loadSentTo()
 	var initial []byte
-	if absent(path) {
+	creating := absent(path)
+	if d.isolated || creating {
 		for id, rec := range d.sentTo {
-			// 旧版放弃可能凭空制造作废，不能再据此回答没派过。
-			if rec.Void {
-				rec.LegacyVoid = true
-				d.sentTo[id] = rec
+			rec = rec.asImported()
+			d.sentTo[id] = rec
+			if creating {
+				b, _ := json.Marshal(receipt{id, rec})
+				initial = append(append(initial, b...), '\n')
 			}
-			b, _ := json.Marshal(receipt{id, rec})
-			initial = append(append(initial, b...), '\n')
 		}
 	}
-	if err := d.history.open(path, filepath.Join(d.jobs.dir, "dispatch.head"), fresh, initial, func(line []byte) error {
+	if err := d.history.open(path, head, fresh && !d.isolated, initial, func(line []byte) error {
 		var v receipt
 		if json.Unmarshal(line, &v) != nil || v.ID == "" {
 			return errHistory
+		}
+		if v.Imported {
+			d.historyIncomplete = true
+		}
+		if v.Void && !v.Verified {
+			v.LegacyVoid = true
 		}
 		d.receipts[v.ID] = v.sentRec
 		return nil
 	}); err != nil {
 		return
 	}
-	// 明细可以落后于凭证，但若明细已有的终态从凭证中消失，可能是凭证被回滚。
+	// 旧程序可能只更新明细。只接纳新增编号或同一请求的单向进展；
+	// 导入标记和增量一次提交，后续重启仍不能据缺号断言未派出。
+	var delta []byte
 	for id, old := range d.sentTo {
 		rec, ok := d.receipts[id]
-		if !ok || !rec.includes(old) {
+		if ok && rec.includes(old) {
+			continue
+		}
+		if !reqIDRe.MatchString(id) || ok && !old.includes(rec) || old.JobID != "" && (old.Void || old.Conflict) {
+			d.history.digest = ""
+			return
+		}
+		old = old.asImported()
+		line, _ := json.Marshal(receipt{id, old})
+		delta = append(append(delta, line...), '\n')
+		d.receipts[id] = old
+	}
+	if len(delta) > 0 {
+		d.historyIncomplete = true
+		if d.history.appendLines(delta) != nil {
 			d.history.digest = ""
 			return
 		}
@@ -167,8 +93,17 @@ func (d *Daemon) loadReceipts() {
 	}
 }
 
+// 旧版放弃可能凭空制造作废。脱离原凭证的明细只用于追查任务。
+func (rec sentRec) asImported() sentRec {
+	rec.Imported = true
+	rec.LegacyVoid = rec.Void || rec.LegacyVoid
+	rec.Verified = false
+	rec.Generation = ""
+	return rec
+}
+
 func (rec sentRec) includes(old sentRec) bool {
-	return old.Computer == rec.Computer && old.From == rec.From &&
+	return (old.Generation == "" || old.Generation == rec.Generation) && old.Computer == rec.Computer && old.From == rec.From &&
 		old.Sum == rec.Sum && old.Body == rec.Body && old.Agent == rec.Agent &&
 		(old.JobID == "" || rec.JobID == old.JobID) &&
 		(!old.Conflict || rec.Conflict) && (!old.Void || rec.Void) && (!old.Gone || rec.Gone)
@@ -242,4 +177,49 @@ func (d *Daemon) endRequest(id string) {
 	delete(d.sending, id)
 	delete(d.webSending, id)
 	d.mu.Unlock()
+}
+
+// 即使派活凭证丢失，也先从接单端寻找正面证据。没有原路由时，
+// 其他来源的同号任务可能来自另一台电脑，不能归给本机或换来源重发。
+func (d *Daemon) recoverLocal(rid string) (Job, bool, error) {
+	self := d.node.Status().SelfID
+	r := d.jobs
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	owner := "local"
+	found := false
+	for key := range r.requests {
+		from, id, ok := strings.Cut(key, "\x00")
+		if !ok || id != rid {
+			continue
+		}
+		if found || from != "local" && from != self {
+			return Job{}, false, errHistory
+		}
+		owner, found = from, true
+	}
+	j, got, err := r.lookupLocked(owner, rid)
+	if got {
+		j.ComputerID = "local"
+	}
+	return j, got, err
+}
+
+// 历史有缺口时，只接收本次启动后生成的新编号。已登记的重试始终查原凭证。
+func (d *Daemon) canStart(id string) bool {
+	if d.history.complete && !d.historyIncomplete && absent(sentDamagedPath()) && !sentDamagedMem.Load() {
+		return true
+	}
+	_, tail, ok := strings.Cut(id, "-")
+	return ok && d.requestEpoch != "" && strings.HasPrefix(tail, d.requestEpoch+"-")
+}
+
+func (c *localClient) newRequestID(prefix string) string {
+	var s struct {
+		Epoch string `json:"request_epoch"`
+	}
+	if c.call("GET", "/api/status", nil, &s) == nil && s.Epoch != "" {
+		prefix += "-" + s.Epoch
+	}
+	return prefix + "-" + randHex(8)
 }

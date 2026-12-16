@@ -817,7 +817,7 @@ func cmdDispatch(args []string) error {
 	}
 	id := *reqID
 	if id == "" {
-		id = "cli-" + randHex(8)
+		id = c.newRequestID("cli")
 	}
 	var j Job
 	req := DispatchRequest{Computer: *computer, JobRequest: JobRequest{Agent: *agent, Prompt: prompt, Mode: mode,

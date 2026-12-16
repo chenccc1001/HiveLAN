@@ -677,7 +677,7 @@ async function submitForm() {
     const current = resultValue();
     if (current !== before) { lastResult = current; return readResult(current); }
     if (dead || clearing || pendIds().length || JSON.stringify(formNow()) !== sig) return;
-    const id = "web-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    const id = "web-" + (S.request_epoch ? S.request_epoch + "-" : "") + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     if (!pendPut(id, { h })) return formError(storageErr);
     return id;
   }
