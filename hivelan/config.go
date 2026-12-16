@@ -39,6 +39,7 @@ type PairRecord struct {
 	CandidateID string    `json:"candidate_id,omitempty"` // 已经证明自己有邀请密钥的那台（一个邀请只认一台）
 	PairedID    string    `json:"paired_id,omitempty"`
 	PairedName  string    `json:"paired_name,omitempty"`
+	TestRequest string    `json:"test_request,omitempty"`
 	TestAttempt int       `json:"test_attempt,omitempty"`
 	TestID      string    `json:"test_id,omitempty"`
 	TestAgent   string    `json:"test_agent,omitempty"`  // 这次试跑用哪个 AI

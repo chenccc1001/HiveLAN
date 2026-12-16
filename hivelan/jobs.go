@@ -103,7 +103,7 @@ func (r *JobRunner) saveIndex() error {
 	if err != nil {
 		return err
 	}
-	if err := writeFileAtomic(filepath.Join(r.dir, "requests.idx"), b, 0600); err != nil {
+	if err := publishLogFile(filepath.Join(r.dir, "requests.idx"), b); err != nil {
 		return err
 	}
 	r.indexHash = sha256.Sum256(b)
@@ -118,7 +118,16 @@ type requestDecision struct {
 
 func (r *JobRunner) loadDecisions() (map[string]string, error) {
 	known := make(map[string]string)
-	err := r.decisions.open(filepath.Join(r.dir, "requests.log"), filepath.Join(stateDir(), "requests.head"), true, nil, func(line []byte) error {
+	head := filepath.Join(stateDir(), "requests.head")
+	// 先标明这次要新建空表，首次写完索引才撤下。没有标记时绝不猜测丢失的索引是空的。
+	init := filepath.Join(stateDir(), "requests.init")
+	if absent(r.dir) && absent(head) && absent(head+".proof") && absent(init) {
+		if err := publishLogFile(init, []byte("empty\n")); err != nil {
+			return nil, err
+		}
+	}
+	fresh := absent(r.dir) && absent(filepath.Join(stateDir(), "token"))
+	err := r.decisions.open(filepath.Join(r.dir, "requests.log"), head, fresh, nil, func(line []byte) error {
 		var v requestDecision
 		if json.Unmarshal(line, &v) != nil || !reqIDRe.MatchString(v.Value) || known[v.Key] != "" {
 			return errHistory
@@ -158,16 +167,24 @@ func (r *JobRunner) load() {
 	}
 	indexed := map[string]string{}
 	changed := missing
-	if missing && !os.IsNotExist(err) {
-		// 目录还在却丢了索引。可从日志重建已知编号，但不能证明其他编号没接过。
-		r.indexErr = errors.New("任务编号表丢失，请检查任务记录")
-	}
 	var known map[string]string
-	if r.indexErr == nil || missing {
+	init := filepath.Join(stateDir(), "requests.init")
+	if r.indexErr == nil {
 		known, err = r.loadDecisions()
 		if err != nil {
 			r.indexErr = err
 		} else {
+			if missing {
+				marker, err := os.ReadFile(init)
+				if err != nil || string(marker) != "empty\n" || len(known) != 0 {
+					r.indexErr = errors.New("任务编号表丢失，请检查任务记录")
+				}
+				for _, entry := range entries {
+					if entry.Name() != "requests.log" && !strings.HasPrefix(entry.Name(), ".tmp-") {
+						r.indexErr = errHistory
+					}
+				}
+			}
 			for key, value := range known {
 				switch r.requests[key] {
 				case value:
@@ -276,6 +293,9 @@ func (r *JobRunner) load() {
 	if changed && r.indexErr == nil {
 		r.indexErr = r.saveIndex()
 	}
+	if r.indexErr == nil && !absent(init) {
+		r.indexErr = os.Remove(init)
+	}
 	if r.indexErr != nil {
 		log.Printf("暂时不能核对任务编号：%v", r.indexErr)
 	}
@@ -380,7 +400,29 @@ func validate(req *JobRequest) error {
 func (r *JobRunner) LookupRequest(owner, rid string) (Job, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.lookupLocked(owner, rid)
+	j, got, err := r.lookupLocked(owner, rid)
+	if !got && err == nil && !r.decisions.complete {
+		return Job{}, false, errHistory
+	}
+	return j, got, err
+}
+
+func (r *JobRunner) LookupRequestGeneration(owner, rid, generation string) (Job, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.lookupGenerationLocked(owner, rid, generation)
+}
+
+// 任务文件能证明接过。旧索引即使格式合法，也不能证明从未接过；
+// 升级后只对派出前已记录本代次的请求给出否定答复。
+func (r *JobRunner) lookupGenerationLocked(owner, rid, generation string) (Job, bool, error) {
+	j, got, err := r.lookupLocked(owner, rid)
+	if !got && (err == nil || errors.Is(err, errVoided)) {
+		if generation == "" && !r.decisions.complete || generation != "" && generation != r.decisions.generation {
+			return Job{}, false, errHistory
+		}
+	}
+	return j, got, err
 }
 
 func (r *JobRunner) lookupLocked(owner, rid string) (Job, bool, error) {
@@ -412,6 +454,10 @@ func (r *JobRunner) lookupLocked(owner, rid string) (Job, bool, error) {
 // VoidRequest：派活方问"没收到的话，以后也别收了"。和接单在同一把锁里：
 // 已经接了就返回那个活（got=true）；没接就记下作废（以后同编号的迟到请求一律拒绝），返回 got=false。
 func (r *JobRunner) VoidRequest(owner, rid string) (Job, bool, error) {
+	return r.VoidRequestGeneration(owner, rid, "")
+}
+
+func (r *JobRunner) VoidRequestGeneration(owner, rid, generation string) (Job, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.cfg.mu.Lock()
@@ -420,7 +466,7 @@ func (r *JobRunner) VoidRequest(owner, rid string) (Job, bool, error) {
 	if maint {
 		return Job{}, false, errMaintenance
 	}
-	j, got, err := r.lookupLocked(owner, rid)
+	j, got, err := r.lookupGenerationLocked(owner, rid, generation)
 	switch {
 	case errors.Is(err, errVoided):
 		return Job{}, false, nil
@@ -467,6 +513,10 @@ func (r *JobRunner) reserveAndSaveLocked(j Job) error {
 
 // Submit 接一个活。返回的是快照，后台修改不会影响它。
 func (r *JobRunner) Submit(req JobRequest, from Caller, info Info) (Job, error) {
+	return r.SubmitGeneration(req, from, info, "")
+}
+
+func (r *JobRunner) SubmitGeneration(req JobRequest, from Caller, info Info, generation string) (Job, error) {
 	if err := validate(&req); err != nil {
 		return Job{}, err
 	}
@@ -509,7 +559,7 @@ func (r *JobRunner) Submit(req JobRequest, from Caller, info Info) (Job, error) 
 		return Job{}, errors.New("项目登记已变化，请重新检查")
 	}
 	if req.RequestID != "" {
-		old, ok, err := r.lookupLocked(from.ID, req.RequestID)
+		old, ok, err := r.lookupGenerationLocked(from.ID, req.RequestID, generation)
 		if err != nil {
 			return Job{}, err
 		}

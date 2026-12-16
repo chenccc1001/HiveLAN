@@ -208,7 +208,7 @@ func mcpCall(name string, args json.RawMessage) (string, error) {
 			return "", err
 		}
 		if req.RequestID == "" {
-			req.RequestID = "mcp-" + randHex(8)
+			req.RequestID = c.newRequestID("mcp")
 		}
 		var j Job
 		if err := c.dispatch(req, &j); err != nil {
