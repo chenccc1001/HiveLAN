@@ -13,8 +13,10 @@ die() { say "出错了：$*"; exit 1; }
 
 INVITE=""
 RECOVER=0
+KEEP_CURRENT=0
 NEED_INVITE="这台要装成帮手，请回到指挥电脑复制新邀请，再让 AI 使用 bash scripts/install.sh --invite-stdin 安装。"
 if [ "${1:-}" = --recover ]; then
+  if [ "$#" = 2 ] && [ "$2" = --keep-current ]; then KEEP_CURRENT=1; shift; fi
   [ "$#" = 1 ] || die "--recover 只恢复上次安装，不能同时指定邀请"
   RECOVER=1
   shift
@@ -60,31 +62,48 @@ trap 'rm -rf "$TMP"' EXIT
 exec 9>>"$BIN/.hivelan-install.flock" || die "无法打开安装锁"
 /usr/bin/perl -e 'open my $lock, ">&=9" or die; flock($lock, 6) or exit 1' ||
   die "另一个 HiveLAN 安装可能正在进行。等它结束再试。"
-if ! mkdir "$LOCK" 2>/dev/null; then
-  [ -d "$LOCK" ] && [ ! -L "$LOCK" ] || die "安装锁异常"
-  if [ ! -f "$LOCK/pid" ] || [ -L "$LOCK/pid" ] || [ ! -s "$LOCK/pid" ]; then
-    die "旧安装器可能正在运行，无法确认锁的归属。请等它结束再试；若仍提示，请让 AI 检查 ~/.local/bin/.hivelan-install.lock 和安装进程。"
-  else
-    owner=$(cat "$LOCK/pid") || die "无法读取安装锁"
-    # 与独立 CLI 一样，权限不足、PID 非法等情况都不能当作进程已退出。
-    if ! /usr/bin/perl -MErrno=ESRCH -e '
-      my $p=shift;
-      exit 1 unless $p =~ /^[1-9][0-9]*\z/ && $p <= 2147483647;
-      exit 1 if kill 0,$p;
-      exit($! == ESRCH ? 0 : 1)
-    ' "$owner"; then
-      die "另一个 HiveLAN 安装可能正在进行。等它结束再试。若仍提示，请让 AI 检查 ~/.local/bin/.hivelan-install.lock 和安装进程。"
-    fi
-    [ "$(cat "$LOCK/pid")" = "$owner" ] && rm "$LOCK/pid" || die "安装锁已变化"
-  fi
-  rmdir "$LOCK" && mkdir "$LOCK" || die "无法安全回收安装锁"
+# 在同一文件系统备好 PID。回收和释放也整目录移走，避免中断后留下空锁。
+LOCK_TMP=$(mktemp -d "$BIN/.hivelan-install.tmp.XXXXXX") || die "无法暂存安装锁"
+trap 'rm -rf "$TMP" "$LOCK_TMP"' EXIT
+mkdir "$LOCK_TMP/new" &&
+  /usr/bin/perl -e 'print "$ARGV[0]\n" and close STDOUT or exit 1' "$$" > "$LOCK_TMP/new/pid" &&
+  [ "$(cat "$LOCK_TMP/new/pid")" = "$$" ] || die "无法记录安装进程，请检查磁盘空间后重试。"
+
+# 只回收仅含合法 PID 且进程已退出的锁。退出时只释放自己的锁。
+retire_lock() {
+  /usr/bin/perl -MErrno=ESRCH -e '
+    my ($dir,$dest,$mine)=@ARGV;
+    exit 1 if -l $dir || !-d $dir;
+    opendir my $dh,$dir or exit 1;
+    my @files=grep { $_ ne "." && $_ ne ".." } readdir $dh;
+    exit 1 unless @files == 1 && $files[0] eq "pid";
+    my $path="$dir/pid";
+    exit 1 if -l $path || !-f $path;
+    open my $fh,"<",$path or exit 1;
+    my $n=read $fh,my $data,12;
+    exit 1 unless defined $n && $data =~ /\A([1-9][0-9]{0,9})\n?\z/ && $1 <= 2147483647;
+    my $pid=$1;
+    if ($mine) { exit 1 unless $pid eq $mine }
+    else { exit 1 if kill(0,$pid) || $! != ESRCH }
+    open my $again,"<",$path or exit 1;
+    my $check;
+    exit 1 unless read($again,$check,12) == $n && $check eq $data;
+    rename $dir,$dest or exit 1
+  ' "$LOCK" "$LOCK_TMP/$1" "$2"
+}
+if [ -e "$LOCK" ] || [ -L "$LOCK" ]; then
+  retire_lock old 0 || die "旧安装器可能正在运行，无法确认锁的归属。请等它结束再试；若仍提示，请让 AI 检查 ~/.local/bin/.hivelan-install.lock 和安装进程。"
 fi
-echo "$$" > "$LOCK/pid" || die "无法记录安装进程"
+# macOS 的 RENAME_EXCL（4）连空目录也不会覆盖，兼容只用 mkdir 加锁的早期安装器。
+/usr/bin/osascript -l JavaScript -e '
+  ObjC.bindFunction("renamex_np", ["int", ["char *", "char *", "unsigned int"]])
+  function run(argv) {
+    if ($.renamex_np(argv[0], argv[1], 4) !== 0) throw Error("无法独占安装锁")
+  }
+' "$LOCK_TMP/new" "$LOCK" || die "无法取得安装锁，请等其他安装结束后再试。"
 cleanup() {
-  rm -rf "$TMP"
-  if [ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ]; then
-    rm "$LOCK/pid" && rmdir "$LOCK"
-  fi
+  retire_lock released "$$" || say "无法释放安装锁，请让 AI 检查安装进程和安装锁。"
+  rm -rf "$TMP" "$LOCK_TMP"
 }
 trap cleanup EXIT
 
@@ -148,14 +167,39 @@ config_digest() {
   if [ ! -e "$1" ]; then echo absent; return; fi
   [ -f "$1" ] && shasum -a 256 < "$1" | cut -d' ' -f1
 }
+# v2 没有新设置摘要。只接受合法对象，且仅忽略字符串外的四种 JSON 空白。
+# 不重新编码，避免大整数舍入、重复键合并或改变字段次序掩盖差异。
+same_v2_config() {
+  /usr/bin/perl -MJSON::PP -MDigest::SHA=sha256_hex -e '
+    sub compact {
+      my ($path,$digest)=@_;
+      open my $fh,"<:raw",$path or exit 1;
+      local $/;
+      my $raw=<$fh>;
+      exit 1 unless defined $raw && sha256_hex($raw) eq $digest;
+      exit 1 unless ref(eval { decode_json($raw) }) eq "HASH";
+      $raw =~ s/("(?:[^"\\]|\\.)*")|[ \t\r\n]+/defined $1 ? $1 : ""/ge;
+      return $raw;
+    }
+    exit(compact(@ARGV[0,1]) eq compact(@ARGV[2,3]) ? 0 : 1)
+  ' "$STATE/config.json" "$1" "$BK/config.json" "$2"
+}
 config_conflict() {
+  if [ "$FORMAT" = v2 ] && [ "$HAD_CFG" = 1 ]; then
+    say "设置有变化，已暂停恢复。请复制给 AI：运行 bash scripts/install.sh --recover --keep-current 保留当前设置和备份，暂不启动。"
+    return 1
+  fi
   say "设置有变化或无法核实，已暂停恢复，不会启动帮手。请复制给 AI：请保留我的最新设置和解绑决定，核对 HiveLAN 安装记录和备份，确认配对安全后再用 bash scripts/install.sh --recover 恢复。"
   return 1
 }
 check_config() {
   local current backup
   current=$(config_digest "$STATE/config.json") && backup=$(config_digest "$BK/config.json") || { config_conflict; return 1; }
-  # v2 没有写入摘要，只能确认与备份相同的情况。
+  if [ "$FORMAT" = v2 ] && [ "$HAD_CFG" = 1 ] && [ "$current" != "$backup" ] &&
+     { [ "$BEFORE" = - ] || [ "$BEFORE" = "$backup" ]; } && same_v2_config "$current" "$backup"; then
+    BEFORE=$backup
+    return 0
+  fi
   if [ "$FORMAT" = v2 ] && [ "$BEFORE" = - ]; then BEFORE=$backup; fi
   if [ "$backup" != "$BEFORE" ] || { [ "$current" != "$BEFORE" ] && [ "$current" != "$1" ]; }; then
     config_conflict
@@ -180,6 +224,11 @@ save_displaced() {
 restore_config() {
   local cfg="$STATE/config.json" saved="$BK/config.json.new-from-failed-install" current
   current=$(config_digest "$cfg") || return 1
+  if [ "$FORMAT" = v2 ] && [ "$HAD_CFG" = 1 ]; then
+    # 相同则原样保留。旧 CLI 仍可能并发解绑，绝不拿备份写回。
+    check_config -
+    return
+  fi
   if [ "$FORMAT" = v2 ] && [ "$HAD_CFG" = 0 ]; then
     # 上一版首次安装没记新设置摘要。只封存，不能用它启动，也不丢弃。
     if [ "$current" != absent ]; then
@@ -382,6 +431,29 @@ complete_stage() {
   rmdir "$BK" 2>/dev/null || true
 }
 
+# 仅处理未验收的旧安装。保留现场和当前程序，绝不重启。
+# 先把阶段记录硬链接到备份。清理中断时，普通恢复也必须续办停机。
+keep_current() {
+  local archive="$BK/install-stage.kept"
+  [ "$FORMAT" = v2 ] && [ "$HAD_CFG" = 1 ] || return 1
+  case "$PHASE" in replacing|restarting) ;; *) return 1 ;; esac
+  [ -f "$STATE/config.json" ] && [ ! -L "$STATE/config.json" ] &&
+    [ ! -L "$BK/config.json" ] && [ ! -L "$STAGE" ] && [ ! -L "$PENDING" ] &&
+    [ ! -e "$PLIST" ] && [ ! -L "$PLIST" ] || return 1
+  if [ -e "$PENDING" ]; then
+    [ -f "$PENDING" ] && [ "$(cat "$PENDING")" = "$BUILD" ] || return 1
+  fi
+  launch_query print "$TARGET" >/dev/null 2>&1
+  [ "$?" = 113 ] && wait_port_free || return 1
+  [ ! -L "$archive" ] || return 1
+  if [ ! -e "$archive" ]; then
+    /usr/bin/perl -e 'link($ARGV[0],$ARGV[1]) or exit 1' "$STAGE" "$archive" || return 1
+  fi
+  [ "$archive" -ef "$STAGE" ] && rm -f "$BK/.hivelan-backup-complete" "$PENDING" &&
+    rm "$STAGE" || return 1
+  say "已保留当前设置和原备份，HiveLAN 仍然停着。请让 AI 核对配对和解绑记录后再重新安装。"
+}
+
 resume_install() {
   local FORMAT BEFORE=- PLANNED=- CLIENT BUILD EXPECTED BK PHASE WAS_RUNNING OLD_ROLE OLD_BUILD HAD_OLD HAD_CFG MAINT
   {
@@ -402,6 +474,11 @@ resume_install() {
       if [ "$HAD_OLD" = 1 ]; then [ -x "$BK/hivelan" ] || return 1; else [ ! -e "$BK/hivelan" ] || return 1; fi
       if [ "$HAD_CFG" = 1 ]; then [ -f "$BK/config.json" ] || return 1; else [ ! -e "$BK/config.json" ] || return 1; fi ;;
   esac
+  if [ "$KEEP_CURRENT" = 1 ] || [ -e "$BK/install-stage.kept" ] || [ -L "$BK/install-stage.kept" ]; then
+    keep_current || return 1
+    RECOVER=1
+    return 0
+  fi
   CLIENT="$BK/recovery"
   if [ ! -x "$CLIENT" ]; then CLIENT="$HV"; fi # 兼容没有保留恢复客户端的上个版本
   export HIVELAN_INSTALL="$BUILD"
