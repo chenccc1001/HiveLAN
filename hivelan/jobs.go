@@ -41,7 +41,7 @@ type Job struct {
 	Req        JobRequest `json:"request"`
 	FromID     string     `json:"from_id"`   // 派活电脑的稳定编号（已核验）
 	FromName   string     `json:"from_name"` // 派活电脑的名字（显示用）
-	Status     string     `json:"status"`    // queued / running / canceling / done / failed / canceled
+	Status     string     `json:"status"`    // queued / running / canceling / saving / done / failed / canceled
 	WorkDir    string     `json:"work_dir"`
 	WorkKind   string     `json:"work_kind"`      // new / repo / project
 	Head       string     `json:"head,omitempty"` // 实际干活时的代码版本
@@ -57,7 +57,7 @@ type Job struct {
 }
 
 func (j *Job) active() bool {
-	return j.Status == "queued" || j.Status == "running" || j.Status == "canceling"
+	return j.Status == "queued" || j.Status == "running" || j.Status == "canceling" || j.Status == "saving"
 }
 
 type JobRunner struct {
@@ -66,6 +66,7 @@ type JobRunner struct {
 	mu        sync.Mutex
 	jobs      map[string]*Job
 	requests  map[string]string // 来源和请求编号 → 任务编号，先于任务记录落盘
+	unsaved   int               // 结果仍在内存，维护前必须等写盘成功
 	indexErr  error
 	indexHash [sha256.Size]byte
 	cancel    map[string]context.CancelFunc
@@ -183,7 +184,9 @@ func (r *JobRunner) load() {
 		}
 		if j.active() {
 			j.Status, j.Error = "failed", "HiveLAN 重启了，这个活被中断"
-			_ = r.saveCopy(j)
+			r.mu.Lock()
+			r.saveFinalLocked(&j)
+			r.mu.Unlock()
 		}
 		r.jobs[id] = &j
 	}
@@ -198,6 +201,31 @@ func (r *JobRunner) load() {
 func (r *JobRunner) saveCopy(j Job) error {
 	b, _ := json.MarshalIndent(j, "", "  ")
 	return writeFileAtomic(filepath.Join(r.dir, j.ID+".json"), b, 0o600)
+}
+
+// 保存失败时保留最终快照。只重试写盘，绝不重新执行任务。
+func (r *JobRunner) saveFinalLocked(j *Job) {
+	final := *j
+	if err := r.saveCopy(final); err == nil {
+		return
+	} else {
+		log.Printf("保存任务结果失败，将自动重试：%v", err)
+	}
+	r.unsaved++
+	j.Status = "saving"
+	j.Warning = strings.TrimSpace("结果尚未保存，正在自动重试。请检查磁盘空间和写入权限，不要重启或重新派活。 " + final.Warning)
+	go func() {
+		for delay := time.Second; ; delay = min(30*time.Second, 2*delay) {
+			time.Sleep(delay)
+			if r.saveCopy(final) == nil {
+				r.mu.Lock()
+				j.Status, j.Warning = final.Status, final.Warning
+				r.unsaved--
+				r.mu.Unlock()
+				return
+			}
+		}
+	}()
 }
 
 // update 在锁里改，再把快照写盘。
@@ -432,7 +460,7 @@ func (r *JobRunner) Cancel(id string) bool {
 	r.mu.Lock()
 	c, ok := r.cancel[id]
 	j := r.jobs[id]
-	ok = ok && j != nil && j.active() // 已经结束的活：取消失败（不会误报"已取消"）
+	ok = ok && j != nil && j.active() && j.Status != "saving" // 已经结束的活：取消失败（不会误报"已取消"）
 	if ok {
 		j.Status = "canceling"
 		c()
@@ -793,9 +821,7 @@ func (r *JobRunner) run(ctx, cleanup context.Context, j *Job) {
 		default:
 			j.Status = "failed"
 		}
-		if err := r.saveCopy(*j); err != nil {
-			log.Printf("保存任务结果失败：%v", err)
-		}
+		r.saveFinalLocked(j)
 	}
 	if why := r.stopReason(ctx); why != "" { // 拿到位置的同时被取消了
 		finish(-1, why)

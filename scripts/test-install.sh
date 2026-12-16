@@ -28,7 +28,9 @@ cat > "$base/bin/launchctl" <<'LAUNCH'
 case "$1" in
   print) test -f "$HOME/live" || exit 113
     if [ "$scenario" = foreign ] && [ "$(cat "$HOME/live")" != old ]; then echo other; exit 0; fi
-    printf '\tprogram = %s\n\tpid = 99999999\n\t\t--instance=test\n\t\t--install=%s\n' "$HOME/.local/bin/hivelan" "$(cat "$HOME/live")" ;;
+    program="$HOME/.local/bin/hivelan"
+    if [ "$scenario" = mismatch ]; then program="$(cd "$HOME/.local/bin" && pwd -P)/hivelan"; fi
+    printf '\tprogram = %s\n\tpid = 99999999\n\t\t--instance=test\n\t\t--install=%s\n' "$program" "$(cat "$HOME/live")" ;;
   bootout) test -f "$HIVELAN_HOME/install-pending" || exit 1
     echo bootout >> "$HOME/calls"
     rm -f "$HOME/live" "$HOME/maint" ;;
@@ -37,11 +39,12 @@ case "$1" in
 esac
 LAUNCH
 chmod +x "$base/bin/"*
-for scenario in normal legacy race empty replaced accepted busy bootout init_error stopped interrupted hung mismatch restart foreign; do
+for scenario in normal legacy legacy_change race empty fresh replaced accepted busy bootout init_error stopped interrupted hung mismatch restart foreign; do
   export scenario HOME="$base/$scenario" HIVELAN_HOME="$base/$scenario/state"
   bin="$HOME/.local/bin"
   plist="$HOME/Library/LaunchAgents/dev.hivelan.agent.plist"
   mkdir -p "$bin" "$HIVELAN_HOME" "$(dirname "$plist")"
+  if [ "$scenario" = mismatch ]; then mv "$bin" "$HOME/physical"; ln -s "$HOME/physical" "$bin"; fi
   cat > "$HOME/mock" <<'MOCK'
 #!/bin/bash
 echo "$*" >> "$HOME/calls"
@@ -57,6 +60,7 @@ case "$1" in
     case "$*" in *--invite-stdin*) read -r invite; [ "$invite" = sample ] || exit 1;; esac
     case "$*" in *--check*) exit 0;; esac
     echo '{"role":"helper"}' > "$HIVELAN_HOME/config.json"
+    if [ "$scenario" = fresh ]; then kill -KILL "$PPID"; exit 1; fi
     if [ "$scenario" = init_error ]; then exit 1; fi ;;
   maintenance)
     if [ "$2" = on ] && [ "$scenario" = busy ]; then exit 1; fi
@@ -71,6 +75,9 @@ case "$1" in
     fi ;;
   down)
     rm -f "$HOME/live" "$HOME/maint" "$HOME/Library/LaunchAgents/dev.hivelan.agent.plist"
+    if [ "$scenario" = legacy_change ]; then
+      echo '{"role":"helper","paused":false,"mesh":false}' > "$HIVELAN_HOME/config.json"
+    fi
     if [ "$scenario" = bootout ]; then exit 1; fi ;;
   up) cmp "$HOME/build" "$HIVELAN_HOME/install-pending" || exit 1
     cp "$HOME/build" "$HOME/live"
@@ -81,13 +88,13 @@ case "$1" in
       kill -KILL "$PPID"
       exit 1
     fi
-    if [ "$scenario" = hung ]; then exit 1; fi ;;
+    if [ "$scenario" = hung ] || [ "$scenario" = legacy_change ]; then exit 1; fi ;;
   status)
     build=$(cat "$HOME/live") || exit 1
     if [ "$2" = -build ]; then
       if [ "$scenario" = legacy ] && [ "$build" = old ]; then exit 2; fi
       echo "$build"
-    elif [ "$scenario" = legacy ] && [ "$build" = old ]; then
+    elif [[ "$scenario" = legacy* ]] && [ "$build" = old ]; then
       echo "{\"build\":\"$build\",\"role\":\"helper\"}"
     else
       maintenance=false
@@ -102,9 +109,11 @@ case "$1" in
 esac
 MOCK
   chmod +x "$HOME/mock"
-  cp "$HOME/mock" "$bin/hivelan"
-  echo old > "$HIVELAN_HOME/config.json"
-  if [ "$scenario" != stopped ]; then echo old > "$HOME/live"; echo original > "$plist"; fi
+  if [ "$scenario" != fresh ]; then
+    cp "$HOME/mock" "$bin/hivelan"
+    echo old > "$HIVELAN_HOME/config.json"
+    if [ "$scenario" != stopped ]; then echo old > "$HOME/live"; echo original > "$plist"; fi
+  fi
   if [ "$scenario" = interrupted ]; then echo stage > "$HIVELAN_HOME/install-stage"; fi
   for i in 1 2 3 4 manual; do
     dir="$HIVELAN_HOME/install-backup-000$i"
@@ -115,15 +124,23 @@ MOCK
     fi
   done
   if [ "$scenario" = race ] || [ "$scenario" = empty ]; then
-    mkdir "$bin/.hivelan-install.lock"
-    if [ "$scenario" = race ]; then
+    if [ "$scenario" = empty ]; then
+      # 早期安装器只有空目录锁，直到收到结束信号才释放。
+      ( mkdir "$bin/.hivelan-install.lock" && touch "$HOME/ready"
+        for _ in $(seq 1 200); do [ ! -e "$HOME/stop" ] || break; sleep 0.05; done
+        rmdir "$bin/.hivelan-install.lock" ) &
+      other=$!
+      for _ in $(seq 1 100); do [ ! -e "$HOME/ready" ] || break; sleep 0.05; done
+      test -e "$HOME/ready"
+    else
+      mkdir "$bin/.hivelan-install.lock"
       echo 99999999 > "$bin/.hivelan-install.lock/pid"
       bash "$ROOT/scripts/install.sh" > "$HOME/other" 2>&1 &
       other=$!
     fi
   fi
   args=()
-  if [ "$scenario" = normal ]; then args+=(--invite-stdin); fi
+  if [ "$scenario" = normal ] || [ "$scenario" = fresh ]; then args+=(--invite-stdin); fi
   rc=0
   bash "$ROOT/scripts/install.sh" ${args[@]+"${args[@]}"} <<< sample > "$HOME/output" 2>&1 || rc=$?
   if [ "$scenario" = race ]; then
@@ -134,6 +151,24 @@ MOCK
     test "$(grep -cx down "$HOME/calls")" = 1
     rc=0
   fi
+  if [ "$scenario" = fresh ]; then
+    test "$rc" != 0
+    test -f "$HIVELAN_HOME/install-stage"
+    grep -q helper "$HIVELAN_HOME/config.json"
+    "$base/client" doctor | grep -q -- 'install.sh --recover'
+    touch "$HOME/no-build"
+    bash "$ROOT/scripts/install.sh" --recover > "$HOME/recover"
+    grep -q '指挥电脑复制新邀请' "$HOME/recover"
+    test ! -e "$HIVELAN_HOME/install-stage"
+    test ! -e "$bin/hivelan"
+    if bash "$ROOT/scripts/install.sh" > "$HOME/output"; then exit 1; fi
+    grep -q '指挥电脑复制新邀请' "$HOME/output"
+    if "$base/client" init > "$HOME/error" 2>&1; then exit 1; fi
+    grep -q '指挥电脑复制新邀请' "$HOME/error"
+    test ! -e "$HIVELAN_HOME/config.json"
+    echo "全新帮手中断后仅恢复、保留角色，通过"
+    continue
+  fi
   if [ "$scenario" = replaced ] || [ "$scenario" = accepted ]; then
     test "$rc" != 0
     test -f "$HIVELAN_HOME/install-stage"
@@ -143,7 +178,7 @@ MOCK
       "$base/client" doctor > "$HOME/doctor"
       grep -q '~/.local/bin/hivelan doctor' "$HOME/doctor"
       if grep -q 'hivelan up' "$HOME/doctor"; then exit 1; fi
-      for action in up down; do
+      for action in up down init unpair run; do
         if "$base/client" "$action" > "$HOME/error" 2>&1; then exit 1; fi
         grep -q '继续恢复' "$HOME/error"
       done
@@ -170,7 +205,20 @@ MOCK
     grep -q '已恢复原来的版本' "$HOME/output" || { cat "$HOME/output";exit 1; }
   fi
   case "$scenario" in
-    normal|race|empty|legacy|stopped|restart)
+    empty)
+      test "$rc" != 0
+      grep -q '旧安装器' "$HOME/output"
+      test ! -e "$HOME/build"
+      test -d "$bin/.hivelan-install.lock"
+      touch "$HOME/stop"
+      wait "$other" ;;
+    legacy_change)
+      test "$rc" != 0
+      grep -qx old "$HOME/live"
+      grep -q '"paused":false,"mesh":false' "$HIVELAN_HOME/config.json"
+      grep -qx old "$HIVELAN_HOME"/install-backup-*/config.before-stop
+      test ! -e "$HIVELAN_HOME/install-stage" ;;
+    normal|race|legacy|stopped|restart)
       test "$rc" = 0 || { cat "$HOME/output";exit 1; }
       test ! -f "$HOME/maint"
       test ! -f "$HIVELAN_HOME/install-pending"
@@ -206,6 +254,22 @@ MOCK
   echo "$scenario 通过"
 done
 
+# 用真实客户端检查安装器传下来的系统锁。单独伪造环境变量不能放行。
+(
+  export HOME="$base/locked" HIVELAN_HOME="$base/locked/state" HIVELAN_INSTALL=dev
+  mkdir -p "$HOME/.local/bin/.hivelan-install.lock" "$HIVELAN_HOME"
+  echo '{"role":"helper","web_port":0}' > "$HIVELAN_HOME/config.json"
+  printf '%s\n' v2 replacing backup 0 helper old 1 1 0 dev helper > "$HIVELAN_HOME/install-stage"
+  echo dev > "$HIVELAN_HOME/install-pending"
+  exec 9>>"$HOME/.local/bin/.hivelan-install.flock"
+  /usr/bin/perl -e 'open my $lock, ">&=9" or die; flock($lock, 6) or die'
+  if "$base/client" init 9>&- > "$HOME/error" 2>&1; then exit 1; fi
+  grep -q -- '--recover' "$HOME/error"
+  "$base/client" init
+  grep -q '"schema"' "$HIVELAN_HOME/config.json"
+)
+echo "真实客户端共用安装锁，通过"
+
 # 旧版没有 PID 和实例字段。用真实监听进程检查归属，模拟停机失败后还要恢复接活。
 export HOME="$base/legacy-http" HIVELAN_HOME="$base/legacy-http/state"
 mkdir -p "$HIVELAN_HOME"
@@ -232,7 +296,7 @@ LAUNCH
     while (<$c>) { last if /^\r?\n$/; $n=$1 if /^Content-Length: (\d+)/i }
     my $body="";
     read($c,$body,$n) if $n;
-    my $response=qq({"build":"old","paused":$paused,"computers":[{"self":true,"info":{"running":0}}]});
+    my $response=qq({"build":"old","paused":$paused,"role":"helper","main_id":"main","pair_pending":true,"computers":[{"self":true,"info":{"running":0,"agents":[{"name":"codex","allowed":true,"installed":true,"logged_in":"yes"}]}}]});
     if ($req =~ m{^POST /api/pause }) {
       $paused=$body =~ /true/ ? "true" : "false";
       open my $log, ">>", "$ENV{HOME}/events" or die;
@@ -251,9 +315,13 @@ for _ in $(seq 1 100); do
   sleep 0.05
 done
 test -s "$HIVELAN_HOME/config.json"
+"$base/client" doctor > "$HOME/doctor"
+grep -q '等指挥电脑确认' "$HOME/doctor"
+if grep -q '可以接活' "$HOME/doctor"; then exit 1; fi
 if listener=$$ "$base/client" down > "$HOME/output" 2>&1; then exit 1; fi
 test ! -e "$HOME/events"
 if "$base/client" down > "$HOME/output" 2>&1; then exit 1; fi
+test "$(grep -c '旧版无法确认外派是否结束' "$HOME/output")" = 1
 printf '%s\n' true bootout false | cmp - "$HOME/events" || { cat "$HOME/output"; exit 1; }
 kill "$listener"
 wait "$listener" || true
@@ -274,7 +342,7 @@ esac
 LAUNCH
 /usr/bin/perl -MIO::Socket::INET -e '
   $SIG{TERM}=sub{exit 0};
-  alarm 45;
+  alarm 70;
   my $s = IO::Socket::INET->new(LocalAddr=>"127.0.0.1",LocalPort=>0,Proto=>"tcp") or die;
   open my $cfg, ">", "$ENV{HIVELAN_HOME}/config.json" or die;
   print $cfg qq({"web_port":), $s->sockport(), "}";
@@ -305,3 +373,26 @@ test "$rc" = 1 && test "$elapsed" -ge 28 && test "$elapsed" -le 35 || { cat "$HO
 test "$(grep -c '^GET /api/health ' "$HOME/requests")" -gt 2
 grep -q '没启动起来' "$HOME/output"
 echo "端口接收连接但不返回 HTTP，${elapsed} 秒结束核验，通过"
+
+# 用同一不响应端口模拟恢复到 restarting 阶段。保留阶段记录，以便下次继续。
+cat > "$base/bin/launchctl" <<'LAUNCH'
+#!/bin/bash
+printf 'pid = %s\n--instance=test\n' "$listener"
+LAUNCH
+export listener
+bk="$HIVELAN_HOME/install-backup-0000.abcdef"
+mkdir "$bk"
+cp "$base/client" "$bk/recovery"
+cp "$base/client" "$bk/hivelan"
+cp "$HIVELAN_HOME/config.json" "$bk/config.json"
+touch "$bk/agent.plist"
+printf '%s\n' v2 restarting "$bk" 1 helper old 1 1 0 dev helper > "$HIVELAN_HOME/install-stage"
+: > "$HOME/requests"
+start=$SECONDS
+rc=0
+/usr/bin/perl -e 'alarm 28; exec @ARGV' bash "$ROOT/scripts/install.sh" --recover > "$HOME/output" 2>&1 || rc=$?
+elapsed=$((SECONDS-start))
+test "$rc" = 1 && test "$elapsed" -ge 18 && test "$elapsed" -le 25 || { cat "$HOME/output"; exit 1; }
+test "$(grep -c '^GET /api/health ' "$HOME/requests")" -gt 2
+test -f "$HIVELAN_HOME/install-stage"
+echo "回滚端口不响应，${elapsed} 秒停止等待，保留恢复记录，通过"

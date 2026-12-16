@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -24,7 +25,7 @@ func (c *Config) maintaining() bool {
 }
 
 const maintenanceProto = 2
-const recoveryHint = "上次安装还没完成。请把这句话复制给 AI：请重新运行 HiveLAN 仓库的 bash scripts/install.sh 继续恢复上次安装，再用 ~/.local/bin/hivelan doctor 检查。"
+const recoveryHint = "上次安装还没完成。请把这句话复制给 AI：请在 HiveLAN 仓库运行 bash scripts/install.sh --recover 继续恢复上次安装，若程序仍在，再用 ~/.local/bin/hivelan doctor 检查。"
 
 func installPhase() string {
 	b, err := os.ReadFile(filepath.Join(stateDir(), "install-stage"))
@@ -51,6 +52,57 @@ func installPending() bool {
 	return true
 }
 
+// 安装器把持锁的文件描述符 9 传给子命令。只认同一个文件和对应的安装阶段，
+// 不能仅凭环境变量绕过锁。独立运行的命令也占用旧安装器认识的目录锁。
+func lockSettings(command string) (func(), error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	bin := filepath.Join(home, ".local", "bin")
+	path := filepath.Join(bin, ".hivelan-install.flock")
+	if os.Getenv("HIVELAN_INSTALL") == build && command != "unpair" {
+		if fd, err := syscall.Dup(9); err == nil {
+			f := os.NewFile(uintptr(fd), path)
+			defer f.Close()
+			a, e1 := f.Stat()
+			b, e2 := os.Stat(path)
+			if e1 == nil && e2 == nil && os.SameFile(a, b) && syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB) == nil {
+				if err := checkInstall(command); err != nil {
+					return nil, err
+				}
+				return func() {}, nil
+			}
+		}
+	}
+	if installPhase() != "" || installPending() {
+		return nil, errors.New(recoveryHint)
+	}
+	if err := os.MkdirAll(bin, 0755); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(bin, ".hivelan-install.lock")
+	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil || os.Mkdir(dir, 0700) != nil {
+		f.Close()
+		return nil, errors.New("另一个 HiveLAN 安装或命令可能正在进行，请等它结束再试")
+	}
+	pid := filepath.Join(dir, "pid")
+	release := func() { os.Remove(pid); os.Remove(dir); f.Close() }
+	if err := os.WriteFile(pid, []byte(strconv.Itoa(os.Getpid())), 0600); err != nil {
+		release()
+		return nil, err
+	}
+	if installPhase() != "" || installPending() {
+		release()
+		return nil, errors.New(recoveryHint)
+	}
+	return release, nil
+}
+
 func checkInstall(command string) error {
 	phase := installPhase()
 	if phase == "" && !installPending() {
@@ -60,7 +112,7 @@ func checkInstall(command string) error {
 		if command == "down" && phase == "stopping" || command == "up" && phase == "restarting" {
 			return nil
 		}
-		if command == "up" && phase == "starting" {
+		if command == "up" && phase == "starting" || command == "init" && phase == "replacing" {
 			b, err := os.ReadFile(filepath.Join(stateDir(), "install-pending"))
 			if err == nil && strings.TrimSpace(string(b)) == build {
 				return nil
@@ -91,7 +143,9 @@ func matchService(s *statusResp, pid int, instance string) bool {
 	if err != nil {
 		return false
 	}
-	out, err := exec.Command("/usr/sbin/lsof", "-nP", "-a", "-p", strconv.Itoa(pid), fmt.Sprintf("-iTCP@127.0.0.1:%d", cfg.WebPort), "-sTCP:LISTEN", "-Fp").Output()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "/usr/sbin/lsof", "-nP", "-a", "-p", strconv.Itoa(pid), fmt.Sprintf("-iTCP@127.0.0.1:%d", cfg.WebPort), "-sTCP:LISTEN", "-Fp").Output()
 	first, _, _ := strings.Cut(string(out), "\n")
 	return err == nil && first == "p"+strconv.Itoa(pid)
 }
@@ -173,6 +227,9 @@ func (r *JobRunner) maintain(on bool) error {
 	defer r.mu.Unlock()
 	r.cfg.mu.Lock()
 	defer r.cfg.mu.Unlock()
+	if on && r.unsaved > 0 {
+		return fmt.Errorf("还有 %d 个活的结果尚未保存，正在重试，请稍后再维护", r.unsaved)
+	}
 	if on && len(r.cancel) > 0 {
 		return fmt.Errorf("这台电脑还有 %d 个活没完全停下，请等它们结束再试", len(r.cancel))
 	}
