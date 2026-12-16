@@ -33,6 +33,8 @@ class Server {
   confirms = [];
   abandons = [];
   jobs = [];
+  status = {};
+  leaves = [];
   pair = { active: false };
   unexpected = [];
 
@@ -49,7 +51,11 @@ class Server {
       case "GET /api/status":
         return reply({ role: "main", net: { state: "running" }, helpers: [helper],
           computers: [{ id: "main", self: true, online: true, name: "主力机" }, helper],
-          unconfirmed: this.unconfirmed() });
+          unconfirmed: this.unconfirmed(), ...this.status });
+      case "POST /api/unpair":
+      case "POST /api/invite/cancel":
+        this.leaves.push({ path, body: q });
+        return reply({ ok: true });
       case "GET /api/jobs": return reply(this.jobs);
       case "GET /api/pair": return reply(this.pair);
       case "POST /api/pair/test": {
@@ -64,7 +70,7 @@ class Server {
         this.pair.hidden = true; // 已配对的邀请收起后仍在
         return reply({ ok: true });
       case "POST /api/pair/new":
-        if (q.sid !== this.pair.sid) break;
+        if (q.sid !== (this.pair.sid || "")) break;
         this.pair = { active: true, sid: "B", say: "新邀请 B", expires: new Date(Date.now() + 1800000) };
         return reply(this.pair);
       case "POST /api/dispatch": {
@@ -149,11 +155,12 @@ function browser(t) {
       nodes[id] = { ...events(), dataset: {}, style: {}, clientWidth: 800, scrollWidth: 800,
         hidden: /\bhidden\b/.test(tag), required: /\brequired\b/.test(tag), disabled: false,
         checked: false, value: "", innerHTML: "", textContent: "", querySelectorAll: () => [],
+        contains(node) { return node === this; }, // 测试节点没有子树
         classList: { add() {}, remove() {}, toggle() {} } };
     }
     nodes.agent.value = nodes.computer.value = "auto";
     nodes.computer.options = [{ value: "auto" }, { value: helper.id }];
-    const document = { ...events(), getElementById: id => nodes[id] };
+    const document = { ...events(), activeElement: null, getElementById: id => nodes[id] };
     const timers = [];
     // 兼容 web.html 里的静态按钮和 app.js 重画的卡片。点击时读取画面绑定的编号。
     function delegated(markup, attribute) {
@@ -189,7 +196,7 @@ function browser(t) {
         }
         return target.click();
       },
-      action(act) { return delegated(nodes.right.innerHTML, 'data-act="' + act + '"'); },
+      action(act, panel = "right") { return delegated(nodes[panel].innerHTML, 'data-act="' + act + '"'); },
       notice() { return nodes.pend.innerHTML || nodes.pendMsg.textContent; },
     };
     for (const el of Object.values(nodes)) el.click = () => el.emit("click", { target: el });
@@ -286,6 +293,21 @@ regression("P0-1 后台返回 409 和原编号时，直接确认原编号", asyn
   assert.deepEqual(server.confirms, [r1]);
 });
 
+test("409 替换临时编号，重新打开后只确认原编号", async t => {
+  const { open, server, local } = browser(t);
+  const a = await open();
+  server.pendingId = r1;
+  a.nodes.prompt.value = "整理示例";
+  await a.click("fsubmit");
+  assert.deepEqual(Object.keys(JSON.parse(local.get(pending))), [r1]);
+  const b = await open();
+  await b.click("pendCheck");
+  await tick();
+  assert.deepEqual(server.confirms, [r1]);
+  assert.equal(server.dispatches.length, 1);
+  assert.deepEqual(JSON.parse(local.get(pending)), {});
+});
+
 async function conflictCard(t) {
   const { open, server, local, deliver } = browser(t);
   local.set(pending, JSON.stringify({ [r1]: { h: "a" }, [r2]: { h: "b" } }));
@@ -357,10 +379,10 @@ regression("P2 试跑的迟到回复不能覆盖新邀请", async t => {
   assert.ok(showsNew(), "迟到的试跑回复把新邀请替换掉了");
 });
 
-function saving(i, error = "") {
-  return { id: "job-" + i, status: "saving", error, created: new Date(), computer_id: "local",
+function saving(i, execution_status = "done", error = "") {
+  return { id: "job-" + i, status: "saving", execution_status, error, created: new Date(), computer_id: "local",
     request: { prompt: "保存第" + i + "项", agent: "codex" },
-    warning: "结果尚未保存，正在自动重试。请检查磁盘空间和写入权限，不要重启或重新派活。 部分文件未更新" };
+    warning: "部分文件未更新", save_warning: "结果尚未保存，正在自动重试。" };
 }
 
 regression("P2 最近的活保留全部 21 个保存中的任务", async t => {
@@ -371,16 +393,109 @@ regression("P2 最近的活保留全部 21 个保存中的任务", async t => {
     assert.ok(a.nodes.jobs.innerHTML.includes(request.prompt), "未显示 " + request.prompt);
 });
 
-for (const error of ["执行失败", "被取消"]) {
-  regression("P2 保存中仍显示" + error + "和原执行警告", async t => {
+for (const [status, label, error] of [
+  ["done", "完成", ""], ["failed", "失败", ""], ["canceled", "已取消", "用户中止"],
+]) {
+  regression("P2 保存中仍显示" + label + "并区分两类警告", async t => {
     const { server, open } = browser(t);
-    server.jobs = [saving(1, error)];
+    server.jobs = [saving(1, status, error)];
     const a = await open();
     const card = a.nodes.jobs.innerHTML.replace(/<details\b[\s\S]*?<\/details>/g, "");
-    assert.match(card, /保存/);
-    assert.match(card, error === "被取消" ? /取消/ : /失败/);
+    assert.ok(card.includes('class="st st-' + status + '">' + label + '</span>'));
+    assert.match(card, /<div class="err">[^<]*部分文件未更新<\/div>/);
+    assert.match(card, /<div class="hint">[^<]*结果尚未保存，正在自动重试。<\/div>/);
     assert.doesNotMatch(card, /data-act="cancelJob"/);
-    assert.deepEqual({ success: /做完了|已完成|执行成功/.test(card), warning: card.includes("部分文件未更新") },
-      { success: false, warning: true });
+  });
+}
+
+test("旧后台没有执行状态时保留保存提示和失败原因", async t => {
+  const { server, open } = browser(t);
+  server.jobs = [saving(1, "", "执行失败")];
+  delete server.jobs[0].save_warning;
+  const a = await open();
+  assert.match(a.nodes.jobs.innerHTML, /正在保存结果：执行失败/);
+  assert.match(a.nodes.jobs.innerHTML, /请勿重派/);
+});
+
+for (const source of ["status", "pair"]) {
+  for (const flag of ["verify", "revoked", "unknown", "needs_upgrade"]) {
+    test(source + " 的 " + flag + " 优先于历史试跑成功", async t => {
+      const { open, server } = browser(t);
+      const binding = flag === "needs_upgrade" ? { bind: "ok", needs_upgrade: true } : { bind: flag };
+      server.status.computers = [{ ...helper, bind: "ok", ...(source === "status" ? binding : {}) }];
+      server.pair = { active: true, sid: "A", paired: helper, test: { status: "ok" },
+        ...(source === "pair" ? binding : {}) };
+      const a = await open();
+      const view = a.nodes.right.innerHTML;
+      assert.doesNotMatch(view, /已加入蜂巢/);
+      if (flag === "unknown") {
+        assert.match(view, /暂时核对不了/);
+        assert.doesNotMatch(view, /重新连接/);
+      } else if (flag === "needs_upgrade") {
+        assert.match(view, /工人机 A.*升级到最新版/);
+      } else {
+        assert.equal(view.match(/<button/g)?.length, 1);
+        await a.action("reconnect");
+        assert.match(a.nodes.right.innerHTML, /新邀请 B/);
+      }
+    });
+  }
+}
+
+test("没有引导时也能从名单直接重新邀请", async t => {
+  const { open, server } = browser(t);
+  server.status.computers = [{ ...helper, member: false, bind: "revoked" }];
+  const a = await open();
+  await a.action("reconnect");
+  assert.match(a.nodes.right.innerHTML, /新邀请 B/);
+});
+
+const bound = { role: "helper", main_id: "main", bound_sid: "bound", bind: "ok" };
+const invite = { invite_main_id: "candidate", invite_sid: "invite" };
+
+test("帮手区分待确认、已绑定、无法核对和失效", async t => {
+  const { open, server } = browser(t);
+  server.status = { ...bound, pair_pending: true };
+  const a = await open();
+  assert.match(a.nodes.right.innerHTML, /等指挥电脑确认/);
+  server.status.pair_pending = false;
+  await a.poll();
+  assert.match(a.nodes.right.innerHTML, /这台是帮手电脑/);
+  for (const bind of ["unknown", "revoked", "verify"]) {
+    server.status.bind = bind;
+    await a.poll();
+    assert.match(a.nodes.right.innerHTML, bind === "unknown" ? /核对不了/ : /重新连接/);
+    assert.doesNotMatch(a.nodes.right.innerHTML, /这台是帮手电脑/);
+  }
+});
+
+test("解除中优先于旧负载和等待配对，不能重复解除", async t => {
+  const { open, server } = browser(t);
+  for (const state of [{ bind: "unpairing" }, { unpairing: true }]) {
+    server.status = { ...bound, ...state, awaiting: true,
+      computers: [{ ...helper, self: true, info: { running: 2, cpus: 4 } }] };
+    const a = await open();
+    assert.match(a.nodes.right.innerHTML, /正在解除，稍等/);
+    assert.doesNotMatch(a.nodes.cells.innerHTML + a.nodes.fleet.innerHTML, /正在干/);
+    assert.doesNotMatch(a.nodes.groupList.innerHTML, /<button/);
+  }
+});
+
+test("有候选邀请时解除现有配对仍用绑定编号", async t => {
+  const { open, server } = browser(t);
+  server.status = { ...bound, ...invite };
+  const a = await open();
+  await a.action("unpair", "groupList");
+  assert.deepEqual(server.leaves, [{ path: "/api/unpair", body: { main_id: "main", sid: "bound" } }]);
+});
+
+for (const panel of ["right", "groupList"]) {
+  test(panel + " 未绑定时只取消候选邀请", async t => {
+    const { open, server } = browser(t);
+    server.status = { role: "helper", bind: "unbound", awaiting: true, ...invite };
+    const a = await open();
+    assert.match(a.nodes.right.innerHTML, /等指挥电脑来配对/);
+    await a.action("cancelInvite", panel);
+    assert.deepEqual(server.leaves, [{ path: "/api/invite/cancel", body: { main_id: "candidate", sid: "invite" } }]);
   });
 }

@@ -4,7 +4,18 @@ set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 base=$(mktemp -d)
 trap 'rm -rf "$base"' EXIT
-real_go=$(command -v go || echo "$HOME/.hivelan/go/bin/go")
+if ! real_go=$(command -v go); then
+  for candidate in "$HOME/.local/go/bin/go" "$HOME/.hivelan/go/bin/go" /opt/homebrew/bin/go /usr/local/go/bin/go /usr/local/bin/go; do
+    if [ -f "$candidate" ] && [ -x "$candidate" ]; then
+      real_go=$candidate
+      break
+    fi
+  done
+  if [ -z "$real_go" ]; then
+    echo "找不到 Go 编译器，请安装 Go 并将 go 加入 PATH 后再运行安装测试。" >&2
+    exit 1
+  fi
+fi
 (cd "$ROOT/hivelan" && "$real_go" build -o "$base/client" .)
 # 从历史提交编译原版 CLI，确保离线解绑确实绕过新版安装锁。
 mkdir "$base/old"
