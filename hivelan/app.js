@@ -85,7 +85,7 @@ function meter(label, hive, other, right) {
   return html`<div class="meter"><div class="lbl"><span>${label} <b>${Math.round(hive + other)}%</b></span><span>${right}</span></div>
     <div class="bar"><i class="hive" style="width:${hive.toFixed(1)}%"></i><i class="other" style="width:${other.toFixed(1)}%"></i></div></div>`;
 }
-// 配对和试跑共用一个巢格。收起引导不会把尚未试跑成功的电脑算作工蜂。
+// 配对和试跑共用一个巢格。收起引导不会把尚未试跑成功的电脑算作帮手。
 function connectionIssue(c) {
   const sources = [c];
   if (c?.self && S.role === "helper") sources.push(S);
@@ -135,11 +135,16 @@ function compactName(name, budget = 10) {
   return start + "…" + end;
 }
 
-function pcCard(c, roleName) {
+function pcCard(c, roleName, shortName) {
   const name = nameOf(c);
   const issue = connectionIssue(c);
-  const status = issue || (joining(c) ? joiningStatus() : "");
-  const details = html`<details data-pc="${c.id}"><summary>详细</summary><div class="sub">${name}</div>`;
+  const status = issue || (joining(c) ? joiningStatus() :
+    roleName === "帮手" && !c.self && c.online && !c.member ? "请检查目录权限" : "");
+  const agents = agentStates(c);
+  const state = status || (!c.online ? "未联网或关机" : !c.info ? c.error || "等待回应" :
+    !c.info.running && !c.info.paused && !agents.some(a => !a.sleep) ? "暂无可用的 AI" : workload(c.info).status);
+  const details = html`<details data-pc="${c.id}"><summary>详细</summary><div class="sub">${shortName ? shortName + " · " : ""}${name} · ${state}</div>
+    ${agents.map(a => html`<div class="sub">${a.label}</div>`)}`;
   const i = c.info;
   const cls = roleName === "指挥" ? "main" : roleName === "帮手" ? "help" : "none";
   const sub = !c.online ? "不在线" : i ? `${i.os || ""}${c.self ? " · 这台" : c.latency_ms ? ` · ${c.latency_ms} 毫秒` : ""}` : c.error || "";
@@ -148,14 +153,12 @@ function pcCard(c, roleName) {
     const load = (i.load1 / Math.max(1, i.cpus)) * 100; // 系统负载（不能和进程 CPU 相减，分开显示）
     const hiveCPU = i.hive_cpu || 0;
     const hiveMem = i.mem_total_gb ? ((i.hive_mem_gb || 0) / i.mem_total_gb) * 100 : 0;
-    const ag = (i.agents || []).filter((a) => a.installed);
-    const usable = ag.filter(ready);
-    const label = usable.length || i.running || i.paused ? workload(i).status : "暂无可用的 AI";
-    body = html`<div class="sub">${status || label}</div>
+    const usable = agents.filter(a => !a.sleep);
+    body = html`<div class="sub">${state}</div>
       <div class="chips">${usable.map((a) => html`<span class="chip ok">${AGN[a.name] || a.name}</span>`)}</div>
       ${details}
       <div class="sub">${sub} · ${i.running || 0} 个活</div>
-      ${ag.length ? ag.filter((a) => !ready(a)).map((a) => html`<div class="sub">${AGN[a.name] || a.name} ${!a.allowed ? "不开放" : a.logged_in === "no" ? "没登录" : "登录未确认"}</div>`) : html`<div class="sub">没安装 AI</div>`}
+      ${agents.length ? "" : html`<div class="sub">没安装 AI</div>`}
       <div class="legend"><span class="l1">派的活</span><span class="l2">电脑自己的</span></div>
       ${meter("CPU 负载", 0, load, `${i.cpus} 核${hiveCPU >= 1 ? ` · 派活约 ${Math.round(hiveCPU)}%` : ""}`)}
       ${meter("内存（含显存，估算）", hiveMem, i.mem_used_pct - hiveMem, `${i.mem_total_gb} GB`)}
@@ -164,13 +167,14 @@ function pcCard(c, roleName) {
     body = html`<div class="hint">${status || (i.role === "main" ? "指挥电脑：只派活，不接活" : i.awaiting_pair ? "装好了，正在配对" : c.member ? "正在同步…" : "不在你的组里")}</div>${details}<div class="sub">${sub}</div></details>`;
   }
   return html`<div class="pc ${c.online ? "" : "off"}">
-    <h4>${compactName(name)}<span class="role ${cls}">${cls === "main" ? "蜂王" : cls === "help" ? "工蜂" : roleName}</span></h4>${body}${issue && c.error ? html`<div class="err">${c.error}</div>` : ""}</div>`;
+    <h4>${compactName(name)}<span class="role ${cls}">${roleName}</span></h4>${body}${issue && c.error ? html`<div class="err">${c.error}</div>` : ""}</div>`;
 }
 function renderFleet() {
   const { main, helpers, others, role } = groups();
-  const list = [];
-  if (main && main.name) list.push(pcCard(main, role === "" ? "这台" : "指挥"));
-  helpers.forEach((c) => list.push(pcCard(c, "帮手")));
+  const list = [], label = computerLabels();
+  const mainLabel = label(main);
+  if (main && main.name) list.push(pcCard(main, role === "" ? "这台" : "指挥", mainLabel));
+  helpers.forEach((c) => list.push(pcCard(c, "帮手", label(c))));
   others.forEach((c) => list.push(pcCard(c, "其他")));
   const fleet = $("fleet"), view = html`${list}`;
   if (fleet._view === view.s) return;
@@ -185,41 +189,124 @@ function renderFleet() {
 }
 
 // ---------- 蜂巢 ----------
-function hiveCell(c, queen, pending, budget) {
+// 官方图形只定义一次，所有气泡共用，避免重复 SVG 蒙版和滤镜 ID。
+const USE_OFFICIAL_MARKS = true;
+const AGENT_MARKS = {
+  codex: { letters: "Cx", svg: `<symbol id="mark-codex" viewBox="29 29 122 122"><path fill="#000" d="M75.91 73.628V62.232c0-.96.36-1.68 1.199-2.16l22.912-13.194c3.119-1.8 6.838-2.639 10.676-2.639 14.394 0 23.511 11.157 23.511 23.032 0 .839 0 1.799-.12 2.758l-23.752-13.914c-1.439-.84-2.879-.84-4.318 0L75.91 73.627Zm53.499 44.383v-27.23c0-1.68-.72-2.88-2.159-3.719L97.142 69.55l9.836-5.638c.839-.48 1.559-.48 2.399 0l22.912 13.195c6.598 3.839 11.035 11.995 11.035 19.912 0 9.116-5.397 17.513-13.915 20.992v.001Zm-60.577-23.99-9.836-5.758c-.84-.48-1.2-1.2-1.2-2.16v-26.39c0-12.834 9.837-22.55 23.152-22.55 5.039 0 9.716 1.679 13.676 4.678L70.993 55.516c-1.44.84-2.16 2.039-2.16 3.719v34.787-.002Zm21.173 12.234L75.91 98.339V81.546l14.095-7.917 14.094 7.917v16.793l-14.094 7.916Zm9.056 36.467c-5.038 0-9.716-1.68-13.675-4.678l23.631-13.676c1.439-.839 2.159-2.038 2.159-3.718V85.863l9.956 5.757c.84.48 1.2 1.2 1.2 2.16v26.389c0 12.835-9.957 22.552-23.27 22.552v.001Zm-28.43-26.75L47.72 102.778c-6.599-3.84-11.036-11.996-11.036-19.913 0-9.236 5.518-17.513 14.034-20.992v27.35c0 1.68.72 2.879 2.16 3.718l29.989 17.393-9.837 5.638c-.84.48-1.56.48-2.399 0Zm-1.318 19.673c-13.555 0-23.512-10.196-23.512-22.792 0-.959.12-1.919.24-2.879l23.63 13.675c1.44.84 2.88.84 4.32 0l30.108-17.392v11.395c0 .96-.361 1.68-1.2 2.16l-22.912 13.194c-3.119 1.8-6.837 2.639-10.675 2.639Zm29.748 14.274c14.515 0 26.63-10.316 29.39-23.991 13.434-3.479 22.071-16.074 22.071-28.91 0-8.396-3.598-16.553-10.076-22.43.6-2.52.96-5.039.96-7.557 0-17.153-13.915-29.99-29.989-29.99-3.239 0-6.358.48-9.477 1.56-5.398-5.278-12.835-8.637-20.992-8.637-14.515 0-26.63 10.316-29.39 23.991-13.434 3.48-22.07 16.074-22.07 28.91 0 8.396 3.598 16.553 10.075 22.431-.6 2.519-.96 5.038-.96 7.556 0 17.154 13.915 29.989 29.99 29.989 3.238 0 6.357-.479 9.476-1.559 5.397 5.278 12.835 8.637 20.992 8.637Z"/></symbol>` },
+  claude: { letters: "Cl", svg: `<symbol id="mark-claude" viewBox="0 0 248 248"><path d="M52.4285 162.873L98.7844 136.879L99.5485 134.602L98.7844 133.334H96.4921L88.7237 132.862L62.2346 132.153L39.3113 131.207L17.0249 130.026L11.4214 128.844L6.2 121.873L6.7094 118.447L11.4214 115.257L18.171 115.847L33.0711 116.911L55.485 118.447L71.6586 119.392L95.728 121.873H99.5485L100.058 120.337L98.7844 119.392L97.7656 118.447L74.5877 102.732L49.4995 86.1905L36.3823 76.62L29.3779 71.7757L25.8121 67.2858L24.2839 57.3608L30.6515 50.2716L39.3113 50.8623L41.4763 51.4531L50.2636 58.1879L68.9842 72.7209L93.4357 90.6804L97.0015 93.6343L98.4374 92.6652L98.6571 91.9801L97.0015 89.2625L83.757 65.2772L69.621 40.8192L63.2534 30.6579L61.5978 24.632C60.9565 22.1032 60.579 20.0111 60.579 17.4246L67.8381 7.49965L71.9133 6.19995L81.7193 7.49965L85.7946 11.0443L91.9074 24.9865L101.714 46.8451L116.996 76.62L121.453 85.4816L123.873 93.6343L124.764 96.1155H126.292V94.6976L127.566 77.9197L129.858 57.3608L132.15 30.8942L132.915 23.4505L136.608 14.4708L143.994 9.62643L149.725 12.344L154.437 19.0788L153.8 23.4505L150.998 41.6463L145.522 70.1215L141.957 89.2625H143.994L146.414 86.7813L156.093 74.0206L172.266 53.698L179.398 45.6635L187.803 36.802L193.152 32.5484H203.34L210.726 43.6549L207.415 55.1159L196.972 68.3492L188.312 79.5739L175.896 96.2095L168.191 109.585L168.882 110.689L170.738 110.53L198.755 104.504L213.91 101.787L231.994 98.7149L240.144 102.496L241.036 106.395L237.852 114.311L218.495 119.037L195.826 123.645L162.07 131.592L161.696 131.893L162.137 132.547L177.36 133.925L183.855 134.279H199.774L229.447 136.524L237.215 141.605L241.8 147.867L241.036 152.711L229.065 158.737L213.019 154.956L175.45 145.977L162.587 142.787H160.805V143.85L171.502 154.366L191.242 172.089L215.82 195.011L217.094 200.682L213.91 205.172L210.599 204.699L188.949 188.394L180.544 181.069L161.696 165.118H160.422V166.772L164.752 173.152L187.803 207.771L188.949 218.405L187.294 221.832L181.308 223.959L174.813 222.777L161.187 203.754L147.305 182.486L136.098 163.345L134.745 164.2L128.075 235.42L125.019 239.082L117.887 241.8L111.902 237.31L108.718 229.984L111.902 215.452L115.722 196.547L118.779 181.541L121.58 162.873L123.291 156.636L123.14 156.219L121.773 156.449L107.699 175.752L86.304 204.699L69.3663 222.777L65.291 224.431L58.2867 220.768L58.9235 214.27L62.8713 208.48L86.304 178.705L100.44 160.155L109.551 149.507L109.462 147.967L108.959 147.924L46.6977 188.512L35.6182 189.93L30.7788 185.44L31.4156 178.115L33.7079 175.752L52.4285 162.873Z" fill="#D97757"/></symbol>` },
+  antigravity: { letters: "Ag", svg: `<symbol id="mark-antigravity" viewBox="24 25 88 88" fill="none">
+  <g transform="translate(12 10)">
+    <path d="M89.6992 93.695C94.3659 97.195 101.366 94.8617 94.9492 88.445C75.6992 69.7783 79.7825 18.445 55.8659 18.445C31.9492 18.445 36.0325 69.7783 16.7825 88.445C9.78251 95.445 17.3658 97.195 22.0325 93.695C40.1159 81.445 38.9492 59.8617 55.8659 59.8617C72.7825 59.8617 71.6159 81.445 89.6992 93.695Z" fill="#3186FF"/>
+    <mask id="ag_fav_m" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="13" y="18" width="85" height="78">
+      <path d="M89.6992 93.695C94.3659 97.195 101.366 94.8617 94.9492 88.445C75.6992 69.7783 79.7825 18.445 55.8659 18.445C31.9492 18.445 36.0325 69.7783 16.7825 88.445C9.78251 95.445 17.3658 97.195 22.0325 93.695C40.1159 81.445 38.9492 59.8617 55.8659 59.8617C72.7825 59.8617 71.6159 81.445 89.6992 93.695Z" fill="black"/>
+    </mask>
+    <g mask="url(#ag_fav_m)">
+      <g filter="url(#ag_fav_f0)"><ellipse cx="22.7873" cy="26.8098" rx="22.7873" ry="26.8098" transform="matrix(-0.112784 0.99362 -0.99362 -0.112781 66.2473 -15.5344)" fill="#FFE432"/></g>
+      <g filter="url(#ag_fav_f1)"><ellipse cx="96.491" cy="35.1231" rx="29.5007" ry="30.1492" transform="rotate(76.9243 96.491 35.1231)" fill="#FC413D"/></g>
+      <g filter="url(#ag_fav_f2)"><ellipse cx="9.02988" cy="41.6647" rx="30.832" ry="39.9417" transform="rotate(74.1257 9.02988 41.6647)" fill="#00B95C"/></g>
+      <g filter="url(#ag_fav_f3)"><ellipse cx="11.2212" cy="42.8915" rx="30.22" ry="33.2695" transform="rotate(45.6065 11.2212 42.8915)" fill="#00B95C"/></g>
+      <g filter="url(#ag_fav_f4)"><ellipse cx="75.7546" cy="104.822" rx="29.0177" ry="27.943" transform="rotate(76.9243 75.7546 104.822)" fill="#3186FF"/></g>
+      <g filter="url(#ag_fav_f5)"><ellipse cx="33.5661" cy="35.4043" rx="33.5661" ry="35.4043" transform="matrix(-0.409539 0.912293 -0.912294 -0.409537 101.25 -15.1674)" fill="#FBBC04"/></g>
+      <g filter="url(#ag_fav_f6)"><path d="M2.56802 149.695C-15.8116 142.48 15.5987 83.1163 23.4093 63.2203C31.22 43.3244 52.4514 33.0447 70.831 40.26C89.2107 47.4753 110.996 87.2162 103.185 107.112C95.3742 127.008 20.9477 156.91 2.56802 149.695Z" fill="#3186FF"/></g>
+      <g filter="url(#ag_fav_f7)"><path d="M113.934 75.8079C109.013 81.5509 96.1724 78.6224 85.253 69.2667C74.3335 59.911 69.4704 47.6711 74.391 41.928C79.3116 36.185 92.1525 39.1136 103.072 48.4692C113.991 57.8249 118.855 70.0648 113.934 75.8079Z" fill="#749BFF"/></g>
+      <g filter="url(#ag_fav_f8)"><ellipse cx="92.611" cy="23.7962" rx="44.2411" ry="27.5016" transform="rotate(34.0763 92.611 23.7962)" fill="#FC413D"/></g>
+      <g filter="url(#ag_fav_f9)"><ellipse cx="23.4949" cy="29.5887" rx="23.7071" ry="13.7869" transform="rotate(112.516 23.4949 29.5887)" fill="#FFEE48"/></g>
+    </g>
+  </g>
+  <defs>
+    <filter id="ag_fav_f0" x="2.49348" y="-26.5423" width="69.0899" height="61.2525" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="3.89034"/></filter>
+    <filter id="ag_fav_f1" x="28.7524" y="-32.0333" width="135.477" height="134.313" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="18.8078"/></filter>
+    <filter id="ag_fav_f2" x="-62.2884" y="-21.9253" width="142.637" height="127.18" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="15.9884"/></filter>
+    <filter id="ag_fav_f3" x="-52.5697" y="-20.8346" width="127.582" height="127.452" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="15.9884"/></filter>
+    <filter id="ag_fav_f4" x="17.3619" y="45.4646" width="116.786" height="118.715" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="15.1937"/></filter>
+    <filter id="ag_fav_f5" x="-7.44765" y="-60.4737" width="125.303" height="122.858" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="13.7698"/></filter>
+    <filter id="ag_fav_f6" x="-27.7086" y="13.3597" width="157.119" height="162.029" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="12.297"/></filter>
+    <filter id="ag_fav_f7" x="50.4638" y="16.981" width="87.3973" height="83.7738" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="11.0036"/></filter>
+    <filter id="ag_fav_f8" x="34.2604" y="-28.457" width="116.701" height="104.506" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="9.29385"/></filter>
+    <filter id="ag_fav_f9" x="-15.1522" y="-15.9493" width="77.2941" height="91.076" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="11.5027"/></filter>
+  </defs>
+  </symbol>` }
+};
+const markDefs = USE_OFFICIAL_MARKS ? html`<svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
+  ${Object.values(AGENT_MARKS).map(m => raw(m.svg))}</defs></svg>` : "";
+let workingAgents = new Map();
+
+function computerType(c) {
+  const name = nameOf(c), os = c?.info?.os || "";
+  if (/imac/i.test(name)) return "iMac";
+  if (/mini/i.test(name)) return "Mini";
+  if (/server|服务器/i.test(name)) return "Server";
+  if (/mac/i.test(name) || /mac|darwin/i.test(os)) return "Mac";
+  return /linux/i.test(os) ? "Server" : "PC";
+}
+
+// 卡片和巢格均按指挥电脑在前、帮手在后的顺序编号。
+function computerLabels() {
+  const counts = new Map();
+  return c => {
+    const type = computerType(c), n = (counts.get(type) || 0) + 1;
+    counts.set(type, n);
+    return n === 1 ? type : type + " " + n;
+  };
+}
+
+function agentStates(c) {
+  return (c?.info?.agents || []).filter(a => a.installed).map(a => {
+    const sleep = !c.online || !ready(a);
+    const working = !sleep && !(c.self && leaving()) && (workingAgents.get(c.id)?.has(a.name) ||
+      (c.self && workingAgents.get("local")?.has(a.name)));
+    const status = !c.online ? "离线" : !a.allowed ? "不开放" : a.logged_in === "no" ? "没登录" :
+      sleep ? "登录未确认" : working ? "干活中" : "闲着";
+    return { name: a.name, sleep, working, label: `${AGN[a.name] || a.name} ${status}` };
+  });
+}
+
+function workerBee({ name, sleep, working }) {
+  const mark = Object.hasOwn(AGENT_MARKS, name) && AGENT_MARKS[name];
+  return html`<svg class="worker ${sleep ? "asleep" : working ? "working" : ""}" viewBox="0 0 48 88">
+    ${name && html`<path class="bubble" d="M20 36a17 17 0 1 1 8 0l-4 5Z"/>
+      ${USE_OFFICIAL_MARKS && mark ? html`<use href="#mark-${name}" x="12" y="7" width="24" height="24"/>` :
+        html`<text x="24" y="24" font-size="16" font-weight="600" text-anchor="middle">${mark.letters || name.slice(0, 2)}</text>`}`}
+    <g class="bee" transform="translate(0 44)">
+      <use href="${working ? "#hl-flight" : "#wings"}" class="wings"/>
+      <use href="#hl-feelers"/><use href="#bee"/>
+      <use href="${sleep ? "#sleep" : "#awake"}"/>
+      ${working ? html`<path fill="none" d="M5 12q-2 3 0 6M1 13v3"/>` : ""}
+    </g>
+  </svg>`;
+}
+
+function hiveCell(c, queen, pending, shortName) {
   const info = c?.info;
   const issue = connectionIssue(c);
   const check = !queen && !c?.self && S.role !== "helper" && !c?.member;
   const state = issue ? "alert" : pending ? "pending" : c?.online === false ? "offline" :
     check ? "alert" : info?.running ? "busy" : "idle";
+  const bees = agentStates(c);
   const load = workload(info);
   const level = state === "busy" ? load.level : 0;
   const status = {
     pending: joiningStatus(), offline: "未联网或关机",
     alert: issue || "请检查目录权限", busy: load.status,
-    idle: !info && !c?.self ? "等待回应" : load.status
+    idle: !info ? "等待回应" : !info.paused && !bees.some(b => !b.sleep) ? "暂无可用的 AI" : load.status
   }[state];
   const name = nameOf(c) || (queen ? "指挥电脑" : "新电脑");
-  return html`<div class="node ${queen ? "queen" : ""} ${state} ${level >= 60 ? "high" : ""}" title="${name}" data-pc="${c?.id}" style="--line:${level === 100 ? -2 : 100 - level}%">
+  const description = [shortName, name, queen && "指挥电脑", status, ...bees.map(b => b.label)].filter(Boolean).join(" · ");
+  if (!bees.length && c?.online === false) bees.push({ sleep: true });
+  return html`<div class="node ${queen ? "queen" : ""} ${state} ${level >= 60 ? "high" : ""}" role="img" title="${description}" aria-label="${description}" data-pc="${c?.id}" style="--line:${level === 100 ? -2 : 100 - level}%">
     <div class="comb"></div>
     ${level ? html`<div class="comb liquid" aria-hidden="true"><div class="nectar"></div></div>` : ""}
     <svg class="rim" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
       <polygon points="50,0 100,25 100,75 50,100 0,75 0,25" vector-effect="non-scaling-stroke"/>
     </svg>
-    <svg class="bee" viewBox="0 0 ${queen ? 56 : 48} 48" aria-hidden="true">
-      ${queen ? html`<g transform="translate(11 2) scale(.88)"><use href="#wings" class="wings"/></g>
-        <use href="#hl-royal"/><use href="#crown"/>
-        ${state === "offline" ? html`<path stroke="var(--text)" fill="none" d="M43 27q2.5 4 5 0"/><path stroke="currentColor" fill="none" d="M5 7h6l-6 7h6M14 4h4l-4 4h4"/>` : html`<circle cx="46" cy="27" r="1.9" stroke="none"/>`}`
-      : html`<use href="${state === "busy" ? "#hl-flight" : "#wings"}" class="wings"/>
-        <use href="#hl-feelers"/><use href="#bee"/>
-        <use href="${state === "offline" ? "#sleep" : "#awake"}"/>`}
-      ${state === "alert" ? html`<use href="#attention"/>` : ""}
-    </svg>
-    <span class="nm">${compactName(name, budget)}</span>
-    <span class="ns">${queen && state === "idle" ? "蜂王 · " : ""}${status}</span>
+    ${queen ? html`<svg class="tiara" viewBox="31 2 24 15" aria-hidden="true"><use href="#crown"/></svg>` : ""}
+    ${state === "alert" ? html`<svg class="attention" viewBox="56 5 24 24" aria-hidden="true"><use href="#attention" width="80" height="72"/></svg>` : ""}
+    <div class="swarm" aria-hidden="true" style="--count:${Math.max(3, bees.length)}">${bees.map(workerBee)}</div>
+    <span class="nm">${shortName}</span>
   </div>`;
 }
 
-// 轴坐标 (q, r) 从左侧起沿六条边绕行。按对边交替放置，让少量工蜂也能围住蜂王。
+// 轴坐标 (q, r) 从左侧起沿六条边绕行。按对边交替放置，让少量帮手也能围住指挥电脑。
 function ring(radius, count) {
   const sides = [[-1,0], [0,-1], [1,-1], [1,0], [0,1], [-1,1]];
   const points = [];
@@ -249,18 +336,18 @@ function renderTopo() {
   const joined = workers.filter(c => !pending(c));
   const count = workers.length - joined.length;
   $("workerCount").textContent = S.net.state === "running"
-    ? `· ${joined.length} 只工蜂${count ? ` · ${count} 台加入中` : ""}` : "";
+    ? `· ${joined.length} 台帮手${count ? ` · ${count} 台加入中` : ""}` : "";
   const busy = joined.filter(c => c.online && c.info?.running && !connectionIssue(c) && (c.self || c.member));
   $("busySummary").hidden = joined.length < 3 || !busy.length;
   $("idleSummary").hidden = joined.length < 3 || !!busy.length;
-  $("busyCount").textContent = `${busy.length} 只在忙`;
+  $("busyCount").textContent = `${busy.length} 台在忙`;
   $("busyNames").textContent = busy.map(nameOf).join("、");
   $("meshCap").hidden = !S.mesh;
 
   const coords = [[0, 0]];
   for (let radius = 1; coords.length <= workers.length; radius++) coords.push(...ring(radius, workers.length));
   const points = coords.slice(0, workers.length + 1).map(([q, r]) => [q + r / 2, r * .75]);
-  // 所有巢格共用正六边形的宽高和边线，按中心对称留空，增减工蜂不会挪偏蜂王。
+  // 所有巢格共用正六边形的宽高和边线，按中心对称留空，增减帮手不会挪偏指挥电脑。
   const xMax = Math.max(...points.map(([x]) => Math.abs(x)));
   const yMax = Math.max(...points.map(([, y]) => Math.abs(y)));
   const columns = 2 * xMax + 1;
@@ -274,11 +361,10 @@ function renderTopo() {
   stage.style.width = total + "px";
   stage.style.height = (2 * yMax + 1) * height + "px";
   stage.classList.toggle("compact", width < 150);
-  stage.classList.toggle("narrow", width < 108);
-  const budget = Math.floor(width * .86 / (width < 150 ? 12 : 16));
-  const nodes = [hiveCell(main, true, role === "helper" && !main, budget),
-    ...workers.map(c => hiveCell(c, false, pending(c), budget))];
-  const cells = html`${nodes.map((node, i) => {
+  const label = computerLabels();
+  const nodes = [hiveCell(main, true, role === "helper" && !main, label(main)),
+    ...workers.map(c => hiveCell(c, false, pending(c), label(c)))];
+  const cells = html`${markDefs}${nodes.map((node, i) => {
     const [x, y] = points[i];
     return html`<div class="slot" style="left:${(x + xMax + .5) * width}px;top:${(y + yMax + .5) * height}px;width:${width}px;height:${height}px">${node}</div>`;
   })}`;
@@ -537,6 +623,13 @@ async function refreshJobs() {
 async function loadJobs() {
   try {
     const js = (await api("/api/jobs")) || [];
+    workingAgents = new Map();
+    for (const j of js) {
+      if (j.status !== "running" || j.stale || !j.request?.agent) continue;
+      if (!workingAgents.has(j.computer_id)) workingAgents.set(j.computer_id, new Set());
+      workingAgents.get(j.computer_id).add(j.request.agent);
+    }
+    if (S) { renderFleet(); renderTopo(); }
     const box = $("jobs");
     if (!js.length) { put(box, html`<div class="hint">还没有活。</div>`); return; }
     const nAct = js.filter((j) => ["queued", "running", "canceling", "saving"].includes(j.status)).length;

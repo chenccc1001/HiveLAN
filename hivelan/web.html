@@ -114,25 +114,27 @@
   .queen.high { color:var(--text) }
   .queen .rim,.alert .rim,.pending .rim { z-index:1 }
   .rim { overflow:visible; fill:none; stroke:var(--edge); stroke-width:1; stroke-linejoin:round }
-  .bee { width:38%; height:31%; flex:none; stroke:var(--text); fill:var(--text); stroke-width:2; stroke-linecap:round; stroke-linejoin:round }
-  .nm { max-width:94%; text-overflow:ellipsis; overflow:hidden; font-weight:600 }
-  .ns { font-size:var(--small) }
+  .swarm { position:absolute; inset:26% 9% 38%; display:flex; align-items:end; justify-content:center }
+  .worker { width:calc(100% / var(--count)); height:100%; fill:var(--text) }
+  .bubble { fill:var(--surface-raised); stroke:var(--text); stroke-width:1.5 }
+  .bee { stroke:var(--text); stroke-width:2; stroke-linecap:round; stroke-linejoin:round }
+  .asleep .bee { stroke:var(--disabled); fill:var(--disabled) }
+  .asleep .bubble { stroke:var(--disabled); fill:var(--track) }
+  .asleep { filter:grayscale(1) }
+  .asleep > use { opacity:.55 }
+  .nm { position:absolute; top:70%; transform:translateY(-50%); font-weight:600 }
   .queen { --base:var(--text); --edge:var(--text); color:var(--surface); font-size:var(--body) }
-  .queen .bee { width:54%; height:38% }
-  .offline.queen .bee { filter:grayscale(1) }
-  .offline .bee { stroke:var(--other); fill:var(--other) }
+  .queen:not(.high) .bee { filter:drop-shadow(0 0 1px var(--surface)) }
+  .tiara { position:absolute; width:14%; top:10%; stroke:var(--text); stroke-linejoin:round }
+  .attention { position:absolute; top:25%; right:1%; width:11%; z-index:2 }
   .pending { --edge:var(--text-secondary) }
   .pending.queen { --edge:var(--surface) }
   .pending .rim { stroke-dasharray:6 5 }
   .alert { --edge:var(--danger) }
-  .alert:not(.queen) .ns { color:var(--danger) }
-  .compact .node,.compact .ns { font-size:var(--note) }
-  .compact .bee { height:28% }
-  .compact .queen .bee { height:32% }
-  .narrow .node { line-height:1.2 }
-  .narrow .bee,.narrow .queen .bee { height:26% }
+  .alert .rim { stroke-width:2 }
+  .compact .node { font-size:var(--note) }
   @media (prefers-reduced-motion:no-preference) {
-    .busy .wings { transform-origin:52% 46%; animation:flap .8s ease-in-out infinite }
+    .working .wings { transform-origin:25px 22px; animation:flap .8s ease-in-out infinite }
     @keyframes flap { 50% { transform:scale(.93,.65) } }
   }
 
@@ -341,14 +343,14 @@
     <div class="hive-column">
       <section class="panel overview">
         <div class="heading"><h1>我的蜂巢</h1>
-          <span id="idleSummary" class="hint" hidden>暂无工蜂在忙</span>
+          <span id="idleSummary" class="hint" hidden>暂无帮手在忙</span>
           <details id="busySummary" hidden><summary id="busyCount"></summary><div id="busyNames" class="hint"></div></details>
         </div>
         <div class="cap"><span id="meshCap" hidden>帮手之间也能互相派活</span></div>
         <div class="topo" id="topo">
           <div id="cells"></div>
         </div>
-        <div class="hint" id="panHint" hidden>左右滑动查看全部工蜂</div>
+        <div class="hint" id="panHint" hidden>左右滑动查看全部电脑</div>
       </section>
       <section class="panel resources">
         <div class="heading"><h2>电脑占用</h2></div>
