@@ -794,6 +794,20 @@ func (d *Daemon) localAsk(rid string, void bool) (Job, bool, error) {
 
 // askPeer：问那台电脑"你收到过我这个 request_id 没有"。void=true 时没收到就请它记下作废（以后同编号不接）。
 // 收到过：返回那个活；确定没收到过（void 时：已经作废）：got=false、err=nil；问不清楚（连不上、记录有问题、老版本不支持）：err。
+// peerRequest：发给别的 HiveLAN 的请求。对方的门卫要求带专用请求头，写操作（POST）还必须是 JSON。
+func peerRequest(ctx context.Context, method, u string) *http.Request {
+	var body io.Reader
+	if method == "POST" {
+		body = strings.NewReader("{}")
+	}
+	req, _ := http.NewRequestWithContext(ctx, method, u, body)
+	req.Header.Set("X-HiveLAN-Peer", "1")
+	if method == "POST" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	return req
+}
+
 func (d *Daemon) askPeer(ctx context.Context, computer, rid string, void bool) (Job, bool, error) {
 	if !d.cfg.canDispatchTo(computer) {
 		return Job{}, false, errors.New("那台电脑现在不在你的组里")
@@ -806,8 +820,7 @@ func (d *Daemon) askPeer(ctx context.Context, computer, rid string, void bool) (
 	if void {
 		method, path = "POST", path+"/void"
 	}
-	req, _ := http.NewRequestWithContext(ctx, method, "http://"+p.Addr+path, nil)
-	req.Header.Set("X-HiveLAN-Peer", "1")
+	req := peerRequest(ctx, method, "http://"+p.Addr+path)
 	resp, err := d.node.PeerClient(15 * time.Second).Do(req)
 	if err != nil {
 		return Job{}, false, errors.New("连不上 " + p.Name + "：" + shortErr(err))
