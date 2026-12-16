@@ -266,6 +266,9 @@ func (r *JobRunner) maintain(on bool) error {
 	defer r.mu.Unlock()
 	r.cfg.mu.Lock()
 	defer r.cfg.mu.Unlock()
+	if on && r.cfg.Unpairing != "" {
+		return errUnpairUnsaved
+	}
 	if on && r.unsaved > 0 {
 		return fmt.Errorf("还有 %d 个活的结果尚未保存，正在重试，请稍后再维护", r.unsaved)
 	}

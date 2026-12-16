@@ -58,6 +58,7 @@ type Daemon struct {
 	closeVer    atomic.Int64                    // 关闭名单用的版本号（比这里和已知帮手的都高）：设置存不上时也能让帮手收下
 	chal        map[string]pairChal             // 帮手：配对握手进行到一半的
 	pairFails   map[string]int                  // 帮手：每台电脑配对校验错了几次
+	legacyClose map[string]int64                // 旧帮手最后一次被要求关闭的版本，按配对区分
 	syncAt      map[string]time.Time            // 指挥电脑：上次给这台帮手推名单的时间
 	sentTo      map[string]sentRec              // request_id → 派到哪台、用哪个 AI、内容摘要：重试时原样发往同一台，避免两台各干一遍
 	relay       *relayLogin                     // 指挥电脑：正在替帮手登录 Codex（刷新网页也还在）
@@ -290,30 +291,46 @@ func callerOf(r *http.Request) Caller { c, _ := r.Context().Value(callerKey{}).(
 // ================= 选电脑、派活 =================
 
 type Computer struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Self      bool      `json:"self"`
-	Online    bool      `json:"online"`
-	Stale     bool      `json:"stale"`
-	Info      *Info     `json:"info,omitempty"`
-	Error     string    `json:"error,omitempty"`
-	LatencyMs int64     `json:"latency_ms"`
-	Member    bool      `json:"member"`         // 本机能不能往它派活（指挥电脑：它是我的帮手；帮手：它是同组帮手）
-	Bind      string    `json:"bind,omitempty"` // 指挥电脑：名单里的帮手 ok / revoked（旧配对失效，要重新加）/ unknown（暂时核对不了，不用重装）
-	Updated   time.Time `json:"updated"`
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	Self         bool      `json:"self"`
+	Online       bool      `json:"online"`
+	Stale        bool      `json:"stale"`
+	Info         *Info     `json:"info,omitempty"`
+	Error        string    `json:"error,omitempty"`
+	LatencyMs    int64     `json:"latency_ms"`
+	Member       bool      `json:"member"` // 本机能不能往它派活（指挥电脑：它是我的帮手；帮手：它是同组帮手）
+	NeedsUpgrade bool      `json:"needs_upgrade,omitempty"`
+	Bind         string    `json:"bind,omitempty"` // 指挥电脑：名单里的帮手 ok / revoked（旧配对失效，要重新加）/ unknown（暂时核对不了，不用重装）
+	Updated      time.Time `json:"updated"`
+}
+
+func bindName(state int) string {
+	return [...]string{bindOK: "ok", bindRevoked: "revoked", bindUnknown: "unknown", bindVerify: "verify"}[state]
 }
 
 func (d *Daemon) computers() []Computer {
 	self := localInfo(d.cfg, d.jobs, d.node.Status().SelfID, nil)
 	out := []Computer{{ID: self.ID, Name: self.Name, Self: true, Online: true, Info: &self, Updated: time.Now()}}
 	st := d.cfg.snapshot()
+	seen := map[string]bool{}
 	for _, p := range d.node.Peers() {
+		seen[p.ID] = true
 		c := Computer{ID: p.ID, Name: p.Name, Online: p.Online, Stale: p.Stale, Info: p.Info, Error: p.Error,
 			LatencyMs: p.LatencyMs, Member: d.cfg.canDispatchTo(p.ID), Updated: p.Updated}
 		if st.Role == "main" && inList(st.Helpers, p.ID) {
-			c.Bind = [...]string{bindOK: "ok", bindRevoked: "revoked", bindUnknown: "unknown", bindVerify: "verify"}[helperState(p.ID, sidOf(st.Helpers, p.ID))]
+			c.Bind = bindName(helperState(p.ID, sidOf(st.Helpers, p.ID)))
+			c.NeedsUpgrade = d.needsUpgrade(st, p)
 		}
 		out = append(out, c)
+	}
+	if st.Role == "main" {
+		for _, h := range st.Helpers {
+			if !seen[h.ID] {
+				state := helperState(h.ID, h.SID)
+				out = append(out, Computer{ID: h.ID, Name: h.Name, Member: state == bindOK, Bind: bindName(state), Error: "暂时不在线"})
+			}
+		}
 	}
 	return out
 }
@@ -1358,24 +1375,25 @@ func (d *Daemon) localHandler() http.Handler {
 		}
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
-	mux.HandleFunc("POST /api/unpair", func(w http.ResponseWriter, r *http.Request) {
-		var q struct {
-			MainID string `json:"main_id"`
-			SID    string `json:"sid"`
-		}
-		_ = json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&q)
-		err := d.unpairIf(func(c *ConfigData) bool { // 网页打开确认框之后又换了配对：不解除新的
-			return q.MainID == "" || (c.MainID == q.MainID && c.BoundSID == q.SID)
+	for path, cancel := range map[string]bool{"/api/unpair": false, "/api/invite/cancel": true} {
+		mux.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) {
+			var q unpairRequest
+			b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1024))
+			if err != nil || json.Unmarshal(b, &q) != nil || q.MainID == "" || q.SID == "" {
+				writeErr(w, 400, "请刷新网页，核对当前配对或邀请")
+				return
+			}
+			err = d.leave(q, cancel)
+			if errors.Is(err, errNotMain) {
+				err = errors.New("配对刚刚变了：刷新网页再看看")
+			}
+			if err != nil {
+				writeErr(w, 409, err.Error())
+				return
+			}
+			writeJSON(w, 200, map[string]bool{"ok": true})
 		})
-		if errors.Is(err, errNotMain) {
-			err = errors.New("配对刚刚变了：刷新网页再看看")
-		}
-		if err != nil {
-			writeErr(w, 409, err.Error())
-			return
-		}
-		writeJSON(w, 200, map[string]bool{"ok": true})
-	})
+	}
 	mux.HandleFunc("GET /api/jobs", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, d.allJobs(r.Context()))
 	})
@@ -1565,11 +1583,30 @@ func (d *Daemon) statusView() map[string]any {
 	if projects == nil {
 		projects = map[string]string{}
 	}
+	bind, inviteMain, inviteSID := "", "", ""
+	mesh := d.meshOn(st)
+	if st.Role == "helper" {
+		mesh = false
+		if st.Invite != nil {
+			inviteMain, inviteSID = st.Invite.MainID, st.Invite.SID
+		}
+		switch {
+		case st.Unpairing != "":
+			bind = "unpairing"
+		case st.MainID == "":
+			bind = "unbound"
+		case st.BoundSID == "":
+			bind = "verify"
+		default:
+			bind = bindName(unpairState(st.MainID, st.BoundSID))
+			mesh = bind == "ok" && !st.PairPending && st.meshLive()
+		}
+	}
 	return map[string]any{"net": d.node.Status(), "name": d.node.name, "display": displayName(), "version": version, "build": build,
 		"pid": os.Getpid(), "instance": instanceID(), "maintenance_proto": maintenanceProto,
 		"maintenance": d.cfg.maintaining(), "computers": d.computers(), "projects": projects, "paused": st.Paused,
-		"role": st.Role, "main_id": st.MainID, "bound_sid": st.BoundSID, "helpers": st.Helpers, "group": st.Group, "mesh": d.meshOn(st), "unconfirmed": d.unconfirmed(), "group_pending": d.groupPending(st), "pair_pending": st.PairPending,
-		"awaiting": st.Role == "helper" && st.MainID == "" && validInvite(st.Invite)}
+		"role": st.Role, "main_id": st.MainID, "bound_sid": st.BoundSID, "helpers": st.Helpers, "group": st.Group, "mesh": mesh, "unconfirmed": d.unconfirmed(), "group_pending": d.groupPending(st), "pair_pending": st.PairPending,
+		"bind": bind, "unpairing": st.Unpairing != "", "invite_main_id": inviteMain, "invite_sid": inviteSID, "awaiting": awaitingInvite(st)}
 }
 
 // pairView：网页"加一台电脑"需要的全部状态，网页据此自动打勾。
@@ -1599,10 +1636,18 @@ func (d *Daemon) pairView(ctx context.Context) map[string]any {
 	d.mu.Unlock()
 	if rec.PairedID != "" {
 		out["paired"] = map[string]string{"id": rec.PairedID, "name": rec.PairedName}
+		out["bind"] = "revoked"
 		for _, c := range d.computers() {
 			if c.ID == rec.PairedID {
 				out["computer"] = c
+				out["bind"], out["needs_upgrade"] = c.Bind, c.NeedsUpgrade
+				if rec.TestErr == "" && (c.Bind != "ok" || c.NeedsUpgrade || (c.Info != nil && (c.Info.Pending || c.Info.Awaiting))) {
+					return out
+				}
 			}
+		}
+		if out["computer"] == nil {
+			return out
 		}
 	}
 	out["attempt"] = rec.TestAttempt
