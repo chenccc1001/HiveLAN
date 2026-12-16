@@ -438,3 +438,20 @@ func TestPeerPairAndHelpers(t *testing.T) {
 		t.Fatal("指挥电脑发来的名单：帮手之间互相允许，仍允许指挥电脑")
 	}
 }
+
+func TestCancelKillsNewSessionChildren(t *testing.T) {
+	// 模拟 Codex：把命令放进新的会话/进程组，按进程组杀会漏掉
+	r, _ := setupRunner(t, `perl -e 'use POSIX; POSIX::setsid(); open(F,">child.pid"); print F $$; close F; exec "sleep","30"' & sleep 30`)
+	j, _ := r.Submit(JobRequest{Agent: "codex", Prompt: "x"}, Caller{ID: "A"}, *readyInfo("hivelan-t"))
+	waitFor(t, r, j.ID, func(j Job) bool { return j.Status == "running" && fileExists(filepath.Join(j.WorkDir, "child.pid")) })
+	time.Sleep(300 * time.Millisecond)
+	if cpu, mem := r.Usage(); mem <= 0 {
+		t.Fatalf("应统计到正在跑的活的占用，得到 cpu=%v mem=%v", cpu, mem)
+	}
+	r.Cancel(j.ID)
+	j = waitFor(t, r, j.ID, func(j Job) bool { return !j.active() })
+	time.Sleep(300 * time.Millisecond)
+	if pidAlive(t, filepath.Join(j.WorkDir, "child.pid")) {
+		t.Fatal("换了会话的子进程也应被停掉")
+	}
+}

@@ -252,12 +252,16 @@ func runPG(ctx context.Context, cmd *exec.Cmd, onStart func(pgid int)) error {
 	select {
 	case werr = <-done:
 	case <-ctx.Done():
-		_ = syscall.Kill(-pgid, syscall.SIGTERM)
+		tree := descendants(procTable(), map[int]bool{pgid: true}) // 先记下整棵树，主进程退出后子孙会被过继
+		killTree(pgid, syscall.SIGTERM)
 		select {
 		case werr = <-done:
 		case <-time.After(10 * time.Second):
-			_ = syscall.Kill(-pgid, syscall.SIGKILL)
+			killTree(pgid, syscall.SIGKILL)
 			werr = <-done
+		}
+		for pid := range tree {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
 		}
 	}
 	_ = syscall.Kill(-pgid, syscall.SIGKILL)
@@ -273,38 +277,79 @@ func (r *JobRunner) track(id string) func(int) {
 	}
 }
 
-// Usage 统计 HiveLAN 派的活（整个进程组）一共占多少 CPU（%，可超过 100）和内存（MB）。
-func (r *JobRunner) Usage() (cpu, memMB float64) {
-	r.mu.Lock()
-	groups := map[int]bool{}
-	for _, g := range r.pgids {
-		groups[g] = true
-	}
-	r.mu.Unlock()
-	if len(groups) == 0 {
-		return 0, 0
-	}
+// procTable 读一次进程表：pid → (ppid, cpu%, 内存KB)。
+type procRow struct {
+	ppid int
+	cpu  float64
+	rss  float64
+}
+
+func procTable() map[int]procRow {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "/bin/ps", "-A", "-o", "pgid=,pcpu=,rss=").Output()
+	out, err := exec.CommandContext(ctx, "/bin/ps", "-A", "-o", "pid=,ppid=,pcpu=,rss=").Output()
 	if err != nil {
-		return 0, 0
+		return nil
 	}
+	t := map[int]procRow{}
 	for _, line := range strings.Split(string(out), "\n") {
 		f := strings.Fields(line)
-		if len(f) != 3 {
+		if len(f) != 4 {
 			continue
 		}
-		g, _ := strconv.Atoi(f[0])
-		if !groups[g] {
-			continue
+		pid, _ := strconv.Atoi(f[0])
+		ppid, _ := strconv.Atoi(f[1])
+		c, _ := strconv.ParseFloat(f[2], 64)
+		m, _ := strconv.ParseFloat(f[3], 64)
+		t[pid] = procRow{ppid, c, m}
+	}
+	return t
+}
+
+// descendants：roots 和它们所有的子孙进程。agent（比如 Codex）常把命令放进新的进程组，按进程组统计会漏掉。
+func descendants(t map[int]procRow, roots map[int]bool) map[int]bool {
+	in := map[int]bool{}
+	for r := range roots {
+		if _, ok := t[r]; ok {
+			in[r] = true
 		}
-		c, _ := strconv.ParseFloat(f[1], 64)
-		m, _ := strconv.ParseFloat(f[2], 64)
-		cpu += c
-		memMB += m / 1024
+	}
+	for changed := true; changed; {
+		changed = false
+		for pid, row := range t {
+			if !in[pid] && in[row.ppid] {
+				in[pid], changed = true, true
+			}
+		}
+	}
+	return in
+}
+
+// Usage 统计 HiveLAN 派的活（整棵进程树）一共占多少 CPU（%，可超过 100）和内存（MB）。
+func (r *JobRunner) Usage() (cpu, memMB float64) {
+	r.mu.Lock()
+	roots := map[int]bool{}
+	for _, g := range r.pgids {
+		roots[g] = true
+	}
+	r.mu.Unlock()
+	if len(roots) == 0 {
+		return 0, 0
+	}
+	t := procTable()
+	for pid := range descendants(t, roots) {
+		cpu += t[pid].cpu
+		memMB += t[pid].rss / 1024
 	}
 	return cpu, memMB
+}
+
+// killTree 停掉整棵进程树（包括换了进程组的子孙）。
+func killTree(root int, sig syscall.Signal) {
+	_ = syscall.Kill(-root, sig)
+	for pid := range descendants(procTable(), map[int]bool{root: true}) {
+		_ = syscall.Kill(pid, sig)
+	}
 }
 
 // stopReason：活是因为取消或超时停下的，就返回对应说明。

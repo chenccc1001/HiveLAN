@@ -58,7 +58,7 @@ code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$LOCAL_PORT/" ||
 if [ "$code" = "404" ]; then
   echo "隧道已通：本机 127.0.0.1:$LOCAL_PORT → $PEER 的 Orca 后台"
 else
-  echo "隧道已装，但暂时没探测到对方的 Orca 后台（返回 $code）。确认对方 Orca 后台在运行，再看 docs/04-排障.md。"
+  echo "隧道已装，但暂时没探测到对方的 Orca 后台（返回 ${code}）。确认对方 Orca 后台在运行，再看 docs/04-排障.md。"
 fi
 echo
 echo "下一步：两边用 orca pair / orca environment add 互相配对（见 docs/02 第 4 步）。"

@@ -173,6 +173,10 @@ func mcpCall(name string, args json.RawMessage) (string, error) {
 			if len(i.Projects) > 0 {
 				fmt.Fprintf(&b, ", projects: %s", strings.Join(i.Projects, ", "))
 			}
+			if i.Role == "main" {
+				b.WriteString("; this is the user's main (commanding) computer: it sends work, never accepts it\n")
+				continue
+			}
 			if !i.TrustsYou {
 				b.WriteString("; not available: this computer has not allowed you to dispatch yet (HiveLAN has already asked it; the user must click Allow in HiveLAN on that computer)\n")
 				continue

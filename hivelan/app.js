@@ -18,6 +18,9 @@ function html(strs, ...vals) { let o = strs[0]; vals.forEach((v, i) => { o += pa
 const put = (el, h) => { el.innerHTML = h.s; };
 
 const short = (n) => String(n || "").replace(/^hivelan-/, "");
+// 给人看的名字：优先用系统设置里的电脑名（可以有中文），没有再用网络名
+const nameOf = (c) => (c && c.info && c.info.display) || short(c && c.name);
+const nameById = (id, fallback) => { const c = S && S.computers.find((x) => x.id === id); return c ? nameOf(c) : short(fallback); };
 const ST = { queued: "排队中", running: "进行中", canceling: "正在停止", done: "完成", failed: "失败", canceled: "已取消" };
 const AGN = { codex: "Codex", claude: "Claude" };
 const ready = (a) => a.installed && a.allowed && a.logged_in !== "no";
@@ -45,7 +48,6 @@ let S = null;          // /api/status
 let P = { active: false }; // /api/pair
 let tab = "pc";
 let login = null;      // 第 3 步：{agent, url, code} 或 {agent, err}
-let testAsked = "";    // 已经为哪个配对码派过试跑
 let celebrated = "";   // 已经为哪个配对码撒过彩纸
 let phoneStep = -1;
 const seen = new Set(); // 左侧已经出现过的电脑（新来的播放动画）
@@ -90,10 +92,10 @@ function pcCard(c, roleName) {
       ${meter("内存（含显存）", hiveMem, i.mem_used_pct - hiveMem, `${i.mem_total_gb} GB`)}
       ${i.paused ? html`<div class="hint" style="margin-top:6px">暂停接活中</div>` : ""}`;
   } else if (c.online && i && !i.trusts_you) {
-    body = html`<div class="hint">${i.awaiting_pair ? "装好了，在等配对" : "还不能往这台派活"}</div>`;
+    body = html`<div class="hint">${i.role === "main" ? "指挥电脑：只派活，不接活" : i.awaiting_pair ? "装好了，在等配对" : "还不能往这台派活"}</div>`;
   }
   return html`<div class="pc ${isNew && S._ready ? "enter" : ""} ${c.online ? "" : "off"}">
-    <h4>${short(c.name)}<span class="role ${cls}">${roleName}</span></h4><div class="sub">${sub}</div>${body}</div>`;
+    <h4>${nameOf(c)}<span class="role ${cls}">${roleName}</span></h4><div class="sub">${sub}</div>${body}</div>`;
 }
 function renderFleet() {
   const { main, helpers, others, role } = groups();
@@ -118,12 +120,12 @@ function renderTopo() {
   const { main, helpers, role } = groups();
   const pairing = role !== "helper" && P.active && !(P.test && P.test.status === "done");
   const slots = helpers.filter((c) => !(pairing && P.paired && c.id === P.paired.id)).map((c) => ({ c }));
-  if (pairing) slots.push({ pending: true, name: short(P.paired?.name || P.found?.name || "新电脑") });
+  if (pairing) slots.push({ pending: true, name: P.paired ? nameById(P.paired.id, P.paired.name) : P.found ? P.found.name : "新电脑" });
   else if (role !== "helper" && S && S.net.state === "running") slots.push({ idle: true });
   const mx = W / 2, my = 62, y = 250, busY = 160;
   const n = slots.length, gap = Math.min(150, (W - 60) / Math.max(1, n)), x0 = W / 2 - (gap * (n - 1)) / 2;
   node("main" + (role !== "helper" ? " me" : "") + (main && main.online === false ? " offline" : ""), mx, my, ICON.monitor,
-    `${short(main?.name || "这台")} · 指挥电脑${role !== "helper" ? "（这台）" : ""}`, main && main.online === false ? "不在线" : "");
+    `${main && main.name ? nameOf(main) : "这台"} · 指挥电脑${role !== "helper" ? "（这台）" : ""}`, main && main.online === false ? "不在线" : "");
   let p = "";
   const xs = slots.map((_, i) => x0 + i * gap);
   if (n) {
@@ -136,7 +138,7 @@ function renderTopo() {
     else if (s.pending) { node("pending", x, y, ICON.laptop("#d98a0c"), s.name, `正在连接 · 第 ${Math.min(curStep(), 4)} / 4 步`); }
     else {
       const c = s.c, ag = (c.info?.agents || []).filter(ready).map((a) => AGN[a.name]).join(" · ");
-      node((c.online ? "" : "offline") + (c.self ? " me" : ""), x, y, ICON.laptop(c.online ? "#5b5bd6" : "#9aa1b2"), short(c.name), c.self ? "这台" : c.online ? ag || "—" : "不在线");
+      node((c.online ? "" : "offline") + (c.self ? " me" : ""), x, y, ICON.laptop(c.online ? "#5b5bd6" : "#9aa1b2"), nameOf(c), c.self ? "这台" : c.online ? ag || "—" : "不在线");
     }
     const col = s.idle ? "#c9cde0" : s.pending ? "#f5a524" : "#8b8bf0";
     p += `<path class="${s.pending ? "flow" : ""}" d="M${x} ${busY} V${y - 38}" stroke="${col}" stroke-width="2" ${s.idle ? `stroke-dasharray="4 6"` : ""} fill="none" marker-end="url(#ar${s.idle ? "g" : s.pending ? "h" : "v"})"/>`;
@@ -155,11 +157,11 @@ function renderPhoneTopo(node, W) {
   const { main, helpers } = groups();
   const px = W / 2 - 150, mx = W / 2 + 40;
   node("pending", px, 80, ICON.phone, "你的手机", "只负责指挥");
-  node("main", mx, 80, ICON.monitor, `${short(main?.name || "这台")} · 指挥电脑`, "");
+  node("main", mx, 80, ICON.monitor, `${main && main.name ? nameOf(main) : "这台"} · 指挥电脑`, "");
   let p = `<path class="flow" d="M${px + 40} 80 H${mx - 52}" stroke="#f5a524" stroke-width="2" fill="none" marker-end="url(#arh)"/>`;
   helpers.forEach((c, i) => {
     const x = mx - ((helpers.length - 1) * 110) / 2 + i * 110;
-    node("", x, 250, ICON.laptop("#5b5bd6"), short(c.name), "");
+    node("", x, 250, ICON.laptop("#5b5bd6"), nameOf(c), "");
     p += `<path d="M${mx} 118 C${mx} 170 ${x} 160 ${x} 212" stroke="#8b8bf0" stroke-width="2" fill="none" marker-end="url(#arv)"/>`;
   });
   $("svg").innerHTML = markers() + p;
@@ -200,13 +202,13 @@ function stepBody(k) {
     <div class="wait"><div class="spin"></div><span>正在等它出现…（在同一个 Wi-Fi 会自动发现）</span></div>
     <div class="hint">配对码 <b>${P.code}</b> · 30 分钟内有效 · <button class="link" data-act="cancel">先不加了</button></div>`;
   if (k === 1) return html`
-    <div class="found">✓ 发现了「${short(P.found.name)}」</div>
+    <div class="found">✓ 发现了「${P.found.name}」</div>
     <a class="btn" href="${P.found.auth_url}" target="_blank" rel="noopener noreferrer">在这台电脑上打开授权页</a>
     <div class="hint">用和这台<b>同一个账号</b>登录，点「Connect / 连接」。登录完会自动往下走。</div>
     <div class="wait"><div class="spin"></div><span>等它上线…</span></div>`;
   if (k === 2) {
     const c = pairedComputer();
-    if (!c || !c.online || !c.info || !c.info.trusts_you) return html`<div class="wait"><div class="spin"></div><span>正在和「${short(P.paired.name)}」握手…</span></div>`;
+    if (!c || !c.online || !c.info || !c.info.trusts_you) return html`<div class="wait"><div class="spin"></div><span>正在和「${nameById(P.paired.id, P.paired.name)}」握手…</span></div>`;
     const ags = (c.info.agents || []).filter((a) => a.installed);
     if (!ags.length) return html`<div class="err">那台电脑上还没有 Codex 或 Claude Code。先在那台电脑上装一个并登录，这里会自动打勾。</div>`;
     return html`${ags.map((a) => {
@@ -227,7 +229,7 @@ function stepBody(k) {
     const failed = st === "failed" || st === "canceled";
     return html`<div class="run">
       <div class="${t ? "on" : ""}">派一个小活过去：算 2 的 100 次方</div>
-      <div class="${st === "running" || st === "done" ? "on" : ""}">「${short(P.paired.name)}」的 ${AGN[t?.agent] || "AI"} 收到，开始干活</div>
+      <div class="${st === "running" || st === "done" ? "on" : ""}">「${nameById(P.paired.id, P.paired.name)}」的 ${AGN[t?.agent] || "AI"} 收到，开始干活</div>
       <div class="${st === "done" ? "on" : ""}">拿回结果${st === "done" ? "：" + (t.result || "").slice(0, 60) : ""}</div></div>
       ${failed ? html`<div class="err">没跑通：${t.error || st}</div><button class="btn sm" data-act="retest">再试一次</button>` : ""}`;
   }
@@ -270,7 +272,7 @@ function sayBox() {
 }
 function doneView() {
   return html`<div class="done-card">
-    <div class="big"><span style="color:#1fa971">✓</span> 「${short(P.paired.name)}」已经在替你干活了</div>
+    <div class="big"><span style="color:#1fa971">✓</span> 「${nameById(P.paired.id, P.paired.name)}」已经在替你干活了</div>
     <div class="hint">以后不用打开这个页面，直接对你的 Codex / Claude 说话就行：</div>
     ${sayBox()}
     <button class="btn honey" data-act="start">再叫一台电脑来帮忙</button>
@@ -289,7 +291,7 @@ function helperView() {
   const { main } = groups();
   const net = S.net;
   if (S.main_id) return html`<div class="done-card"><div class="big"><span style="color:#1fa971">✓</span> 这台是帮手电脑</div>
-    <div class="hint">已经连上指挥电脑「${short(main.name)}」。这台不用做任何事——回到指挥电脑，对 Codex / Claude 说话就行。</div>
+    <div class="hint">已经连上指挥电脑「${nameOf(main)}」。这台不用做任何事——回到指挥电脑，对 Codex / Claude 说话就行。</div>
     ${main.online === false ? html`<div class="hint">指挥电脑现在不在线，开机后会自动连上。</div>` : ""}</div>`;
   return html`<div class="steps"><div class="step active"><span class="circ">…</span><div style="flex:1">
     <div class="t big">装好了，等指挥电脑来配对</div>
@@ -329,10 +331,7 @@ function renderRight() {
 async function autoActions() {
   if (!P.active || !S || S.role === "helper") return;
   const cur = curStep();
-  if (cur === 4 && !P.test && testAsked !== P.code) {
-    testAsked = P.code;
-    try { P = await post("/api/pair/test"); } catch (e) { toast("试跑没派出去：" + e.message); testAsked = ""; }
-  }
+  // 第 4 步的试跑由后台自动派，这里只负责庆祝
   if (P.test && P.test.status === "done" && celebrated !== P.code) {
     celebrated = P.code; confetti(); refreshJobs();
   }
@@ -348,7 +347,7 @@ async function refreshJobs() {
     const box = $("jobs");
     put(box, html`${js.slice(0, 20).map((j) => {
       const key = (j.computer_id || "local") + "/" + j.id;
-      const dir = j.direction === "out" ? `派给 ${short(j.computer)}` : j.direction === "in" ? `${short(j.from_name)} 派来的` : "本机";
+      const dir = j.direction === "out" ? `派给 ${nameById(j.computer_id, j.computer)}` : j.direction === "in" ? `${nameById(j.from_id, j.from_name)} 派来的` : "本机";
       const active = ["queued", "running"].includes(j.status);
       return html`<div class="job"><div class="head"><span>${dir} · ${AGN[j.request.agent] || j.request.agent}${j.request.mode === "review" ? " · 独立评审" : ""} · ${new Date(j.created).toLocaleString()}</span>
         <span class="st st-${ST[j.status] ? j.status : "failed"}">${ST[j.status] || "未知"}${j.error ? "：" + j.error : ""}</span>
@@ -381,12 +380,12 @@ function renderForm() {
   if (key !== compKey) {
     compKey = key;
     const sel = $("computer"), cur = sel.value;
-    put(sel, html`<option value="auto">自动挑最闲的帮手</option>${cs.map((c) => html`<option value="${c.id}">${short(c.name)}</option>`)}<option value="local">这台电脑</option>`);
+    put(sel, html`<option value="auto">自动挑最闲的帮手</option>${cs.map((c) => html`<option value="${c.id}">${nameOf(c)}</option>`)}<option value="local">这台电脑</option>`);
     if ([...sel.options].some((o) => o.value === cur)) sel.value = cur;
   }
   $("pauseBtn").textContent = S.paused ? "恢复接活" : "暂停";
   $("pauseBtn").dataset.paused = S.paused ? "1" : "";
-  put($("trustedList"), (S.trusted || []).length ? html`${S.trusted.map((t) => html`<div class="row"><span>${short(t.name)}</span><button class="btn ghost sm" data-act="untrust" data-id="${t.id}">撤销</button></div>`)}` : html`还没有。`);
+  put($("trustedList"), (S.trusted || []).length ? html`${S.trusted.map((t) => html`<div class="row"><span>${nameById(t.id, t.name)}</span><button class="btn ghost sm" data-act="untrust" data-id="${t.id}">撤销</button></div>`)}` : html`还没有。`);
   const ps = Object.entries(S.projects || {});
   put($("projectList"), ps.length ? html`${ps.map(([k, v]) => html`<div class="row"><span><b>${k}</b> · ${v}</span><button class="btn ghost sm" data-act="unproject" data-name="${k}">移除</button></div>`)}` : html`还没有。`);
   $("ver").textContent = S.version;
@@ -445,14 +444,15 @@ document.addEventListener("click", async (e) => {
 // ---------- 刷新 ----------
 function renderPending() {
   const ps = (S.pending || []);
-  put($("pendingBox"), html`${ps.map((c) => html`<div class="banner"><b>「${short(c.Name)}」想把活交给这台电脑做。</b> 允许吗？
+  put($("pendingBox"), html`${ps.map((c) => html`<div class="banner"><b>「${nameById(c.ID, c.Name)}」想把活交给这台电脑做。</b> 允许吗？
     <button class="btn sm" data-act="allow" data-id="${c.ID}">允许</button> <button class="btn ghost sm" data-act="deny" data-id="${c.ID}">先不</button></div>`)}`);
 }
 function renderWho() {
   const n = S.net;
   $("whoDot").classList.toggle("on", n.state === "running");
   const role = { main: "指挥电脑", helper: "帮手电脑" }[S.role] || "这台电脑";
-  $("who").textContent = n.state === "running" ? `${role}：${short(S.name)}（这台） · ${n.account}` : n.state === "needs_login" ? "还没登录" : n.state === "error" ? "网络出了问题" : "正在连接…";
+  const me = S.computers.find((c) => c.self);
+  $("who").textContent = n.state === "running" ? `${role}：${me ? nameOf(me) : short(S.name)}（这台） · ${n.account}` : n.state === "needs_login" ? "还没登录" : n.state === "error" ? "网络出了问题" : "正在连接…";
 }
 function renderAll() {
   if (!S) return renderRight();

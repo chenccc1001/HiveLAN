@@ -143,8 +143,8 @@ func (d *Daemon) knockUntrusted(ctx context.Context, where string) []string {
 	where = strings.ToLower(strings.TrimSpace(where))
 	var names []string
 	for _, c := range d.computers() {
-		if c.Self || !c.Online || c.Info == nil || c.Info.TrustsYou {
-			continue
+		if c.Self || !c.Online || c.Info == nil || c.Info.TrustsYou || c.Info.Role != "" {
+			continue // 有角色的电脑由配对管理，不用敲门
 		}
 		short := strings.TrimPrefix(c.Name, hostPrefix)
 		if where != "" && where != "auto" && where != strings.ToLower(short) && where != strings.ToLower(c.Name) && where != strings.ToLower(c.ID) {
@@ -173,13 +173,13 @@ func (d *Daemon) peerHandler() http.Handler {
 		c := callerOf(r)
 		// 没设角色（老用法）时：新电脑第一次出现就自动问主人"允许吗"。
 		// 指挥电脑不接活、帮手的名单由指挥电脑管，都不弹这个提示。
-		if !d.cfg.isTrusted(c.ID) {
-			if role, _, _, _ := d.cfg.roleInfo(); role == "" {
+		if role, _, _, _ := d.cfg.roleInfo(); !d.cfg.isTrusted(c.ID) || role == "main" {
+			if role == "" {
 				d.addPending(c)
 			}
 			// 还没被允许：只告诉对方名字和"还没允许"，不透露机器情况和项目名
 			role, mainID, code, _ := d.cfg.roleInfo()
-			writeJSON(w, 200, Info{ID: d.node.Status().SelfID, Name: d.node.name, Version: version, OS: osName(), TrustsYou: false,
+			writeJSON(w, 200, Info{ID: d.node.Status().SelfID, Name: d.node.name, Display: displayName(), Version: version, OS: osName(), TrustsYou: false,
 				Role: role, Awaiting: role == "helper" && mainID == "" && code != "", Time: time.Now()})
 			return
 		}
@@ -187,6 +187,10 @@ func (d *Daemon) peerHandler() http.Handler {
 	})
 	mux.HandleFunc("POST /peer/jobs", func(w http.ResponseWriter, r *http.Request) {
 		c := callerOf(r)
+		if role, _, _, _ := d.cfg.roleInfo(); role == "main" {
+			writeErr(w, 403, "这台是指挥电脑，只派活、不接活")
+			return
+		}
 		if !d.cfg.isTrusted(c.ID) {
 			d.addPending(c)
 			writeErr(w, 403, "这台电脑还没允许你派活：请在它的 HiveLAN 网页上点「允许」")
@@ -351,6 +355,10 @@ func pick(cs []Computer, req *DispatchRequest) (Computer, string, error) {
 		short := strings.TrimPrefix(c.Name, hostPrefix)
 		if !c.Online || c.Info == nil {
 			why = append(why, short+"：不在线")
+			continue
+		}
+		if c.Info.Role == "main" {
+			why = append(why, short+"：是指挥电脑，只派活、不接活")
 			continue
 		}
 		if !c.Info.TrustsYou {
@@ -644,17 +652,10 @@ func (d *Daemon) localHandler() http.Handler {
 			writeJSON(w, 200, d.pairView(r.Context()))
 			return
 		}
-		j, err := d.dispatch(r.Context(), DispatchRequest{Computer: s.PairedID, JobRequest: JobRequest{Agent: "auto",
-			Prompt: "用 python 计算 2 的 100 次方，只回复这个数字。", RequestID: "pairtest-" + normCode(s.Code) + "-" + randHex(3)}})
-		if err != nil {
+		if _, err := d.startPairTest(r.Context(), s); err != nil {
 			writeErr(w, 409, err.Error())
 			return
 		}
-		d.mu.Lock()
-		if d.pair != nil && d.pair.Code == s.Code {
-			d.pair.TestID = j.ID
-		}
-		d.mu.Unlock()
 		writeJSON(w, 200, d.pairView(r.Context()))
 	})
 	mux.HandleFunc("POST /api/pair/agent-login", func(w http.ResponseWriter, r *http.Request) {

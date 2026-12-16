@@ -7,7 +7,7 @@ PAIR=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --pair) PAIR="${2:-}"; shift 2 ;;
-    *) echo "不认识的参数：$1"; exit 2 ;;
+    *) echo "不认识的参数：${1}"; exit 2 ;;
   esac
 done
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -20,7 +20,7 @@ if [ -z "$GO" ] || ! "$GO" version | grep -qE 'go1\.(2[7-9]|[3-9][0-9])'; then
   # 没有合适的 Go：自动下载官方 Go 放进 ~/.hivelan/go（只给编译用，不改你的系统）
   GOVER=1.27.5
   ARCH=$(uname -m); [ "$ARCH" = "x86_64" ] && ARCH=amd64
-  echo "正在下载编译工具（Go $GOVER，约 70MB，只需一次）…"
+  echo "正在下载编译工具（Go ${GOVER}，约 70MB，只需一次）…"
   mkdir -p "$HOME/.hivelan"
   curl -fL --progress-bar "https://go.dev/dl/go$GOVER.darwin-$ARCH.tar.gz" -o "$HOME/.hivelan/go.tgz" || {
     echo "下载失败。如果你在用代理软件，打开它的「系统代理」再试一次。"; exit 1; }

@@ -225,6 +225,9 @@ func cmdStatus() error {
 			mark = "🟠"
 		}
 		name := strings.TrimPrefix(x.Name, hostPrefix)
+		if x.Info != nil && x.Info.Display != "" {
+			name = x.Info.Display
+		}
 		if x.Self {
 			name += "（这台）"
 		}
@@ -233,6 +236,10 @@ func cmdStatus() error {
 			continue
 		}
 		i := x.Info
+		if !x.Self && i.Role == "main" {
+			fmt.Printf("🧭 %s  指挥电脑（只派活、不接活）\n", name)
+			continue
+		}
 		if !x.Self && !i.TrustsYou {
 			fmt.Printf("⚪ %s  还不能用：在 %s 上打开 HiveLAN 网页，点「允许」\n", name, name)
 			continue

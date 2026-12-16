@@ -143,7 +143,11 @@ func (d *Daemon) installSentence(code string) (string, string) {
 // pairTick 由主循环调用：有正在等配对的帮手，就带配对码去认领。
 func (d *Daemon) pairTick(ctx context.Context) {
 	s := d.pairSnapshot()
-	if s == nil || s.PairedID != "" {
+	if s == nil {
+		return
+	}
+	if s.PairedID != "" {
+		d.autoTest(ctx, s) // 第 4 步由后台自动做：网页关着也能完成
 		return
 	}
 	for _, p := range d.node.Peers() {
@@ -465,7 +469,11 @@ func (d *Daemon) announceLAN() {
 		}
 		if st.AuthURL != lastURL {
 			var err error
-			if pkt, err = sealAuthURL(code, strings.TrimPrefix(d.node.name, hostPrefix), st.AuthURL); err != nil {
+			name := displayName()
+			if name == "" {
+				name = strings.TrimPrefix(d.node.name, hostPrefix)
+			}
+			if pkt, err = sealAuthURL(code, name, st.AuthURL); err != nil {
 				continue
 			}
 			lastURL = st.AuthURL
@@ -511,4 +519,36 @@ func broadcastAddrs() []net.IP {
 		}
 	}
 	return out
+}
+
+// autoTest：帮手已允许这台、有一个 AI 登录好了，就自动派一个算术小活确认全通。
+func (d *Daemon) autoTest(ctx context.Context, s *PairSession) {
+	if s.TestID != "" {
+		return
+	}
+	for _, c := range d.computers() {
+		if c.ID != s.PairedID || !c.Online || c.Info == nil || !c.Info.TrustsYou {
+			continue
+		}
+		for _, a := range c.Info.Agents {
+			if a.Installed && a.Allowed && a.LoggedIn != "no" {
+				_, _ = d.startPairTest(ctx, s)
+				return
+			}
+		}
+	}
+}
+
+func (d *Daemon) startPairTest(ctx context.Context, s *PairSession) (Job, error) {
+	j, err := d.dispatch(ctx, DispatchRequest{Computer: s.PairedID, JobRequest: JobRequest{Agent: "auto",
+		Prompt: "用 python 计算 2 的 100 次方，只回复这个数字。", RequestID: "pairtest-" + normCode(s.Code) + "-" + randHex(3)}})
+	if err != nil {
+		return j, err
+	}
+	d.mu.Lock()
+	if d.pair != nil && d.pair.Code == s.Code {
+		d.pair.TestID = j.ID
+	}
+	d.mu.Unlock()
+	return j, nil
 }

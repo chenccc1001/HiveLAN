@@ -38,6 +38,7 @@ type Info struct {
 	MaxJobs     int         `json:"max_jobs"`
 	Paused      bool        `json:"paused"`
 	TrustsYou   bool        `json:"trusts_you"`              // 这台电脑是否允许"问的那台"来派活
+	Display     string      `json:"display,omitempty"`       // 给人看的名字（系统设置里的电脑名，可以有中文）
 	Role        string      `json:"role,omitempty"`          // main / helper
 	Awaiting    bool        `json:"awaiting_pair,omitempty"` // 帮手装好了，在等指挥电脑来配对
 	HiveCPU     float64     `json:"hive_cpu"`                // HiveLAN 派的活占整机 CPU 的百分比
@@ -232,8 +233,10 @@ func localInfo(cfg *Config, jobs *JobRunner, selfID string, caller *Caller) Info
 		Agents: detectAgents(cfg), Projects: projects, Running: jobs.Running(), MaxJobs: cfg.MaxJobs,
 		Paused: cfg.isPaused(), UptimeHours: round1(uptimeHours()), Time: time.Now(),
 	}
-	i.TrustsYou = caller == nil || cfg.isTrusted(caller.ID)
 	role, mainID, code, _ := cfg.roleInfo()
+	// 指挥电脑只往外派活，不接别的电脑的活
+	i.TrustsYou = caller == nil || (role != "main" && cfg.isTrusted(caller.ID))
+	i.Display = displayName()
 	i.Role, i.Awaiting = role, role == "helper" && mainID == "" && code != ""
 	cpu, memMB := jobs.Usage()
 	i.HiveCPU, i.HiveMemGB = round1(cpu/float64(max(1, i.CPUs))), round1(memMB/1024)
@@ -278,4 +281,22 @@ func (i Info) usable(name string) (bool, string) {
 		return false, "正忙（已有 " + strconv.Itoa(i.Running) + " 个活）"
 	}
 	return true, ""
+}
+
+var (
+	displayOnce sync.Once
+	displayVal  string
+)
+
+// displayName：macOS「系统设置 → 通用 → 关于本机」里的名字，比如"小王的 MacBook Pro"。
+func displayName() string {
+	displayOnce.Do(func() {
+		if b, err := exec.Command("/usr/sbin/scutil", "--get", "ComputerName").Output(); err == nil {
+			displayVal = strings.TrimSpace(string(b))
+		}
+		if len([]rune(displayVal)) > 40 {
+			displayVal = string([]rune(displayVal)[:40])
+		}
+	})
+	return displayVal
 }
