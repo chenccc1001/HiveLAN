@@ -289,7 +289,9 @@ func fillRole(i *Info, cfg *Config, caller *Caller) {
 	if caller == nil || st.Role != "helper" {
 		return
 	}
-	if st.MainID == "" && validInvite(st.Invite) && st.Invite.MainID == caller.ID {
+	i.GrantProto = true // 先声明支持互派授权编号：配对刚完成、指挥电脑还没重新拉信息时也不会被当成老版本
+	// 已经是这台指挥电脑的帮手、又收到它的新邀请：旧配对先留着，新握手成功了才换
+	if validInvite(st.Invite) && st.Invite.MainID == caller.ID && (st.MainID == "" || st.MainID == st.Invite.MainID) {
 		i.Awaiting, i.PairSID = true, st.Invite.SID
 	}
 	if st.MainID != "" && st.MainID == caller.ID {

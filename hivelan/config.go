@@ -46,6 +46,8 @@ type PairRecord struct {
 	TestAt      time.Time `json:"test_at,omitempty"`     // 这次试跑开始派的时间（派到一半后台重启了，过一会儿自动用同一个编号补派）
 	TestUnsure  bool      `json:"test_unsure,omitempty"` // 试跑派出去了但没收到回执：对方可能已经在跑，只能用同一个编号追认，不能换 AI 再派
 	TestPassed  bool      `json:"test_passed,omitempty"` // 试跑已经通过（记下来：那台关机后也不会又显示没完成）
+	TestWarn    string    `json:"test_warn,omitempty"`   // 试跑通过时带回来的警告（比如有操作被跳过）
+	TestResult  string    `json:"test_result,omitempty"` // 试跑通过时的回答
 	Hidden      bool      `json:"hidden,omitempty"`      // 用户在第 3/4 步点了"以后再继续"：引导先收起，首页留一个"继续设置"
 }
 

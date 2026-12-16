@@ -26,6 +26,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -41,23 +42,24 @@ type Daemon struct {
 	jobs  *JobRunner
 	token string
 
-	mu        sync.Mutex
-	tickets   map[string]time.Time            // 一次性登录票据 → 过期时间
-	sessions  map[string]webSession           // 网页会话
-	peerJobs  map[string][]Job                // 各台电脑上"我派的活"的最后一次列表（掉线时显示）
-	found     *LANFound                       // 指挥电脑：局域网里发现的、还没登录的新电脑
-	expiredAt time.Time                       // 指挥电脑：上一个邀请过期作废的时间（网页据此说明"邀请过期了"）
-	testMu    sync.Mutex                      // 试跑一次只处理一个请求
-	chal      map[string]pairChal             // 帮手：配对握手进行到一半的
-	pairFails map[string]int                  // 帮手：每台电脑配对校验错了几次
-	syncAt    map[string]time.Time            // 指挥电脑：上次给这台帮手推名单的时间
-	sentTo    map[string]sentRec              // request_id → 派到哪台、用哪个 AI、内容摘要：重试时原样发往同一台，避免两台各干一遍
-	relay     *relayLogin                     // 指挥电脑：正在替帮手登录 Codex（刷新网页也还在）
-	fakePost  func(path string, in any) error // 只给测试用：代替真的网络请求
-	sending   map[string]bool                 // 正在派的 request_id：同时来两次，第二次等第一次的结果
-	lanOnce   sync.Once
-	loginMu   sync.Mutex
-	login     *loginProc
+	mu          sync.Mutex
+	tickets     map[string]time.Time            // 一次性登录票据 → 过期时间
+	sessions    map[string]webSession           // 网页会话
+	peerJobs    map[string][]Job                // 各台电脑上"我派的活"的最后一次列表（掉线时显示）
+	found       *LANFound                       // 指挥电脑：局域网里发现的、还没登录的新电脑
+	expiredAt   time.Time                       // 指挥电脑：上一个邀请过期作废的时间（网页据此说明"邀请过期了"）
+	testMu      sync.Mutex                      // 试跑一次只处理一个请求
+	meshBlocked atomic.Bool                     // 关掉互派的设置没存上：这次运行里不再下发"开着"
+	chal        map[string]pairChal             // 帮手：配对握手进行到一半的
+	pairFails   map[string]int                  // 帮手：每台电脑配对校验错了几次
+	syncAt      map[string]time.Time            // 指挥电脑：上次给这台帮手推名单的时间
+	sentTo      map[string]sentRec              // request_id → 派到哪台、用哪个 AI、内容摘要：重试时原样发往同一台，避免两台各干一遍
+	relay       *relayLogin                     // 指挥电脑：正在替帮手登录 Codex（刷新网页也还在）
+	fakePost    func(path string, in any) error // 只给测试用：代替真的网络请求
+	sending     map[string]bool                 // 正在派的 request_id：同时来两次，第二次等第一次的结果
+	lanOnce     sync.Once
+	loginMu     sync.Mutex
+	login       *loginProc
 }
 
 func newDaemon(cfg *Config, node *Node, jobs *JobRunner) *Daemon {
@@ -441,8 +443,22 @@ func (d *Daemon) dispatch(ctx context.Context, req DispatchRequest) (Job, error)
 			return j, nil
 		}
 		req.Agent = rec.Agent
+		if rec.Computer != "local" {
+			// 上次没拿到回执：先问那台"收到过这个编号没有"。收到过就直接用；确定没收到才重发；问不清楚就继续保留，不重发
+			j, got, err := d.lookupRequest(ctx, rec.Computer, req.RequestID)
+			switch {
+			case err != nil:
+				return Job{}, fmt.Errorf("还确认不了上次派出去没有（%v）。过一会儿用同一个 request_id 再确认%w", err, errMaybeSent)
+			case got:
+				rec.JobID = j.ID
+				if e := d.rememberSent(req.RequestID, rec); e != nil {
+					log.Printf("记不下活的编号 %s：%v", j.ID, e)
+				}
+				return j, nil
+			}
+		}
 	} else {
-		if req.RequestID != "" && (req.Computer == "" || req.Computer == "auto") && sentDamaged() {
+		if c := strings.ToLower(strings.TrimSpace(req.Computer)); req.RequestID != "" && (c == "" || c == "auto") && sentDamaged() {
 			return Job{}, errors.New("这台的派活记录前几天坏过，认不出这个 request_id 以前有没有派过：请指定电脑（computer）再派；确定是新活就照常指定电脑")
 		}
 		target, agent, err := pick(d.computers(), &req)
@@ -465,6 +481,39 @@ func (d *Daemon) dispatch(ctx context.Context, req DispatchRequest) (Job, error)
 		}
 	}
 	return j, err
+}
+
+// lookupRequest：问那台电脑"你收到过我这个 request_id 没有"。
+// 收到过：返回那个活；确定没收到过：got=false、err=nil；问不清楚（连不上、它的记录坏了、老版本不支持）：err。
+func (d *Daemon) lookupRequest(ctx context.Context, computer, rid string) (Job, bool, error) {
+	if !d.cfg.canDispatchTo(computer) {
+		return Job{}, false, errors.New("那台电脑现在不在你的组里")
+	}
+	p, err := d.node.PeerByID(computer)
+	if err != nil || p.ID != computer || !p.Online {
+		return Job{}, false, errors.New("现在找不到那台电脑")
+	}
+	req, _ := http.NewRequestWithContext(ctx, "GET", "http://"+p.Addr+"/peer/requests/"+url.PathEscape(rid), nil)
+	req.Header.Set("X-HiveLAN-Peer", "1")
+	resp, err := d.node.PeerClient(15 * time.Second).Do(req)
+	if err != nil {
+		return Job{}, false, errors.New("连不上 " + p.Name + "：" + shortErr(err))
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	var v struct {
+		Job
+		NeverReceived bool `json:"never_received"`
+	}
+	_ = json.Unmarshal(body, &v)
+	switch {
+	case resp.StatusCode == 200 && jobIDRe.MatchString(v.ID) && v.Req.RequestID == rid:
+		v.Job.ComputerID, v.Job.Computer = p.ID, p.Name
+		return v.Job, true, nil
+	case resp.StatusCode == 404 && v.NeverReceived:
+		return Job{}, false, nil
+	}
+	return Job{}, false, errors.New(p.Name + " 说不清楚（可能是老版本，或者它的记录有问题）")
 }
 
 // submitTo：把活交给指定的电脑（"local" 是本机）。
@@ -651,7 +700,10 @@ func loadSentTo() map[string]sentRec {
 			markSentDamaged("派活记录坏了，已改名保留为 " + bad)
 		}
 	}
-	if m == nil { // 文件内容是 null
+	if m == nil { // 文件内容是 null：记录丢了，按坏过处理
+		if err == nil {
+			markSentDamaged("派活记录是空的（null）")
+		}
 		m = map[string]sentRec{}
 	}
 	return m
@@ -914,6 +966,10 @@ func (d *Daemon) localHandler() http.Handler {
 			writeErr(w, 409, "这个页面过期了：刷新一下再点")
 			return
 		}
+		if !d.cfg.canDispatchTo(rec.PairedID) {
+			writeErr(w, 409, "那台电脑已经不在你的帮手名单里（或者暂时核对不了）")
+			return
+		}
 		p, err := d.node.PeerByID(rec.PairedID)
 		if err != nil {
 			writeErr(w, 404, err.Error())
@@ -940,14 +996,18 @@ func (d *Daemon) localHandler() http.Handler {
 	})
 	mux.HandleFunc("POST /api/helpers/remove", func(w http.ResponseWriter, r *http.Request) {
 		var q struct {
-			ID string `json:"id"`
+			ID  string `json:"id"`
+			SID string `json:"sid"` // 网页看到的那次配对：它重新配过对的话，旧网页删不掉新的
 		}
 		if json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&q) != nil || q.ID == "" {
 			writeErr(w, 400, "请求格式不对")
 			return
 		}
-		if err := d.removeHelper(r.Context(), q.ID, true); err != nil {
-			writeErr(w, 500, "保存设置失败："+err.Error())
+		if err := d.removeHelper(r.Context(), q.ID, true, q.SID); errors.Is(err, errStalePage) {
+			writeErr(w, 409, "这台电脑刚刚重新配过对：刷新页面再看")
+			return
+		} else if err != nil {
+			writeErr(w, 500, err.Error())
 			return
 		}
 		writeJSON(w, 200, map[string]bool{"ok": true})
@@ -1058,7 +1118,7 @@ func (d *Daemon) localHandler() http.Handler {
 			writeJSON(w, 200, map[string]any{"ok": true, "at": time.Now()})
 			return
 		}
-		if !inList(d.cfg.snapshot().Helpers, q.ID) {
+		if !d.cfg.canDispatchTo(q.ID) {
 			writeErr(w, 404, "那台电脑不在你的帮手名单里")
 			return
 		}
@@ -1173,13 +1233,13 @@ func (d *Daemon) pairView(ctx context.Context) map[string]any {
 			if v == "ok" && !rec.TestPassed { // 记下"试跑通过了"：以后那台关机了也不会又显示没完成
 				_ = d.cfg.update(func(c *ConfigData) error {
 					if c.Pair != nil && c.Pair.SID == rec.SID && c.Pair.TestID == rec.TestID {
-						c.Pair.TestPassed = true
+						c.Pair.TestPassed, c.Pair.TestWarn, c.Pair.TestResult = true, truncate(j.Warning, 300), truncate(j.Result, 200)
 					}
 					return nil
 				})
 			}
 		} else if rec.TestPassed {
-			out["test"] = map[string]any{"status": "ok", "agent": rec.TestAgent}
+			out["test"] = map[string]any{"status": "ok", "agent": rec.TestAgent, "warning": rec.TestWarn, "result": rec.TestResult}
 		} else {
 			out["test"] = map[string]any{"status": "unknown", "error": err.Error(), "agent": rec.TestAgent}
 		}

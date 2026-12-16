@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -1036,5 +1037,60 @@ func TestRemovedHelperStaysRemovedAfterRestore(t *testing.T) {
 	_ = cfg.update(func(c *ConfigData) error { c.Helpers[0].SID = "s2"; return nil }) // 用新邀请重新加回来
 	if !cfg.canDispatchTo("HLPA") {
 		t.Fatal("重新配对（新的配对编号）后应能派活")
+	}
+}
+
+// round9 P0-1：上一个测试版只把撤销记录写在 mesh-revoked 里，新文件还不存在时也要认。
+func TestLegacyRevokedFileStillCounts(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HIVELAN_HOME", dir)
+	os.WriteFile(filepath.Join(dir, "mesh-revoked"), []byte("g-old\n"), 0o600)
+	cfg := tcfg(ConfigData{Name: "m", Role: "main", Mesh: true, MeshGrant: "g-old", GroupVer: 9, Projects: map[string]string{}})
+	d := newDaemon(cfg, NewNode(cfg), NewJobRunner(cfg))
+	d.meshCheckRevoked()
+	if cfg.snapshot().Mesh {
+		t.Fatal("旧文件里记着关掉过的授权：应关掉")
+	}
+}
+
+// round9 P0-2：恢复没有配对编号的更早备份，移除过的帮手不能派活，也不写进下发的名单。
+func TestRemovedHelperWithoutSIDAndGroup(t *testing.T) {
+	t.Setenv("HIVELAN_HOME", t.TempDir())
+	cfg := tcfg(ConfigData{Name: "m", Role: "main", Projects: map[string]string{}, Mesh: true, MeshGrant: "g",
+		Helpers: []TrustedDevice{{ID: "HLPA", SID: "s2"}, {ID: "HLPB", SID: "s9"}}})
+	d := newDaemon(cfg, NewNode(cfg), NewJobRunner(cfg))
+	d.fakePost = func(string, any) error { return nil }
+	if err := d.removeHelper(context.Background(), "HLPA", false); err != nil {
+		t.Fatal(err)
+	}
+	_ = cfg.update(func(c *ConfigData) error { // 恢复更早、还没有配对编号的备份
+		c.Helpers = []TrustedDevice{{ID: "HLPA"}, {ID: "HLPB", SID: "s9"}}
+		return nil
+	})
+	if cfg.canDispatchTo("HLPA") {
+		t.Fatal("没有配对编号的旧绑定：移除过就不能再派")
+	}
+	for _, h := range groupFor(cfg.snapshot()) {
+		if h.ID == "HLPA" {
+			t.Fatal("移除过的帮手不能写进下发给别的帮手的名单")
+		}
+	}
+	// 旧网页不能删掉重新配对后的新绑定
+	if err := d.removeHelper(context.Background(), "HLPB", false, "s-old"); !errors.Is(err, errStalePage) || !cfg.canDispatchTo("HLPB") {
+		t.Fatalf("旧网页的移除应被拒绝：%v", err)
+	}
+}
+
+// round9 P1-1：撤销记录读不了时，不派活，但也不删配对。
+func TestRevokedUnreadableDoesNotUnpair(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HIVELAN_HOME", dir)
+	os.Mkdir(filepath.Join(dir, "revoked"), 0o700) // 是个文件夹：读不了
+	cfg := tcfg(ConfigData{Name: "m", Role: "main", Projects: map[string]string{}, Helpers: []TrustedDevice{{ID: "HLPA", SID: "s1"}}})
+	if cfg.canDispatchTo("HLPA") {
+		t.Fatal("说不准时不派活")
+	}
+	if helperState("HLPA", "s1") != bindUnknown {
+		t.Fatal("应是暂时说不准，不是已移除")
 	}
 }

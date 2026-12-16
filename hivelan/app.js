@@ -242,7 +242,7 @@ function stepBody(k) {
           ${loginErr && loginErr.agent === "codex" ? html`<span class="err">${loginErr.err}</span>` : ""}</div>`;
       }
       return html`<div class="agent"><b>${AGN[a.name] || a.name}</b><span class="hint">还没登录。${AGN[a.name] || a.name} 需要在那台电脑上登录一次：在那台的终端运行 <code>${LOGIN_CMD[a.name] || a.name}</code>，按提示登录。</span></div>`;
-    })}<div class="hint">至少有一个 AI 登录好就能继续（登录完这里会自动打勾，可能要等几分钟）。<button class="link" data-act="recheck">我已经登录了，重新检测</button>${recheckAt ? `（${recheckAt} 查过）` : ""} · <button class="link" data-act="cancel">以后再继续</button></div>`;
+    })}${backToLogin && agentsOK() ? html`<div><button class="btn sm" data-act="resumeTest">登录没问题，继续试跑</button></div>` : ""}<div class="hint">至少有一个 AI 登录好就能继续（登录完这里会自动打勾，可能要等几分钟）。<button class="link" data-act="recheck">我已经登录了，重新检测</button>${recheckAt ? `（${recheckAt} 查过）` : ""} · <button class="link" data-act="cancel">以后再继续</button></div>`;
   }
   if (k === 3) {
     const t = P.test, st = t ? t.status : "";
@@ -321,6 +321,7 @@ function sayBox() {
 function doneView() {
   return html`<div class="done-card">
     <div class="big"><span style="color:#1fa971">✓</span> 「${nameById(P.paired.id, P.paired.name)}」已经在替你干活了</div>
+    ${P.test && P.test.warning ? html`<div class="err">⚠️ 答案对了、电脑已经连通，但试跑时有操作没有执行（${P.test.warning}）。真正干活时可能需要在那台电脑上给它更多权限。</div>` : ""}
     <div class="hint">以后不用打开这个页面，直接对你的 Codex / Claude / Antigravity 说话就行：</div>
     ${sayBox()}
     <button class="btn honey" data-act="start">再叫一台电脑来帮忙</button>
@@ -438,7 +439,7 @@ function renderForm() {
     put($("groupList"), S.main_id ? html`<div class="row"><span>指挥电脑：${nameById(S.main_id, "指挥电脑")}</span><button class="btn ghost sm" data-act="unpair">解除配对</button></div>` : html`还没配对。`);
   } else {
     $("groupTitle").textContent = "我的帮手电脑";
-    put($("groupList"), (S.helpers || []).length ? html`${S.helpers.map((h) => html`<div class="row"><span>${nameById(h.id, h.name)}</span><button class="btn ghost sm" data-act="removeHelper" data-id="${h.id}" data-name="${nameById(h.id, h.name)}">移除</button></div>`)}` : html`还没有。`);
+    put($("groupList"), (S.helpers || []).length ? html`${S.helpers.map((h) => html`<div class="row"><span>${nameById(h.id, h.name)}</span><button class="btn ghost sm" data-act="removeHelper" data-id="${h.id}" data-sid="${h.sid || ""}" data-name="${nameById(h.id, h.name)}">移除</button></div>`)}` : html`还没有。`);
   }
   $("adv").hidden = S.role !== "main";
   $("acceptSettings").hidden = S.role === "main"; // 指挥电脑不接活：不显示接活的设置
@@ -464,13 +465,18 @@ $("f").addEventListener("submit", async (e) => {
     mode: $("review").checked ? "review" : "task", repo: $("repo").value.trim(), commit: $("commit").value.trim(), project: $("project").value.trim() };
   if (credRe.test(body.repo)) { $("ferr").textContent = "仓库地址里带了账号或口令：去掉它们，用 https://github.com/… 这样的地址"; return; }
   const sig = JSON.stringify(body), h = await digest(sig);
+  if (pendingReq && pendingReq.unsure && pendingReq.h !== h) {
+    // 上一个活还说不准派出去没有，内容却改了：不能悄悄换编号（那就成了第二个活）
+    $("ferr").textContent = "上一个活还没确认派出去没有，内容却改了。先把内容改回去点「确认上一次派活」；确定要派一个新的，点「放弃确认，当新活派」。";
+    $("fdiscard").hidden = false; return;
+  }
   if (!pendingReq || pendingReq.h !== h) pendingReq = { h, id: "web-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) };
   savePending();
   const btn = e.submitter; if (btn) btn.disabled = true;
   try {
     const r = await post("/api/dispatch", { ...body, request_id: pendingReq.id });
     if (!r || !r.id) { const e = new Error("没收到完整的回执：这个活可能已经派出去了。不要改内容，再点一次「确认上一次派活」"); e.uncertain = true; throw e; }
-    pendingReq = null; savePending(); $("fsubmit").textContent = "派出去";
+    pendingReq = null; savePending(); $("fsubmit").textContent = "派出去"; $("fdiscard").hidden = true;
     if (JSON.stringify({ ...body, prompt: $("prompt").value, repo: $("repo").value.trim(), commit: $("commit").value.trim(), project: $("project").value.trim(), computer: $("computer").value, agent: $("agent").value, mode: $("review").checked ? "review" : "task" }) === sig) {
       for (const id of ["prompt", "repo", "commit", "project"]) $(id).value = ""; // 用户在等回执时又改了表单：不清掉新写的
       $("review").checked = false;
@@ -478,13 +484,21 @@ $("f").addEventListener("submit", async (e) => {
     toast("派出去了"); refreshJobs();
   } catch (err) {
     $("ferr").textContent = err.message;
-    if (err.uncertain || !err.status || err.status >= 500) {
-      $("fsubmit").textContent = "确认上一次派活"; // 说不准派出去没有：保留同一个编号，再点只会查/补同一个活，不会派第二个
+    if (err.uncertain || !err.status || err.status >= 500 || pendingReq.unsure) {
+      // 说不准派出去没有（或者以前就说不准）：保留同一个编号，再点只会查/补同一个活，不会派第二个。
+      // 一旦说不准，之后任何失败（比如赶上升级维护）都不能证明第一次没执行：只有成功或用户自己放弃才清掉
+      pendingReq.unsure = true; savePending();
+      $("fsubmit").textContent = "确认上一次派活";
     } else if (err.status === 400 || err.status === 409) {
-      pendingReq = null; savePending(); $("fsubmit").textContent = "派出去"; // 明确没派出去：编号不用留
+      pendingReq = null; savePending(); $("fsubmit").textContent = "派出去"; // 第一次就被明确拒绝：没派出去，编号不用留
     }
   } finally { if (btn) btn.disabled = false; }
 });
+$("fdiscard").addEventListener("click", () => {
+  if (!confirm("放弃确认上一个活？如果它其实已经派出去了，那边会照样做完；接下来派的会是一个新活。")) return;
+  pendingReq = null; savePending(); $("fsubmit").textContent = "派出去"; $("fdiscard").hidden = true; $("ferr").textContent = "";
+});
+if (pendingReq && pendingReq.unsure) $("fsubmit").textContent = "确认上一次派活";
 $("pauseBtn").addEventListener("click", () => post("/api/pause", { paused: !$("pauseBtn").dataset.paused }).then(refresh, (e) => toast(e.message)));
 // ---------- 高级设置：每一项"一句话说明 + 一个开关/按钮"，打开后是"跟着做"清单，做完的自动打勾 ----------
 let advOpen = false, advCard = "", O = null, orcaMsg = "", meshErr = "", orcaBusy = false, orcaLoading = false;
@@ -503,11 +517,12 @@ const mark = (ok, now) => html`<span class="m">${ok ? "✓" : now ? "→" : "○
 function orcaSteps() {
   if (!O) return html`<div class="wait" style="margin-left:36px"><div class="spin"></div><span>正在检查 Orca…</span></div>`;
   if (O.error) return html`<div class="err" style="margin-left:36px">查不出来：${O.error}</div>`;
-  const s1 = !!O.running, s2 = s1 && !O.projects_err && O.projects > 0, s3 = !!O.skill;
+  const sk = O.skills || {}, s1 = !!O.running, s2 = s1 && !O.projects_err && O.projects > 0, s3 = !!(sk.claude || sk.codex);
   const step1 = html`<div class="ast ${s1 ? "ok" : "now"}">${mark(s1, true)}<div>这台电脑装好并打开 Orca
     ${s1 ? html`<span class="sub2">（自动检测到）</span>`
       : !O.cli && !O.app ? html`<div class="sub2">还没装：<a href="https://orca.dev/download" target="_blank" rel="noopener noreferrer">去 Orca 官网下载</a>，拖进「应用程序」，打开它。装好后这里自动打勾。</div>`
       : !O.cli ? html`<div class="sub2">Orca 装了，但这里找不到它的命令行：打开 Orca，在它的设置里装上命令行工具（orca 命令），这里会自动打勾。</div>`
+      : O.status_err ? html`<div class="sub2">${O.status_err}</div>`
       : html`<div class="sub2">装了但没打开：打开 Orca，这里会自动打勾。</div>`}</div></div>`;
   const step2 = html`<div class="ast ${s2 ? "ok" : s1 ? "now" : ""}">${mark(s2, s1)}<div>在 Orca 里有一个这台电脑上的项目
     ${s2 ? html`<span class="sub2">（已经有 ${O.projects} 个，用哪个都行）</span>`
@@ -515,7 +530,8 @@ function orcaSteps() {
       : s1 ? html`<div class="sub2">在 Orca 左边点「添加项目」选一个你平时的文件夹；或者让 HiveLAN 建一个空的：</div>
         <button class="btn sm" data-act="orcaProject" ${orcaBusy ? "disabled" : ""}>${orcaBusy ? "正在建…" : "建一个 HiveLAN-指挥 项目"}</button>` : ""}</div></div>`;
   const step3 = html`<div class="ast ${s3 ? "ok" : "now"}">${mark(s3, true)}<div>Orca 里的 AI 认识 HiveLAN
-    ${s3 ? html`<span class="sub2">（HiveLAN 的说明书已经装好）</span>` : html`<div class="sub2">说明书没装上：在终端运行一次 HiveLAN 的安装（bash ~/HiveLAN-src/scripts/install.sh），这里会自动打勾。</div>`}</div></div>`;
+    ${s3 ? html`<span class="sub2">（已装好：${[sk.claude ? "Claude Code" : "", sk.codex ? "Codex / Antigravity" : ""].filter(Boolean).join("、")}。只用别的 AI 的话，对它说一下"读 HiveLAN 仓库里的 SKILL.md"）</span>`
+      : html`<div class="sub2">说明书没装上。对这台的 AI 说：<div class="copy" style="margin-top:6px"><code>帮我检查并修好 HiveLAN 的说明书（照仓库里 SKILL.md 的说明做）</code><button class="btn sm ghost" data-copy="帮我检查并修好 HiveLAN 的说明书（照仓库里 SKILL.md 的说明做）">复制</button></div>装好后这里自动打勾。</div>`}</div></div>`;
   const n = [s1, s2, s3].filter(Boolean).length;
   return html`<div class="sub2" style="margin:10px 0 0 36px">已完成 ${n} / 3</div><div class="asteps">${step1}${step2}${step3}</div>
     ${orcaMsg ? html`<div class="err" style="margin-left:36px">${orcaMsg}</div>` : ""}
@@ -524,11 +540,12 @@ function orcaSteps() {
 }
 function phoneSteps() {
   return html`<div class="asteps">
-    <div class="ast">${mark(false)}<div>先做好上面的「用 Orca 当操作台」<div class="sub2">手机连的就是这台电脑的 Orca。</div></div></div>
+    <div class="ast">${mark(false)}<div>先做好上面的「用 Orca 当操作台」<div class="sub2">手机连的就是这台电脑的 Orca。帮手电脑不用管。</div></div></div>
     <div class="ast">${mark(false)}<div>让这台电脑一直开着、不睡眠<div class="sub2">系统设置 → 电池（或节能）→ 打开「防止自动进入睡眠」。合盖的笔记本不适合当这台。</div></div></div>
-    <div class="ast">${mark(false)}<div>手机装 Orca，连到这台<div class="sub2">在<b>这台</b>的 Orca：设置 → 远程 Orca 服务器 → 共享此电脑 → 共享，「谁会打开此链接」选<b>手机</b>，用手机扫出现的二维码。</div></div></div>
+    <div class="ast">${mark(false)}<div>手机装 Orca，和这台配对<div class="sub2">在<b>这台</b>的 Orca 设置里找到「手机（Mobile）」，打开配对，用<b>你自己的手机</b>扫出现的二维码。
+      手机不在家里的 Wi-Fi 时要用 Orca 的中转（Relay）：这台的 Orca 需要登录；在同一个 Wi-Fi 里可以直接连。</div></div></div>
     <div class="ast">${mark(false)}<div>在手机上打开这台的项目，对 AI 说话<div class="sub2">比如「把这个放到帮手电脑上做」。手机关了、断网了都不影响，活照样在帮手上跑完。</div></div></div></div>
-    <div class="atip">⚠️ 连上以后，手机能操作这台电脑上的终端、文件和 AI，只连你自己的手机。手机丢了：在这台的 Orca 里 设置 → 远程 Orca 服务器 → 共享此电脑 → 管理，把它撤销。这是 Orca 自己的授权，HiveLAN 管不到。</div>`;
+    <div class="atip">⚠️ 配对后，手机能操作这台电脑上的终端、文件和 AI，只配你自己的手机。手机丢了：在这台 Orca 的「手机（Mobile）」设置里，从已配对设备里把它移除，并确认列表里已经没有它。这是 Orca 自己的授权，HiveLAN 管不到。</div>`;
 }
 function renderAdv() {
   if (!S) return;
@@ -559,6 +576,7 @@ document.addEventListener("click", async (e) => {
     if (d.act === "start") { startErr = ""; P = await post("/api/pair/new", { sid: P.active ? P.sid : "" }); loginErr = null; renderAll(); }
     if (d.act === "cancel") { await post("/api/pair/cancel", { sid: P.active ? P.sid : "" }); P = await api("/api/pair"); rightKey = ""; renderAll(); }
     if (d.act === "resume") { P = await post("/api/pair/resume", { sid: P.sid }); backToLogin = ""; rightKey = ""; renderAll(); }
+    if (d.act === "resumeTest") { backToLogin = ""; rightKey = ""; renderAll(); }
     if (d.act === "backlogin") { backToLogin = P.sid + "/" + P.attempt; rightKey = ""; renderAll(); }
     if (d.act === "retest" || d.act === "trytest") {
       const c = pairedComputer(), ok = c && c.info ? (c.info.agents || []).filter(ready) : [];
@@ -586,7 +604,7 @@ document.addEventListener("click", async (e) => {
       finally { orcaBusy = false; await loadOrca(); }
     }
     if (d.act === "cancelJob") { const r = await post(d.path + "/cancel"); if (!r.ok) toast(r.message || "没能取消"); refreshJobs(); }
-    if (d.act === "removeHelper" && confirm(`把「${d.name}」移出帮手？以后不再往它派新的活。\n\n注意：它上面正在跑的活不会自动停，移除后这里也看不到了。要停的话，先在「最近的活」里点取消，再移除。`)) { await post("/api/helpers/remove", { id: d.id }); refresh(); }
+    if (d.act === "removeHelper" && confirm(`把「${d.name}」移出帮手？以后不再往它派新的活。\n\n注意：它上面正在跑的活不会自动停，移除后这里也看不到了。要停的话，先在「最近的活」里点取消，再移除。`)) { await post("/api/helpers/remove", { id: d.id, sid: d.sid || "" }); refresh(); }
     if (d.act === "unpair" && confirm("解除配对？这台会马上停止接指挥电脑的活。")) { await post("/api/unpair"); refresh(); }
     if (d.act === "recheck") {
       t.disabled = true;
@@ -614,8 +632,13 @@ function renderAll() {
   renderWho(); renderFleet(); renderTopo(); renderRight(); renderForm();
   S._ready = true;
 }
+let refreshing = false;
 async function refresh() {
-  if (dead) return;
+  if (dead || refreshing) return; // 上一次还没回来就不再发：两个回答倒序回来会让旧邀请盖住新的
+  refreshing = true;
+  try { await refresh1(); } finally { refreshing = false; }
+}
+async function refresh1() {
   try { S = await api("/api/status"); } catch (e) { $("who").textContent = "连不上 HiveLAN 后台：" + e.message; return; }
   try { P = await api("/api/pair"); } catch {}
   await autoActions();

@@ -149,11 +149,9 @@ func (d *Daemon) newPair(seen string) (*PairRecord, error) {
 func (d *Daemon) cancelPair(sid string) error {
 	d.mu.Lock()
 	d.expiredAt = time.Time{}
-	if sid != "" {
-		d.found = nil
-	}
 	d.mu.Unlock()
-	return d.cfg.update(func(c *ConfigData) error {
+	dropFound := false
+	err := d.cfg.update(func(c *ConfigData) error {
 		p := c.Pair
 		switch {
 		case p == nil:
@@ -167,9 +165,16 @@ func (d *Daemon) cancelPair(sid string) error {
 			p.Hidden = true
 		default:
 			c.Pair = nil
+			dropFound = true // 核对过是这一次邀请，才清掉"发现了"的记录
 		}
 		return nil
 	})
+	if err == nil && dropFound {
+		d.mu.Lock()
+		d.found = nil
+		d.mu.Unlock()
+	}
+	return err
 }
 
 var errStalePage = errors.New("这个页面过期了：刷新一下再点")
@@ -239,6 +244,9 @@ func (d *Daemon) pairTick(ctx context.Context) {
 	}
 	if rec.PairedID != "" {
 		d.autoTest(ctx, rec) // 第 4 步由后台自动做：网页关着也能完成
+		if rec.TestID != "" && !rec.TestPassed {
+			d.throttled("test-"+rec.TestID, func() { d.recordTest(ctx, rec) })
+		}
 		return
 	}
 	self := d.node.Status().SelfID
@@ -277,9 +285,9 @@ func (d *Daemon) helperTick() {
 			log.Print("指挥电脑一直没确认这次配对，已自动解除。需要的话在指挥电脑上重新加这台")
 		}
 	}
-	if st.Invite != nil && st.MainID == "" && !validInvite(st.Invite) {
+	if st.Invite != nil && !validInvite(st.Invite) {
 		_ = d.cfg.update(func(c *ConfigData) error {
-			if c.Invite != nil && c.MainID == "" && !validInvite(c.Invite) {
+			if c.Invite != nil && !validInvite(c.Invite) {
 				c.Invite = nil
 			}
 			return nil
@@ -399,7 +407,11 @@ func (d *Daemon) reconcileHelpers(ctx context.Context, _ ConfigData) {
 			(st.Pair.PairedID != "" || time.Now().Before(st.Pair.Expires))
 		want := groupSum(groupFor(st), st.Mesh, st.MeshGrant, p.ID)
 		switch {
-		case mine && helperRevoked(p.ID, sidOf(st.Helpers, p.ID)):
+		case mine && helperState(p.ID, sidOf(st.Helpers, p.ID)) == bindUnknown:
+			d.throttled("revoked-unknown", func() {
+				log.Print("撤销记录读不了：暂停往帮手派活和续期，配对不动。检查 ~/.hivelan/revoked 的权限")
+			})
+		case mine && helperState(p.ID, sidOf(st.Helpers, p.ID)) == bindRevoked:
 			log.Printf("%s 以前已经移除过（这台恢复过旧备份？）：再从名单里去掉。要用的话重新加它", p.Name)
 			_ = d.removeHelper(ctx, p.ID, true)
 		case mine && p.Info.YourHelper && sidOf(st.Helpers, p.ID) != "" && p.Info.BoundSID != sidOf(st.Helpers, p.ID) && !pairing:
@@ -411,23 +423,31 @@ func (d *Daemon) reconcileHelpers(ctx context.Context, _ ConfigData) {
 			_ = d.removeHelper(ctx, p.ID, false)
 		case mine && st.Mesh && slices.Contains(p.Info.MeshRevoked, st.MeshGrant):
 			// 帮手见过这次授权被关掉：这里的"开着"来自旧备份。关掉，要用的话用户重新打开
-			_ = d.cfg.update(func(c *ConfigData) error {
+			if err := d.cfg.update(func(c *ConfigData) error {
 				if c.Mesh && c.MeshGrant == st.MeshGrant {
 					revokeMesh(c, p.Info.GroupVer)
 				}
 				return nil
-			})
+			}); err != nil {
+				d.meshBlocked.Store(true) // 设置没存上：至少这次运行里不再下发"开着"
+				log.Printf("关掉互派没保存成功（先停止下发）：%v", err)
+				continue
+			}
 			log.Printf("%s 说这次的帮手互派授权早就关掉了（这台恢复过旧备份？）：已关闭，需要的话请重新打开", p.Name)
 			d.pushGroup(ctx)
 		case mine && (p.Info.GroupVer > st.GroupVer || (p.Info.GrantProto && p.Info.GroupVer == st.GroupVer && p.Info.GroupSum != want)):
 			// 帮手手里的版本比这里新、或同一版本内容不同（这台恢复过旧备份）：旧备份里的"互相派活"可能是用户后来关掉的，
 			// 一律先关掉再把版本号跳到它前面下发；要用的话用户再手动打开
-			_ = d.cfg.update(func(c *ConfigData) error {
+			if err := d.cfg.update(func(c *ConfigData) error {
 				if c.GroupVer <= p.Info.GroupVer {
 					revokeMesh(c, p.Info.GroupVer)
 				}
 				return nil
-			})
+			}); err != nil {
+				d.meshBlocked.Store(true)
+				log.Printf("关掉互派没保存成功（先停止下发）：%v", err)
+				continue
+			}
 			log.Printf("这台的帮手名单和 %s 手里的对不上（恢复过备份？）：已关闭帮手互相派活，需要的话请重新打开", p.Name)
 			d.pushGroup(ctx)
 		case mine && (p.Info.GroupVer != st.GroupVer || (p.Info.GrantProto && p.Info.GroupSum != want) || p.Info.Pending ||
@@ -473,13 +493,19 @@ func groupFor(st ConfigData) []TrustedDevice {
 	if !st.Mesh {
 		return nil
 	}
-	return st.Helpers
+	var out []TrustedDevice // 移除过的、说不准的、没有配对编号的老绑定，都不写进名单（它离线时也一样）
+	for _, h := range st.Helpers {
+		if h.SID != "" && helperState(h.ID, h.SID) == bindOK {
+			out = append(out, h)
+		}
+	}
+	return out
 }
 
 func (d *Daemon) syncHelper(ctx context.Context, p *PeerView, st ConfigData, now bool) {
 	send := func() {
 		grant, mesh, group := "", st.Mesh, groupFor(st)
-		if mesh && (p.Info == nil || !p.Info.GrantProto) { // 老版本帮手不认授权编号、也没有租约：不给它打开互派
+		if mesh && (p.Info == nil || !p.Info.GrantProto || d.meshBlocked.Load()) { // 老版本帮手不认授权编号、也没有租约；或者撤销没存上：不给开
 			mesh, group = false, nil
 		}
 		if mesh {
@@ -495,11 +521,27 @@ func (d *Daemon) syncHelper(ctx context.Context, p *PeerView, st ConfigData, now
 }
 
 // removeHelper（指挥电脑）：把帮手移出名单，并请它解除配对（它不在线时，等它上线再通知）。
-func (d *Daemon) removeHelper(ctx context.Context, id string, notify bool) error {
+// wantSID 不为空时：只有它现在的配对编号还是这个才移除（旧网页不能删掉重新配对后的新绑定）。
+// 先可靠地记下"这次配对已移除"（放在设置备份之外），再改设置：记不下就不移除，告诉用户再试。
+func (d *Daemon) removeHelper(ctx context.Context, id string, notify bool, wantSID ...string) error {
 	old := d.cfg.snapshot().Helpers
+	if !inList(old, id) {
+		return nil
+	}
+	sid := sidOf(old, id)
+	if len(wantSID) > 0 && wantSID[0] != "" && wantSID[0] != sid {
+		return errStalePage
+	}
+	// 同时记一条"这台的无编号旧配对也作废"：恢复更早（还没有配对编号）的备份时也认得出
+	if err := addRevoked(helperKey(id, sid)); err != nil {
+		return errors.New("记不下移除记录（" + err.Error() + "），这次没有移除，请再点一次")
+	}
+	if err := addRevoked("helper " + id + " *"); err != nil {
+		return errors.New("记不下移除记录（" + err.Error() + "），这次没有移除，请再点一次")
+	}
 	err := d.cfg.update(func(c *ConfigData) error {
-		if !inList(c.Helpers, id) {
-			return nil
+		if !inList(c.Helpers, id) || sidOf(c.Helpers, id) != sid {
+			return nil // 这期间它又重新配对了：新的绑定不动
 		}
 		var out []TrustedDevice
 		for _, h := range c.Helpers {
@@ -516,9 +558,6 @@ func (d *Daemon) removeHelper(ctx context.Context, id string, notify bool) error
 	})
 	if err != nil {
 		return err
-	}
-	if err := addRevoked(helperKey(id, sidOf(old, id))); err != nil {
-		log.Printf("记不下移除的帮手：%v", err)
 	}
 	d.pushGroup(ctx) // 其余帮手马上拿到新名单（开着互相派活时，被移除的那台立刻失去同伴的信任）
 	if !notify {
@@ -574,7 +613,8 @@ func (d *Daemon) setMesh(on bool) error {
 			return errors.New("记不了授权记录（" + err.Error() + "），为了安全暂时不能打开")
 		}
 	}
-	return d.cfg.update(func(c *ConfigData) error {
+	var recErr error
+	err := d.cfg.update(func(c *ConfigData) error {
 		if c.Role != "main" {
 			return errors.New("只有指挥电脑能改这个设置")
 		}
@@ -585,23 +625,32 @@ func (d *Daemon) setMesh(on bool) error {
 			c.MeshGrant = randHex(8) // 每次打开都是新的授权编号
 			c.Mesh = true
 			c.GroupVer++
+			d.meshBlocked.Store(false)
 			return nil
 		}
-		revokeMesh(c, 0)
+		if err := revokeMesh(c, 0); err != nil {
+			recErr = err
+		}
 		return nil
 	})
+	if err == nil && recErr != nil {
+		return errors.New("已经关掉了，但撤销记录没保存成功（" + recErr.Error() + "）：恢复旧备份时可能认不出。检查 ~/.hivelan 的权限")
+	}
+	return err
 }
 
 // revokeMesh（调用方在写设置的锁里）：关掉互派。手动关、发现旧备份、帮手报告已撤销，都走这一个：
 // 先把授权编号记进撤销记录，再关；版本号跳到 atLeast 之后。
-func revokeMesh(c *ConfigData, atLeast int64) {
+func revokeMesh(c *ConfigData, atLeast int64) error {
+	var werr error
 	if c.MeshGrant != "" {
-		if err := addRevoked("grant " + c.MeshGrant); err != nil {
-			log.Printf("记不下关掉的互派授权（照样关掉）：%v", err)
+		if werr = addRevoked("grant " + c.MeshGrant); werr != nil {
+			log.Printf("记不下关掉的互派授权（照样关掉）：%v", werr)
 		}
 	}
 	c.Mesh, c.MeshGrant = false, ""
 	c.GroupVer = max(c.GroupVer, atLeast) + 1
+	return werr
 }
 
 // 撤销记录另存一个文件（不跟着设置文件备份/恢复）：恢复旧备份后也认得出"这次授权早就关掉了""这台帮手早就移除了"。
@@ -630,10 +679,7 @@ func revoked() (map[string]bool, error) {
 	defer revokedMu.Unlock()
 	m := map[string]bool{}
 	b, err := os.ReadFile(revokedPath())
-	if errors.Is(err, os.ErrNotExist) {
-		return m, nil
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
 	for _, l := range strings.Split(string(b), "\n") {
@@ -641,10 +687,13 @@ func revoked() (map[string]bool, error) {
 			m[l] = true
 		}
 	}
-	if old, err := os.ReadFile(filepath.Join(stateDir(), "mesh-revoked")); err == nil { // v0.6.4 之前的测试版：只记授权编号
-		for _, g := range strings.Fields(string(old)) {
-			m["grant "+g] = true
-		}
+	// 上一个测试版（634e4a9）只记授权编号、存在另一个文件里：新文件还没有时也要读它（两个都读、合在一起）
+	old, err := os.ReadFile(filepath.Join(stateDir(), "mesh-revoked"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	for _, g := range strings.Fields(string(old)) {
+		m["grant "+g] = true
 	}
 	return m, nil
 }
@@ -656,11 +705,28 @@ func helperKey(id, sid string) string {
 	return "helper " + id + " " + sid
 }
 
-// helperRevoked：这台帮手的这次配对是不是已经移除过（读不了记录也当作移除过：宁可不派）。
-func helperRevoked(id, sid string) bool {
+// 一次配对的状态：正常 / 已经移除过 / 记录读不了、暂时说不准（不派活、不续期，但也不删配对）。
+const (
+	bindOK = iota
+	bindRevoked
+	bindUnknown
+)
+
+func helperState(id, sid string) int {
 	m, err := revoked()
-	return err != nil || m[helperKey(id, sid)]
+	switch {
+	case err != nil:
+		return bindUnknown
+	case m[helperKey(id, sid)]:
+		return bindRevoked
+	case sid == "" && m["helper "+id+" *"]:
+		return bindRevoked // 更早的备份里没有配对编号：移除过这台就不认
+	}
+	return bindOK
 }
+
+// helperRevoked：不能往它派活（移除过、或者说不准）。
+func helperRevoked(id, sid string) bool { return helperState(id, sid) != bindOK }
 
 // meshCheckRevoked（指挥电脑）：设置里开着互派、但这个授权编号以前被关掉过（恢复了旧备份），或者撤销记录读不了：关掉。
 func (d *Daemon) meshCheckRevoked() {
@@ -678,7 +744,8 @@ func (d *Daemon) meshCheckRevoked() {
 		}
 		return nil
 	}); err != nil {
-		log.Printf("关掉互派没保存成功：%v", err)
+		d.meshBlocked.Store(true)
+		log.Printf("关掉互派没保存成功（这次运行里先停止下发）：%v", err)
 		return
 	}
 	log.Print("设置里的帮手互派授权以前已经关掉过（恢复过旧备份？）：已关闭，需要的话请重新打开")
@@ -768,7 +835,7 @@ func (d *Daemon) peerPairHello(w http.ResponseWriter, r *http.Request) {
 	st := d.cfg.snapshot()
 	self := d.node.Status().SelfID
 	inv := st.Invite
-	if st.Role != "helper" || st.MainID != "" || !validInvite(inv) || inv.MainID != c.ID || inv.SID != q.SID || self == "" {
+	if st.Role != "helper" || !validInvite(inv) || (st.MainID != "" && st.MainID != inv.MainID) || inv.MainID != c.ID || inv.SID != q.SID || self == "" {
 		d.pairFailed(c.ID)
 		writeErr(w, 403, "这台电脑没有在等你的邀请")
 		return
@@ -807,14 +874,15 @@ func (d *Daemon) peerPairConfirm(w http.ResponseWriter, r *http.Request) {
 		}
 		inv := cf.Invite
 		if !ok || ch.mainID != c.ID || ch.nh != q.NH || time.Since(ch.at) > 2*time.Minute ||
-			cf.Role != "helper" || cf.MainID != "" || !validInvite(inv) || inv.SID != q.SID || inv.MainID != c.ID {
+			cf.Role != "helper" || !validInvite(inv) || (cf.MainID != "" && cf.MainID != inv.MainID) || inv.SID != q.SID || inv.MainID != c.ID {
 			return errBadMAC
 		}
 		if !sameMAC(q.MAC, pairMAC(inv.Secret, "M", inv.SID, inv.MainID, self, ch.nm, ch.nh)) {
 			return errBadMAC
 		}
 		cf.MainID, cf.BoundSID, cf.Invite, cf.Group, cf.GroupVer = c.ID, inv.SID, nil, nil, 0
-		cf.PairPending, cf.PairAt, cf.Mesh = true, time.Now(), false // 等指挥电脑确认记下了，才开始接活
+		cf.PairPending, cf.PairAt, cf.Mesh = true, time.Now().UTC(), false // 等指挥电脑确认记下了，才开始接活
+		cf.MeshGrant, cf.MeshSeen = "", time.Time{}
 		return nil
 	})
 	if errors.Is(err, errBadMAC) {
@@ -1006,6 +1074,11 @@ func (d *Daemon) peerAgentLogin(w http.ResponseWriter, r *http.Request) {
 	u, code, err := d.deviceLogin(bin, q.SID)
 	if err != nil {
 		writeErr(w, 502, err.Error())
+		return
+	}
+	if st := d.cfg.snapshot(); st.BoundSID != q.SID || st.MainID != callerOf(r).ID || st.PairPending { // 等验证码的这几秒里配对变了
+		d.stopLogin()
+		writeErr(w, 409, "这台电脑的配对已经变了，请在指挥电脑上重新加它")
 		return
 	}
 	writeJSON(w, 200, map[string]string{"url": u, "code": code})
@@ -1349,6 +1422,7 @@ func (d *Daemon) startPairTest(ctx context.Context, sid string, after int, agent
 		}
 	}
 	var rec PairRecord
+	wasUnsure := false
 	err := d.cfg.update(func(c *ConfigData) error {
 		if c.Pair == nil || c.Pair.PairedID == "" || c.Pair.SID != sid {
 			return errors.New("还没配对好")
@@ -1358,15 +1432,20 @@ func (d *Daemon) startPairTest(ctx context.Context, sid string, after int, agent
 			// 上一次已经有结果，或换了 AI：开新的一次；上一次没派出去：沿用同一个编号再派（对方认得出是同一个活）
 			if p.TestAttempt == 0 || p.TestID != "" || p.TestAgent != agent {
 				p.TestAttempt++
-				p.TestID = ""
+				p.TestID, p.TestPassed, p.TestWarn, p.TestResult = "", false, "", ""
 			}
 			p.TestAgent, p.TestErr, p.TestAt = agent, "", time.Now()
 		}
 		rec = *p
+		if p.TestID == "" {
+			// 发出去之前就先记成"说不准"：万一发到一半这台重启了，回来也只能用同一个编号追认，不能换 AI
+			wasUnsure = p.TestUnsure
+			p.TestUnsure = true
+		}
 		return nil
 	})
 	if err != nil {
-		return Job{}, err
+		return Job{}, err // 记不下来就不发
 	}
 	if rec.TestID != "" {
 		return d.job(ctx, rec.PairedID, rec.TestID) // 别人刚派过
@@ -1378,7 +1457,7 @@ func (d *Daemon) startPairTest(ctx context.Context, sid string, after int, agent
 			if c.Pair != nil && c.Pair.SID == rec.SID && c.Pair.TestAttempt == rec.TestAttempt && c.Pair.TestID == "" {
 				c.Pair.TestErr = truncate(strings.TrimSuffix(err.Error(), errMaybeSent.Error()), 300)
 				// 不知道对方收没收到：只能用同一个编号追认。一旦说不准，之后的普通失败（比如暂时离线）也不能解除
-				c.Pair.TestUnsure = c.Pair.TestUnsure || errors.Is(err, errMaybeSent)
+				c.Pair.TestUnsure = wasUnsure || errors.Is(err, errMaybeSent) // 对方明确没收到：恢复成发之前的状态
 			}
 			return nil
 		})
@@ -1391,6 +1470,20 @@ func (d *Daemon) startPairTest(ctx context.Context, sid string, after int, agent
 		return nil
 	})
 	return j, err
+}
+
+// recordTest：后台自己去查试跑结果，通过了就记下来（网页关着也一样；之后那台关机也不会又显示没完成）。
+func (d *Daemon) recordTest(ctx context.Context, rec *PairRecord) {
+	j, err := d.job(ctx, rec.PairedID, rec.TestID)
+	if err != nil || testVerdict(j) != "ok" {
+		return
+	}
+	_ = d.cfg.update(func(c *ConfigData) error {
+		if c.Pair != nil && c.Pair.SID == rec.SID && c.Pair.TestID == rec.TestID {
+			c.Pair.TestPassed, c.Pair.TestWarn, c.Pair.TestResult = true, truncate(j.Warning, 300), truncate(j.Result, 200)
+		}
+		return nil
+	})
 }
 
 // testVerdict：试跑结果是不是标准答案（去掉空白、千分位、句号、代码符号后必须完全相等）。
