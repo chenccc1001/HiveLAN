@@ -167,7 +167,10 @@ def check_layout(page, name, count):
     assert abs(queen["width"] - min(192, (box["width"] - 16) / 3)) < 1, name
     cx, cy = queen["x"] + queen["width"]/2, queen["y"] + queen["height"]/2
     assert abs(cx - box["x"] - box["width"]/2) <= 2, name
-    assert abs(cy - box["y"] - box["height"]/2) <= 7, name
+    stacked = count == 1 and box["width"] <= 576
+    top = min(c["y"] for c in [queen, *cells])
+    bottom = max(c["y"] + c["height"] for c in [queen, *cells])
+    assert abs((top + bottom)/2 - box["y"] - box["height"]/2) <= 7, name
     centers = [(0, 0, queen["width"])]
     for cell in cells:
         w = cell["width"]
@@ -181,13 +184,19 @@ def check_layout(page, name, count):
             dx, dy = abs(x-u), abs(y-v)
             assert max(dx, (dx + dy * 3**.5)/2) > (w + width)/2 + 1, (name, x, y, u, v)
         centers.append((x, y, w))
-    for ring in (centers[1:7], centers[7:]):
+    for index, ring in enumerate((centers[1:7], centers[7:])):
         if not ring:
             continue
+        if index and count <= 18:
+            for x, y, _ in ring:
+                assert any(abs(x + u) < 1 and abs(y - v) < 1 for u, v, _ in ring), name
         if len(ring) == 1:
-            assert ring[0][0] > 0 and abs(ring[0][1]) < 1, name
+            if stacked or index:
+                assert abs(ring[0][0]) < 1 and (ring[0][1] > 0 if stacked else ring[0][1] < 0), name
+            else:
+                assert ring[0][0] > 0 and abs(ring[0][1]) < 1, name
         if len(ring) == 2:
-            assert all(abs(y) < 1 for x, y, w in ring), name
+            assert all(abs(x if index else y) < 1 for x, y, w in ring), name
         if len(ring) in (2, 3, 4, 6):
             assert abs(sum(x for x, y, w in ring)) < 1 and abs(sum(y for x, y, w in ring)) < 1, name
         # 外圈可能同时占据边中点与顶角，用六边形轴坐标判断是否同圈。
