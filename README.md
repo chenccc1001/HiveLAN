@@ -169,6 +169,12 @@ flowchart TB
 </details>
 
 <details>
+<summary><b>Antigravity 在那台电脑上明明登录了，HiveLAN 却说没登录？</b></summary>
+<br/>
+如果当初是远程（SSH）登录的 <code>agy</code>，登录信息存的地方和平时不一样，HiveLAN 的后台读不到。在那台电脑<b>自己的</b>「终端」里运行一次 <code>agy</code> 登录就好了，然后在网页上点「重新检测」。
+</details>
+
+<details>
 <summary><b>支持 Windows / Linux 吗？</b></summary>
 <br/>
 目前只支持 macOS。Windows 版正在计划中，Linux 在路线图上。
