@@ -8,7 +8,10 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -20,10 +23,92 @@ func (c *Config) maintaining() bool {
 	return c.maintenance
 }
 
-// 安装器核对完新后台才移走标记。即使系统中途重启，也要继续维护。
+const maintenanceProto = 2
+const recoveryHint = "上次安装还没完成。请把这句话复制给 AI：请重新运行 HiveLAN 仓库的 bash scripts/install.sh 继续恢复上次安装，再用 ~/.local/bin/hivelan doctor 检查。"
+
+func installPhase() string {
+	b, err := os.ReadFile(filepath.Join(stateDir(), "install-stage"))
+	if os.IsNotExist(err) {
+		return ""
+	}
+	lines := strings.Split(string(b), "\n")
+	if err != nil || len(lines) < 11 || lines[0] != "v2" || lines[1] == "" {
+		return "unknown"
+	}
+	return lines[1]
+}
+
+// verified 后只有安装器移走标记才能放行。兼容旧安装器漏写标记的窗口。
 func installPending() bool {
-	_, err := os.Stat(filepath.Join(stateDir(), "install-pending"))
-	return !os.IsNotExist(err)
+	_, err := os.Lstat(filepath.Join(stateDir(), "install-pending"))
+	if !os.IsNotExist(err) {
+		return true
+	}
+	switch installPhase() {
+	case "", "checking", "backup", "stopping", "restarting", "verified", "installed":
+		return false
+	}
+	return true
+}
+
+func checkInstall(command string) error {
+	phase := installPhase()
+	if phase == "" && !installPending() {
+		return nil
+	}
+	if os.Getenv("HIVELAN_INSTALL") == build {
+		if command == "down" && phase == "stopping" || command == "up" && phase == "restarting" {
+			return nil
+		}
+		if command == "up" && phase == "starting" {
+			b, err := os.ReadFile(filepath.Join(stateDir(), "install-pending"))
+			if err == nil && strings.TrimSpace(string(b)) == build {
+				return nil
+			}
+		}
+	}
+	return errors.New(recoveryHint)
+}
+
+func instanceID() string {
+	for _, arg := range os.Args[1:] {
+		if id, ok := strings.CutPrefix(arg, "--instance="); ok {
+			return id
+		}
+	}
+	return "foreground"
+}
+
+// 没有身份字段的旧版，用系统查监听该端口的进程。
+func matchService(s *statusResp, pid int, instance string) bool {
+	if pid <= 0 {
+		return false
+	}
+	if s.PID != 0 || s.Instance != "" || s.MaintenanceProto >= maintenanceProto {
+		return s.PID == pid && instance != "" && s.Instance == instance
+	}
+	cfg, err := loadConfigOpt(false)
+	if err != nil {
+		return false
+	}
+	out, err := exec.Command("/usr/sbin/lsof", "-nP", "-a", "-p", strconv.Itoa(pid), fmt.Sprintf("-iTCP@127.0.0.1:%d", cfg.WebPort), "-sTCP:LISTEN", "-Fp").Output()
+	first, _, _ := strings.Cut(string(out), "\n")
+	return err == nil && first == "p"+strconv.Itoa(pid)
+}
+
+func pauseLegacy(paused bool) error {
+	c, err := newLocalClient()
+	if err != nil {
+		return err
+	}
+	var result struct{ OK bool }
+	if err = c.call("POST", "/api/pause", map[string]bool{"paused": paused}, &result); err != nil {
+		return err
+	}
+	if !result.OK {
+		return errors.New("没能确认旧版的暂停状态")
+	}
+	return nil
 }
 
 // 开始维护前先挡住新的写操作，等已经开始的外派、配对和对账结束。
@@ -128,6 +213,9 @@ func setMaintenance(on bool) error {
 }
 
 func cmdMaintenance(args []string) error {
+	if len(args) == 1 && args[0] == "resume-legacy" && installPhase() == "stopping" && os.Getenv("HIVELAN_INSTALL") == build {
+		return pauseLegacy(false)
+	}
 	if len(args) != 1 || (args[0] != "on" && args[0] != "off") {
 		return errors.New("请用 maintenance on 开始维护，或 maintenance off 结束维护")
 	}

@@ -993,6 +993,9 @@ func (d *Daemon) localHandler() http.Handler {
 		}
 		writeJSON(w, 200, map[string]string{"ticket": d.newTicket()})
 	})
+	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"pid": os.Getpid(), "instance": instanceID(), "build": build})
+	})
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
 		v := d.statusView()
 		if r.Header.Get("X-HiveLAN-Job") != "" { // 接活中的 agent：不给登录链接、账号和项目路径
@@ -1332,6 +1335,7 @@ func (d *Daemon) statusView() map[string]any {
 		projects = map[string]string{}
 	}
 	return map[string]any{"net": d.node.Status(), "name": d.node.name, "display": displayName(), "version": version, "build": build,
+		"pid": os.Getpid(), "instance": instanceID(), "maintenance_proto": maintenanceProto,
 		"maintenance": d.cfg.maintaining(), "computers": d.computers(), "projects": projects, "paused": st.Paused,
 		"role": st.Role, "main_id": st.MainID, "helpers": st.Helpers, "group": st.Group, "mesh": st.Mesh, "group_pending": d.groupPending(st), "pair_pending": st.PairPending,
 		"awaiting": st.Role == "helper" && st.MainID == "" && validInvite(st.Invite)}
