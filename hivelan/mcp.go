@@ -188,7 +188,7 @@ func mcpCall(name string, args json.RawMessage) (string, error) {
 			b.WriteString("; agents:")
 			for _, a := range i.Agents {
 				st := "ready"
-				if ok, why := i.usable(a.Name); !ok {
+				if ok, why := i.ready(a.Name); !ok {
 					st = "unavailable (" + why + ")"
 				}
 				fmt.Fprintf(&b, " %s=%s", a.Name, st)
@@ -278,6 +278,9 @@ func formatJob(j Job) string {
 	}
 	if j.Changes != "" {
 		fmt.Fprintf(&b, "changed files (stay on that computer):\n%s\n", j.Changes)
+	}
+	if j.Warning != "" {
+		fmt.Fprintln(&b, j.Warning)
 	}
 	fmt.Fprintf(&b, "result:\n%s\n", j.Result)
 	if j.Status != "done" {
