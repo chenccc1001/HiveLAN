@@ -1,0 +1,30 @@
+<svg color="#1d2233" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>HiveLAN 蜂王</title>
+  <defs>
+    <g id="hl-wings" fill="black">
+      <path d="M18 27C6 11-2 27 6 32Q12 35 18 30Z"/>
+      <path d="M30 27C42 11 50 27 42 32Q36 35 30 30Z"/>
+    </g>
+    <g id="hl-body">
+      <path d="M22 39L24 43 26 39Z"/>
+      <rect x="13" y="15" width="22" height="25" rx="11" fill="black"/>
+      <path d="M13 28Q24 31 35 28L34 33Q24 36 14 33Z" stroke="none"/>
+    </g>
+    <g id="hl-smile">
+      <path d="M19 22v1M29 22v1M22.5 24Q24 26 25.5 24" fill="none"/>
+    </g>
+    <path id="hl-crown" fill="black" d="M17 15L15 6 21 10 24 4 27 10 33 6 31 15Z"/>
+    <mask id="cutout">
+      <path d="M32 1L59 16.5V47.5L32 63 5 47.5V16.5Z" stroke="white" fill="white" stroke-width="2" stroke-linejoin="round"/>
+      <g transform="translate(6 6) scale(1.08333)">
+        <g stroke="white" fill="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <use href="#hl-wings"/>
+          <use href="#hl-body"/>
+          <use href="#hl-smile"/>
+          <use href="#hl-crown"/>
+        </g>
+      </g>
+    </mask>
+  </defs>
+  <rect width="64" height="64" fill="currentColor" mask="url(#cutout)"/>
+</svg>
