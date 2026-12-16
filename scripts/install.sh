@@ -3,7 +3,7 @@
 #   指挥电脑：bash scripts/install.sh
 #   帮手电脑：bash scripts/install.sh --invite HL1.xxxx   （邀请从指挥电脑的网页上复制）
 #
-# 重装、升级都用它。换程序之前出错：什么都没动。换程序之后出错：停掉新的、把原来的程序和设置放回去、重新启动。
+# 重装、升级都用它。换程序之前出错：什么都没动。换程序之后出错：停掉新的、把原来的程序和设置放回去、恢复原来的运行状态。
 # 原来的程序和设置会先备份到 ~/.hivelan/install-backup-时间/；尝试恢复后会说明结果，恢复失败时备份还在那里。
 set -uo pipefail
 
@@ -116,16 +116,46 @@ PORT=$(sed -n 's/.*"web_port": *\([0-9][0-9]*\).*/\1/p' "$STATE/config.json" 2>/
 PORT=${PORT:-7788}
 port_busy() { nc -z 127.0.0.1 "$PORT" >/dev/null 2>&1; }
 wait_port_free() { for _ in $(seq 1 40); do port_busy || return 0; sleep 0.5; done; return 1; }
-running_build() { "$HV" status -build 2>/dev/null | head -1; }
+running_build() { "$HV" status -build 2>/dev/null; }
+status_role() { plutil -extract role raw -o - - 2>/dev/null; }
+unknown_state() { die "暂时确认不了 HiveLAN 是否在运行。没有替换程序，请稍等片刻再试，或先运行 hivelan doctor 检查。"; }
 WAS_RUNNING=0
-# 原来在运行吗？（用带口令的状态查询判断，不是只看端口：别的程序占着端口不算）恢复时按原样，原来停着的不替你启动
-if [ "$HAD_OLD" = 1 ] && "$HV" status -json >/dev/null 2>&1; then WAS_RUNNING=1; fi
+OLD_BUILD=""
+OLD_ROLE=""
+if [ "$HAD_CFG" = 1 ] || [ "$HAD_OLD" = 1 ]; then
+  # 再查一次。只有后台没有回应、端口空闲、没有注册或留下启动项，才确认是停止状态。
+  if STATUS=$("$TMP/hivelan" status -json 2>/dev/null); then
+    [ "$HAD_OLD" = 1 ] && [ "$HAD_CFG" = 1 ] || unknown_state
+    OLD_ROLE=$(printf '%s' "$STATUS" | status_role) || unknown_state
+    OLD_BUILD=$(running_build) && [ -n "$OLD_BUILD" ] || unknown_state
+    WAS_RUNNING=1
+  else
+    command -v nc >/dev/null || unknown_state
+    port_busy && unknown_state
+    launchctl print "gui/$(id -u)/dev.hivelan.agent" >/dev/null 2>&1
+    [ "$?" = 113 ] && [ ! -e "$HOME/Library/LaunchAgents/dev.hivelan.agent.plist" ] || unknown_state
+    say "HiveLAN 目前已停止。"
+  fi
+fi
+SHOULD_RUN=$WAS_RUNNING
+if [ "$HAD_CFG" = 0 ] || [ -n "$INVITE" ]; then SHOULD_RUN=1; fi
+START_ATTEMPTED=0
+
+restart_old() {
+  local actual_build actual_role
+  if "$HV" up >/dev/null 2>&1 &&
+     actual_build=$(running_build) && [ "$actual_build" = "$OLD_BUILD" ] &&
+     actual_role=$("$HV" status -json 2>/dev/null | status_role) && [ "$actual_role" = "$OLD_ROLE" ]; then
+    say "已恢复原来的版本，电脑的角色也和原来一样，照常运行。"
+  else
+    say "原来的程序和设置已放回，但没能确认版本和电脑角色都已恢复。请先运行 hivelan doctor 检查，暂时不要派活。"
+  fi
+}
 
 restore() {
   say "安装没完成，正在恢复原来的 HiveLAN…"
-  "$HV" down >/dev/null 2>&1
-  if ! wait_port_free; then
-    say "恢复失败：新装的 HiveLAN 停不下来。原来的程序和设置都在 ${BK/#$HOME/~}/，可以重启电脑后再运行一次安装。"
+  if { [ "$START_ATTEMPTED" = 1 ] && ! "$TMP/hivelan" down; } || ! wait_port_free; then
+    say "恢复失败：无法确认新装的 HiveLAN 已停止。原来的程序和设置都在 ${BK/#$HOME/~}/，可以重启电脑后再运行一次安装。"
     exit 1
   fi
   local ok=1
@@ -140,11 +170,7 @@ restore() {
   if [ "$ok" = 1 ] && [ "$HAD_OLD" = 1 ] && [ "$WAS_RUNNING" = 0 ]; then
     say "已恢复原来的程序和设置（原来就没在运行，保持停止）。"
   elif [ "$ok" = 1 ] && [ "$HAD_OLD" = 1 ]; then
-    if "$HV" up >/dev/null 2>&1; then
-      say "已恢复原来的版本，照常运行。"
-    else
-      say "原来的程序和设置已放回，但启动没成功：在终端运行 hivelan up 试试。"
-    fi
+    restart_old
   elif [ "$ok" = 1 ]; then
     rm -f "$HV"
     say "已停下并移除新装的程序（这台原来没有 HiveLAN）。"
@@ -154,9 +180,12 @@ restore() {
   exit 1
 }
 
-if [ "$HAD_OLD" = 1 ]; then "$HV" down >/dev/null 2>&1; fi
+if [ "$WAS_RUNNING" = 1 ]; then
+  # 用刚编译的停止命令，旧版本可能只检查端口。
+  "$TMP/hivelan" down || die "没能确认旧版已停止，没有替换程序。请运行 hivelan doctor 检查。"
+fi
 if ! wait_port_free; then
-  [ "$HAD_OLD" = 1 ] && [ "$WAS_RUNNING" = 1 ] && "$HV" up >/dev/null 2>&1
+  [ "$WAS_RUNNING" = 1 ] && restart_old
   die "端口 ${PORT} 还被占着（旧的 HiveLAN 没停下来，或别的程序在用）。没有做任何改动。"
 fi
 
@@ -165,30 +194,74 @@ cp "$TMP/hivelan" "$BIN/.hivelan.new" || restore
 mv "$BIN/.hivelan.new" "$HV" || restore
 say "已安装到 ~/.local/bin/hivelan（$("$HV" version)）"
 "$HV" init ${ARGS[@]+"${ARGS[@]}"} || restore
-"$HV" up || restore
-GOTB=""
-for _ in $(seq 1 20); do GOTB=$(running_build); [ -n "$GOTB" ] && break; sleep 0.5; done
-if [ "$GOTB" != "$BUILD" ]; then
-  say "出错了：启动后运行的是「${GOTB:-没有在运行}」，不是刚装的 ${BUILD}"
-  restore
+if [ "$SHOULD_RUN" = 1 ]; then
+  START_ATTEMPTED=1
+  "$HV" up || restore
+  GOTB=""
+  for _ in $(seq 1 20); do GOTB=$(running_build) && [ -n "$GOTB" ] && break; sleep 0.5; done
+  if [ "$GOTB" != "$BUILD" ]; then
+    say "出错了：启动后运行的是「${GOTB:-没有在运行}」，不是刚装的 ${BUILD}"
+    restore
+  fi
+else
+  say "升级完成，HiveLAN 仍然停着，也没有设置开机启动。想用时请运行 hivelan up。"
 fi
 
 # 装好了：只留最近 3 份备份
 ls -1d "$STATE"/install-backup-* 2>/dev/null | sort -r | tail -n +4 | while read -r old; do rm -rf "$old"; done
 
 # ---------- 4. 让这台电脑上的 AI 以后自己会派活：放一份说明书（skill；失败不影响使用） ----------
-put_skill() { # 先复制到临时文件、核对无误再换上（复制到一半失败也不会留下半个说明书）
-  mkdir -p "$1/hivelan" && cp "$ROOT/SKILL.md" "$1/hivelan/.SKILL.md.new" && cmp -s "$ROOT/SKILL.md" "$1/hivelan/.SKILL.md.new" &&
-    mv "$1/hivelan/.SKILL.md.new" "$1/hivelan/SKILL.md" && say "已放好说明书：${1/#$HOME/~}/hivelan"
+skill_hash() { shasum -a 256 < "$1" | cut -d' ' -f1; }
+known_skill() {
+  local file="$1/hivelan/SKILL.md" saved="$1/.hivelan-skill.sha256" hash
+  [ -f "$file" ] && [ ! -L "$file" ] && [ ! -L "$1/hivelan" ] || return 1
+  cmp -s "$ROOT/SKILL.md" "$file" && return 0
+  hash=$(skill_hash "$file") && [ -n "$hash" ] || return 1
+  if [ -f "$saved" ]; then
+    [ "$hash" = "$(cat "$saved")" ]
+    return
+  fi
+  # 早期安装没记哈希，只认仓库中这几版原样的说明书。
+  case "$hash" in
+    6ba22132d032d5238b0af00f329f9d668450ae4bac6b7028d1f0334bd554e8d7) return 0 ;; # 3bc7825
+    283a006a4912b84fd1f9fa2a0d5d739a05debd3afa7cda2f1889c29f113e9124) return 0 ;; # 56a40bf
+    1dc7062658650d2641ded904b842b600be099a0e0a590f0484d7b5f020ec2923) return 0 ;; # 7aa9d71
+    d25ac3cf4f6efed9e4018b52f1f5da3ee323f925b0ae8e01bf13af12ef018fd8) return 0 ;; # ec005a3
+    7f4da6235fa315b56684f66eb1972a2eb858f453c0c8a85a47c7e911c7bd0f14) return 0 ;; # 67c4f40
+    4b422e2e18f92330ab5ffa6d3dc83bb6b752ab0d13699966236fcbd0ff6a1235) return 0 ;; # 8924038
+    *) return 1 ;;
+  esac
+}
+put_skill() {
+  local file="$1/hivelan/SKILL.md" tmp saved
+  mkdir -p "$1/hivelan" || return 1
+  tmp=$(mktemp "$1/hivelan-new.XXXXXX") || return 1
+  if ! cp "$ROOT/SKILL.md" "$tmp" || ! cmp -s "$ROOT/SKILL.md" "$tmp"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  if { [ -e "$file" ] || [ -L "$file" ] || [ -L "$1/hivelan" ]; } && ! known_skill "$1"; then
+    mv "$tmp" "$tmp.md" || return 1
+    say "原来的说明书可能改过，已保留。新版放在 ${tmp/#$HOME/~}.md，可对照后自行更新。"
+    return 0
+  fi
+  mv "$tmp" "$file" || return 1
+  saved=$(mktemp "$1/.hivelan-hash.XXXXXX") || return 1
+  skill_hash "$ROOT/SKILL.md" > "$saved" && mv "$saved" "$1/.hivelan-skill.sha256" || return 1
+  say "已放好说明书：${1/#$HOME/~}/hivelan"
 }
 if [ -d "$HOME/.claude" ]; then put_skill "$HOME/.claude/skills" || say "（Claude 的说明书没放上，不影响使用）"; fi
 if [ -d "$HOME/.codex" ] || [ -d "$HOME/.agents" ] || [ -d "$HOME/.gemini" ]; then # Codex 和 Antigravity 都读 ~/.agents/skills
   # 老版本还放过一份在 ~/.codex/skills：Codex 会读到两份。新的放好、核对无误后，才把旧的那份移到废纸篓
   OLDSK="$HOME/.codex/skills/hivelan"
-  if ! put_skill "$HOME/.agents/skills" || ! cmp -s "$ROOT/SKILL.md" "$HOME/.agents/skills/hivelan/SKILL.md"; then
+  if ! put_skill "$HOME/.agents/skills"; then
     say "（Codex 的说明书没放上，不影响使用）"
-  elif [ -f "$OLDSK/SKILL.md" ] && grep -q '^name: hivelan' "$OLDSK/SKILL.md"; then
-    mv "$OLDSK" "$HOME/.Trash/hivelan-skill-$(date +%Y%m%d%H%M%S)" 2>/dev/null && say "已移走旧位置的说明书（在废纸篓里）"
+  elif [ -f "$OLDSK/SKILL.md" ] && cmp -s "$ROOT/SKILL.md" "$HOME/.agents/skills/hivelan/SKILL.md"; then
+    if known_skill "$HOME/.codex/skills" && [ -z "$(find "$OLDSK" -mindepth 1 ! -name SKILL.md -print)" ]; then
+      mv "$OLDSK" "$HOME/.Trash/hivelan-skill-$(date +%Y%m%d%H%M%S)" 2>/dev/null && say "已移走旧位置的说明书（在废纸篓里）"
+    else
+      say "旧位置的说明书可能改过，已保留在 ~/.codex/skills/hivelan。新说明书在 ~/.agents/skills/hivelan。"
+    fi
   fi
 fi
 say "装好了。（说明书没放上的话，不影响使用：你的 AI 可以直接读仓库里的 SKILL.md）"
