@@ -67,12 +67,13 @@ STUB = """<script>
 </script>
 """
 
-for name, d in SCENES.items():
-    opener = ""
-    if d.get("open"):  # 演示：自动打开高级设置里的那一项
-        opener = "<script>setTimeout(() => { document.getElementById('advBtn').click(); document.querySelector('[data-card=%s]').click(); }, 600);</script>" % d["open"]
-    page = WEB.replace('<script src="/app.js"></script>', STUB % json.dumps(d, ensure_ascii=False) + "<script>\n" + APP + "\n</script>" + opener)
-    assert page != WEB, "web.html 里找不到 app.js 的引用"
-    out = ROOT / "design/demo" / f"demo-{name}.html"
-    out.write_text(page)
-    print(out.relative_to(ROOT))
+if __name__ == "__main__":
+    for name, d in SCENES.items():
+        opener = ""
+        if d.get("open"):  # 演示：自动打开高级设置里的那一项
+            opener = "<script>setTimeout(() => { document.getElementById('advBtn').click(); document.querySelector('[data-card=%s]').click(); }, 600);</script>" % d["open"]
+        page = WEB.replace('<script src="/app.js"></script>', STUB % json.dumps(d, ensure_ascii=False) + "<script>\n" + APP + "\n</script>" + opener)
+        assert page != WEB, "web.html 里找不到 app.js 的引用"
+        out = ROOT / "design/demo" / f"demo-{name}.html"
+        out.write_text(page)
+        print(out.relative_to(ROOT))
