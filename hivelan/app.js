@@ -11,7 +11,14 @@ const api = (p, opt = {}) =>
   fetch(p, { ...opt, credentials: "same-origin", headers: { "X-HiveLAN-UI": KEY, "Content-Type": "application/json" } }).then(async (r) => {
     const j = await r.json().catch(() => ({}));
     if (r.status === 401) { expired(); throw new Error("页面过期了：在终端运行 ~/.local/bin/hivelan open 重新打开"); }
-    if (!r.ok) { const e = new Error(j.error || r.statusText); e.status = r.status; e.pendingId = j.pending_request_id; e.uncertain = !!j.uncertain || (r.status === 409 && (typeof j.error !== "string" || !j.error.trim())); throw e; }
+    if (!r.ok) {
+      const e = new Error(j.error || r.statusText);
+      e.status = r.status;
+      e.pendingId = j.pending_request_id;
+      if (j.state === "not_sent") e.refusedId = j.request_id || "";
+      e.uncertain = !!j.uncertain || (r.status === 409 && (typeof j.error !== "string" || !j.error.trim()));
+      throw e;
+    }
     return j;
   });
 let writeSeq = 0; // 每次改东西 +1：改之前发出的查询，回来时作废（旧状态不能盖住刚改的）
@@ -875,9 +882,15 @@ async function submitForm() {
           notes.set(old, "已有相同的活，先确认这个编号。");
         }
       });
+    } else if (err.refusedId !== undefined && (err.status !== 409 || err.refusedId !== id || err.uncertain)) {
+      notes.set(id, "回执对不上，请先确认上次的活。");
     } else if (!err.uncertain && err.status && err.status < 500) {
       await finishRequest(id, "not_sent", record);
-      formError(err.message, id);
+      if (err.refusedId === id) {
+        const reason = err.message;
+        formError(reason.includes("正忙") ? "帮手正忙，等一会儿再点「派出去」" :
+          reason.includes("暂停接活中") ? "帮手已暂停接活，恢复后再点「派出去」" : reason);
+      } else formError(err.message, id);
     } else notes.set(id, err.status === 409 ? "没收到完整回执，请先确认上次的活。" : err.message);
   }
 }

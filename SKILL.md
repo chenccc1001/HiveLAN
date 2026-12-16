@@ -38,7 +38,7 @@ description: 把活派到用户自己的另一台电脑上，用那台电脑的 
 
 先看有哪些电脑：`~/.local/bin/hivelan status -json`。指定电脑时用里面的**编号**（`id`），不要用名字（名字可能重复、会变）。
 
-**新任务不传 `-request-id`，由后台先登记编号再派活。不要自编编号。** 失败后需要重试时，把返回的 `request_id` 填入 `-request-id`，保留完整原参数（包括原来的 `-computer`，自动挑的就还是不写）。没有拿到编号时先查「最近的活」，不要再发一次。任务说明**都**用 `-stdin` 从 heredoc 读（避免引号被 shell 弄乱），加 `-json` 方便读出编号：
+**新任务不传 `-request-id`，由后台先登记编号再派活。不要自编编号。** 若自编新号收到 `retry_without_request_id_for_new_task: true`，去掉编号重新运行。明确拒收（`state: not_sent`）后可以直接重新运行，不带编号。只有上次结果不确定时，把返回的 `request_id` 填入 `-request-id`，保留完整原参数（包括原来的 `-computer`，自动挑的就还是不写）。没有拿到编号时先查「最近的活」，不要再发一次。任务说明**都**用 `-stdin` 从 heredoc 读（避免引号被 shell 弄乱），加 `-json` 方便读出编号：
 ```sh
 ~/.local/bin/hivelan dispatch -json -stdin <<'TASK'      # 自动挑最闲的帮手
 完整的任务说明……

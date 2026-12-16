@@ -573,6 +573,13 @@ func reqSum(req DispatchRequest) string {
 
 var jobIDRe = regexp.MustCompile(`^[0-9]{4}-[0-9]{6}-[0-9a-f]{8}$`)
 
+var errUnknownRequest = fmt.Errorf("新任务不要带 -request-id，去掉它重新运行即可。只有重试上一次结果不确定的活才沿用原编号，查不到凭证时请先核对「最近的活」%w", errMaybeSent)
+
+// 只标记首次派活明确被拒，不能从一般的 409（例如编号冲突）推断没执行。
+type dispatchRefused struct{ error }
+
+func (e dispatchRefused) Unwrap() error { return e.error }
+
 func (d *Daemon) dispatch(ctx context.Context, req DispatchRequest) (Job, error) {
 	if req.RequestID == "" {
 		id, err := d.issueRequest("cli")
@@ -591,7 +598,7 @@ func (d *Daemon) dispatch(ctx context.Context, req DispatchRequest) (Job, error)
 		if j, got := d.findPrevious(ctx, req.RequestID, &req); got {
 			return j, nil
 		}
-		return Job{}, fmt.Errorf("查不到这个编号的派活凭证，请在「最近的活」里核对%w", errMaybeSent)
+		return Job{}, errUnknownRequest
 	}
 	if rec.Reserved && (rec.Imported || rec.Install == "") || rec.Install != "" && rec.Install != d.installID {
 		return Job{}, fmt.Errorf("编号来自其他安装，请核对「最近的活」%w", errMaybeSent)
@@ -612,7 +619,7 @@ func (d *Daemon) dispatch(ctx context.Context, req DispatchRequest) (Job, error)
 			if rec.Computer == "local" && d.localContradiction(req.RequestID) {
 				return Job{}, fmt.Errorf("作废记录与本机记录不一致，请核对最近的活%w", errMaybeSent)
 			}
-			return Job{}, errors.New("这个 request_id 已经确认过没派出去、已经作废：换一个新的编号再派")
+			return Job{}, errVoided
 		}
 		if rec.Sum == "" && rec.JobID == "" { // 老版本留下的记录：确认不了内容，不能把新内容发出去
 			return Job{}, fmt.Errorf("旧编号缺少任务摘要，请在「最近的活」里核对%w", errMaybeSent)
@@ -658,7 +665,7 @@ func (d *Daemon) dispatch(ctx context.Context, req DispatchRequest) (Job, error)
 	} else {
 		target, agent, err := pick(d.computers(), &req)
 		if err != nil {
-			return Job{}, err
+			return Job{}, dispatchRefused{err}
 		}
 		originalAgent := req.Agent
 		req.Agent = agent
@@ -697,11 +704,14 @@ func (d *Daemon) dispatch(ctx context.Context, req DispatchRequest) (Job, error)
 			return Job{}, fmt.Errorf("这次重试被拒绝，上一次还说不准，请先确认原编号%w", errMaybeSent)
 		}
 	}
-	if err != nil && !errors.Is(err, errMaybeSent) && strings.HasPrefix(req.RequestID, "web-") && rec.JobID == "" {
-		rec.Gone = true // 网页派的、被明确拒绝：没派出去，不用再提醒确认
-		if e := d.rememberSent(req.RequestID, rec); e != nil {
-			d.keepSent(req.RequestID, rec)
+	if err != nil && !errors.Is(err, errMaybeSent) {
+		if strings.HasPrefix(req.RequestID, "web-") {
+			rec.Gone = true // 网页派的、被明确拒绝：没派出去，不用再提醒确认
+			if e := d.rememberSent(req.RequestID, rec); e != nil {
+				d.keepSent(req.RequestID, rec)
+			}
 		}
+		return Job{}, dispatchRefused{err}
 	}
 	if err == nil {
 		rec.JobID = j.ID
@@ -1089,7 +1099,7 @@ func (d *Daemon) submitGeneration(ctx context.Context, computer string, req Disp
 	}
 	p, err := d.node.PeerByID(computer) // 只按稳定编号：原来那台不在了就报错，不会发给名字相同的别的电脑
 	if err != nil || p.ID != computer || !p.Online || p.Stale {
-		return Job{}, errors.New("现在找不到那台电脑，活没有发出去：等它上线后用同一个 request_id 再试")
+		return Job{}, errors.New("现在找不到那台电脑，请等它上线后再试")
 	}
 	sid, err := d.dispatchSID(ctx, p)
 	if err != nil {
@@ -1108,12 +1118,23 @@ func (d *Daemon) submitGeneration(ctx context.Context, computer string, req Disp
 		return Job{}, fmt.Errorf("连不上 %s：%s。这个活可能没派出去，也可能已经派出去了；先用同一个 request_id 重试或查询，不要换编号重新派。%w", p.Name, shortErr(err), errMaybeSent)
 	}
 	var j Job
-	ok200 := resp.StatusCode == 200
-	if err := readJSON(resp, &j); err != nil {
-		if ok200 { // 对方说收到了，但回执读不完整：说不准
-			return Job{}, fmt.Errorf("%s 的回执没收完整，这个活可能已经派出去了；用同一个 request_id 再查%w", p.Name, errMaybeSent)
+	if resp.StatusCode != http.StatusOK {
+		defer resp.Body.Close()
+		var refusal struct {
+			Error     string
+			Uncertain bool
 		}
-		return Job{}, err // 对方明确拒绝
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		switch resp.StatusCode {
+		case 400, 403, 409:
+			if err == nil && json.Unmarshal(body, &refusal) == nil && !refusal.Uncertain && strings.TrimSpace(refusal.Error) != "" {
+				return Job{}, errors.New(refusal.Error)
+			}
+		}
+		return Job{}, fmt.Errorf("%s 的回执不明确，请先确认原编号%w", p.Name, errMaybeSent)
+	}
+	if err := readJSON(resp, &j); err != nil {
+		return Job{}, fmt.Errorf("%s 的回执没收完整，这个活可能已经派出去了；用同一个 request_id 再查%w", p.Name, errMaybeSent)
 	}
 	if !jobIDRe.MatchString(j.ID) || j.Req.RequestID != req.RequestID {
 		return Job{}, fmt.Errorf("%s 的回执对不上，说不准派出去没有；用同一个 request_id 再查%w", p.Name, errMaybeSent)
@@ -1682,6 +1703,9 @@ func (d *Daemon) localHandler() http.Handler {
 		if errors.Is(err, errMaybeSent) {
 			// 说不准对方收没收到：网页要保留同一个编号，用"确认上一次派活"再查，不能换编号重派
 			out := map[string]any{"error": strings.TrimSuffix(err.Error(), errMaybeSent.Error()), "uncertain": true, "request_id": req.RequestID}
+			if errors.Is(err, errUnknownRequest) {
+				out["unknown_request_id"] = true
+			}
 			d.mu.Lock()
 			if rec, ok := d.sentTo[req.RequestID]; ok && req.RequestID != "" { // 自动挑电脑时告诉 AI 实际挑了哪台；重试仍用原来的参数
 				out["picked_computer"], out["picked_agent"] = rec.Computer, rec.Agent
@@ -1690,8 +1714,13 @@ func (d *Daemon) localHandler() http.Handler {
 			writeJSON(w, 503, out)
 			return
 		}
+		var refused dispatchRefused
+		if errors.As(err, &refused) || errors.Is(err, errVoided) {
+			writeJSON(w, 409, map[string]any{"error": err.Error(), "state": "not_sent", "request_id": req.RequestID})
+			return
+		}
 		if err != nil {
-			writeErr(w, 409, err.Error()) // 确定没有派出去
+			writeErr(w, 409, err.Error())
 			return
 		}
 		writeJSON(w, 200, j)

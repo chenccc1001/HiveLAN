@@ -812,3 +812,41 @@ test("放弃接口返回已派时清理原表单", async t => {
   assert.equal(a.nodes.prompt.value, "");
   assert.equal(server.dispatches.length, 1);
 });
+
+test("明确拒收后保留表单，再点派出去自动取新号", async t => {
+  const { open, server, local } = browser(t);
+  const a = await open(), fetch = a.fetch;
+  const ids = [];
+  a.fetch = async (url, opt) => {
+    if (url !== "/api/dispatch") return fetch(url, opt);
+    const { request_id, prompt } = JSON.parse(opt.body);
+    assert.equal(prompt, "检查示例");
+    ids.push(request_id);
+    if (ids.length === 1) return reply({ error: "正忙（已有 2 个活）", state: "not_sent", request_id }, 409);
+    return reply({ id: "job-demo", request_id });
+  };
+  a.nodes.prompt.value = "检查示例";
+  await a.click("fsubmit");
+  assert.equal(a.nodes.ferr.textContent, "帮手正忙，等一会儿再点「派出去」");
+  assert.equal(a.nodes.prompt.value, "检查示例");
+  assert.deepEqual(JSON.parse(local.get(pending)), {});
+  await a.poll();
+  await a.click("fsubmit");
+  assert.equal(new Set(ids).size, 2);
+  assert.equal(server.issued, 2);
+  assert.deepEqual(server.confirms, []);
+  assert.equal(a.nodes.prompt.value, "");
+});
+
+test("拒收回执编号对不上时保留待确认记录", async t => {
+  const { open, local } = browser(t);
+  const a = await open(), fetch = a.fetch;
+  a.fetch = async (url, opt) => url === "/api/dispatch"
+    ? reply({ error: "正忙", state: "not_sent", request_id: "web-other" }, 409)
+    : fetch(url, opt);
+  a.nodes.prompt.value = "检查示例";
+  await a.click("fsubmit");
+  assert.equal(Object.keys(JSON.parse(local.get(pending))).length, 1);
+  assert.match(a.notice(), /回执对不上/);
+  assert.equal(a.nodes.fsubmit.hidden, true);
+});
