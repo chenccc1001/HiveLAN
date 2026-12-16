@@ -145,6 +145,7 @@ type statusResp struct {
 	PID              int             `json:"pid"`
 	Instance         string          `json:"instance"`
 	MaintenanceProto int             `json:"maintenance_proto"`
+	RecordsReady     *bool           `json:"records_ready,omitempty"`
 	Maintenance      *bool           `json:"maintenance"`
 	Net              NetStatus       `json:"net"`
 	Name             string          `json:"name"`
@@ -838,7 +839,10 @@ func cmdDispatch(args []string) error {
 	}
 	id := *reqID
 	if id == "" {
-		id = c.newRequestID("cli")
+		id, err = c.newRequestID("cli")
+		if err != nil {
+			return err
+		}
 	}
 	var j Job
 	req := DispatchRequest{Computer: *computer, JobRequest: JobRequest{Agent: *agent, Prompt: prompt, Mode: mode,

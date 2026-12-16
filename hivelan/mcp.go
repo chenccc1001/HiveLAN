@@ -208,7 +208,11 @@ func mcpCall(name string, args json.RawMessage) (string, error) {
 			return "", err
 		}
 		if req.RequestID == "" {
-			req.RequestID = c.newRequestID("mcp")
+			id, err := c.newRequestID("mcp")
+			if err != nil {
+				return "", err
+			}
+			req.RequestID = id
 		}
 		var j Job
 		if err := c.dispatch(req, &j); err != nil {

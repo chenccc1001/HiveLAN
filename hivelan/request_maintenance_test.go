@@ -31,6 +31,7 @@ func TestLookupRequestProtection(t *testing.T) {
 		t.Helper()
 		q := httptest.NewRequest("GET", "/peer/requests/once", nil)
 		q.SetPathValue("rid", "once")
+		q.Header.Set(generationHeader, r.decisions.generation)
 		w := httptest.NewRecorder()
 		d.requestHandler(w, q.WithContext(context.WithValue(q.Context(), callerKey{}, Caller{ID: owner})))
 		if w.Code != code || !strings.Contains(w.Body.String(), want) {
@@ -116,6 +117,12 @@ func TestUncertainDispatchClients(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HIVELAN_HOME", dir)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/requests/new" {
+			var in struct{ Prefix string }
+			json.NewDecoder(r.Body).Decode(&in)
+			writeJSON(w, 200, map[string]string{"request_id": in.Prefix + "-original"})
+			return
+		}
 		writeJSON(w, 503, map[string]any{"error": "回执不明", "uncertain": true, "request_id": "original", "picked_computer": "A", "picked_agent": "codex"})
 	}))
 	defer srv.Close()

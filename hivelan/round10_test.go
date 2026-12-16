@@ -117,11 +117,11 @@ func TestLookupConflictNeverReturnsOtherJob(t *testing.T) {
 	}
 }
 
-// round10：网页「帮我确认」——这里没有记录的编号就是没派出去；本机派过的能查到。
+// round10：网页「帮我确认」——没有记录的编号不能作废；本机派过的能查到。
 func TestConfirmRequest(t *testing.T) {
 	r, cfg := setupRunner(t, "echo ok")
 	d := newDaemon(cfg, NewNode(cfg), r)
-	if out, _ := d.confirmRequest(context.Background(), "nope"); out["state"] != "not_sent" {
+	if out, _ := d.confirmRequest(context.Background(), "nope"); out["state"] != "uncertain" {
 		t.Fatalf("没有记录：%v", out)
 	}
 	req := DispatchRequest{Computer: "local", JobRequest: JobRequest{Agent: "codex", Prompt: "丙", RequestID: "R2"}}

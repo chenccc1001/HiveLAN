@@ -8,7 +8,10 @@ import (
 func TestReviewRestore(t *testing.T) {
 	r, c := setupRunner(t, "echo ok")
 	d := newDaemon(c, NewNode(c), r)
-	historyState(t, d, "unused", "not_sent")
+	historyState(t, d, issued(t, d, "web"), "not_sent")
+	if err := os.WriteFile(sentToPath(), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	snapshot := map[string][]byte{}
 	for _, path := range []string{d.history.path, d.history.head, sentToPath()} {
 		b, err := os.ReadFile(path)
@@ -17,7 +20,7 @@ func TestReviewRestore(t *testing.T) {
 		}
 		snapshot[path] = b
 	}
-	q := DispatchRequest{Computer: "local", JobRequest: JobRequest{Agent: "codex", Prompt: "demo", RequestID: "web-r"}}
+	q := DispatchRequest{Computer: "local", JobRequest: JobRequest{Agent: "codex", Prompt: "demo", RequestID: issued(t, d, "web")}}
 	j, err := d.dispatch(t.Context(), q)
 	if err != nil {
 		t.Fatal(err)
@@ -145,11 +148,7 @@ func TestUnprovenAppendIsolated(t *testing.T) {
 		if _, err := d.dispatch(t.Context(), q); err == nil {
 			t.Fatal("旧号不能重发")
 		}
-		epoch, ok := d.statusView()["request_epoch"].(string)
-		if !ok || epoch == "" {
-			t.Fatal("网页拿不到新编号代次")
-		}
-		q.RequestID = "web-" + epoch + "-new"
+		q.RequestID = issued(t, d, "web")
 		j, err := d.dispatch(t.Context(), q)
 		if err != nil {
 			t.Fatal(err)

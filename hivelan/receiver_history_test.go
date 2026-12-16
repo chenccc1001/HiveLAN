@@ -21,12 +21,12 @@ func TestReviewInitCrash(t *testing.T) {
 			t.Fatal("未能恢复首次初始化", err)
 		}
 	}
-	// 正常初始化后的索引丢失即使日志为空，也不是同一类中断。
+	// 正常初始化后的索引丢失，可由已验证的空日志重建。
 	if err := os.Remove(filepath.Join(jobsDir(), "requests.idx")); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := NewJobRunner(c).VoidRequest("A", "other"); err == nil {
-		t.Fatal("没有初始化标记，不能猜测空索引")
+	if _, _, err := NewJobRunner(c).VoidRequest("A", "other"); err != nil {
+		t.Fatal(err)
 	}
 }
 

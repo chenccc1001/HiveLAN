@@ -168,7 +168,7 @@ flowchart TB
 <details>
 <summary><b>派出去的活网络断了，会不会两台电脑各干一遍？</b></summary>
 <br/>
-派活记录完整、还在 7 天保留期内时，用同一个编号和相同内容重试，帮手能认出这份活，不会重复干。记录丢失、损坏或过期后，请先查清上次的结果再决定是否重试。
+新活由后台自动编号，派活凭证长期保留。断网后用原编号和原参数重试，系统只认原来的电脑。查不到凭证时，请先核对「最近的活」，别换编号重派。如果本机所有记录一起恢复到过去，HiveLAN 无法识别这次回退。
 </details>
 
 <details>
@@ -197,7 +197,7 @@ Antigravity 目前是实验支持。如果之前通过远程连接（SSH）登�
 |---|---|
 | `~/.local/bin/hivelan open` | 打开网页 |
 | `~/.local/bin/hivelan status` | 看看有哪些电脑、忙不忙（`-json` 给 AI 读） |
-| `~/.local/bin/hivelan dispatch -request-id <编号> -stdin` | 派活（`-computer` 指定电脑、`-review` 独立评审、`-json` 给 AI 读） |
+| `~/.local/bin/hivelan dispatch -stdin` | 新活自动编号，重试才填 `-request-id <原编号>`（`-computer` 指定电脑、`-review` 独立评审、`-json` 给 AI 读） |
 | `~/.local/bin/hivelan job -wait 30 <电脑编号> <活的编号>` | 看活的结果 |
 | `~/.local/bin/hivelan unpair` | 这台帮手退出 |
 | `~/.local/bin/hivelan doctor` | 自动检查 |

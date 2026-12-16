@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // 凭证只含路由、编号、时间、摘要和状态，不保存任务正文。详细列表淘汰时不动凭证。
@@ -32,15 +34,15 @@ func (d *Daemon) loadReceipts() {
 }
 
 func (d *Daemon) openReceipts(path, head string) {
-	d.receipts = make(map[string]sentRec)
+	d.sentTo = make(map[string]sentRec)
 	fresh := d.jobs.fresh && d.jobs.indexErr == nil && absent(sentToPath()) && absent(sentDamagedPath())
-	d.sentTo = loadSentTo()
+	details := loadSentTo()
 	var initial []byte
 	creating := absent(path)
 	if d.isolated || creating {
-		for id, rec := range d.sentTo {
+		for id, rec := range details {
 			rec = rec.asImported()
-			d.sentTo[id] = rec
+			details[id] = rec
 			if creating {
 				b, _ := json.Marshal(receipt{id, rec})
 				initial = append(append(initial, b...), '\n')
@@ -55,10 +57,10 @@ func (d *Daemon) openReceipts(path, head string) {
 		if v.Imported {
 			d.historyIncomplete = true
 		}
-		if v.Void && !v.Verified {
+		if v.Void && (!v.Verified || v.Generation == "" && v.Install == "") {
 			v.LegacyVoid = true
 		}
-		d.receipts[v.ID] = v.sentRec
+		d.sentTo[v.ID] = v.sentRec
 		return nil
 	}); err != nil {
 		return
@@ -66,8 +68,11 @@ func (d *Daemon) openReceipts(path, head string) {
 	// 旧程序可能只更新明细。只接纳新增编号或同一请求的单向进展；
 	// 导入标记和增量一次提交，后续重启仍不能据缺号断言未派出。
 	var delta []byte
-	for id, old := range d.sentTo {
-		rec, ok := d.receipts[id]
+	for id, old := range details {
+		rec, ok := d.sentTo[id]
+		if ok && rec.Imported {
+			old = old.asImported()
+		}
 		if ok && rec.includes(old) {
 			continue
 		}
@@ -78,7 +83,7 @@ func (d *Daemon) openReceipts(path, head string) {
 		old = old.asImported()
 		line, _ := json.Marshal(receipt{id, old})
 		delta = append(append(delta, line...), '\n')
-		d.receipts[id] = old
+		d.sentTo[id] = old
 	}
 	if len(delta) > 0 {
 		d.historyIncomplete = true
@@ -87,10 +92,19 @@ func (d *Daemon) openReceipts(path, head string) {
 			return
 		}
 	}
-	for id, rec := range d.receipts {
-		if _, ok := d.sentTo[id]; ok || rec.JobID == "" {
-			d.sentTo[id] = rec
-		}
+	for id, rec := range d.sentTo {
+		d.indexPending(id, rec)
+	}
+}
+
+func (d *Daemon) indexPending(id string, rec sentRec) {
+	if !strings.HasPrefix(id, "web-") || rec.Sum == "" {
+		return
+	}
+	if rec.pending() {
+		d.webPending[rec.Sum] = id
+	} else if d.webPending[rec.Sum] == id {
+		delete(d.webPending, rec.Sum)
 	}
 }
 
@@ -112,15 +126,12 @@ func (rec sentRec) includes(old sentRec) bool {
 
 func (d *Daemon) sentLocked(id string) (sentRec, bool) {
 	rec, ok := d.sentTo[id]
-	if !ok {
-		rec, ok = d.receipts[id]
-	}
 	return rec, ok
 }
 
 func (d *Daemon) mergeLocked(id string, next sentRec) sentRec {
 	old, ok := d.sentLocked(id)
-	if !ok {
+	if !ok || old.Reserved {
 		return next
 	}
 	old.Gone = old.Gone || next.Gone
@@ -140,7 +151,9 @@ func (p pendingRequest) Error() string {
 	return "同一个活还在等回执，请先确认原来的编号"
 }
 
-func (v sentRec) pending() bool { return v.JobID == "" && !v.Void && !v.Conflict && !v.Gone }
+func (v sentRec) pending() bool {
+	return !v.Reserved && v.Alias == "" && v.JobID == "" && !v.Void && !v.Conflict && !v.Gone
+}
 
 // 同号的派活、确认、放弃共用占位。网页从挑电脑之前就按摘要占位。
 func (d *Daemon) beginRequest(id, sum string) (sentRec, bool, error) {
@@ -156,18 +169,22 @@ func (d *Daemon) beginRequest(id, sum string) (sentRec, bool, error) {
 		return sentRec{}, false, fmt.Errorf("%v%w", errHistory, errMaybeSent)
 	}
 	rec, ok := d.sentLocked(id)
-	if sum != "" && strings.HasPrefix(id, "web-") && !ok {
-		for k, s := range d.webSending {
-			if s == sum {
-				return sentRec{}, false, pendingRequest(k)
-			}
+	if rec.Alias != "" && sum != "" {
+		return sentRec{}, false, pendingRequest(rec.Alias)
+	}
+	if sum != "" && strings.HasPrefix(id, "web-") && rec.Reserved && rec.Install == d.installID {
+		original := d.webPending[sum]
+		if original == "" {
+			original = d.webSending[sum]
 		}
-		for k, v := range d.sentTo {
-			if strings.HasPrefix(k, "web-") && v.pending() && v.Sum == sum {
-				return sentRec{}, false, pendingRequest(k)
+		if original != "" {
+			// 即使 409 正文中断，也能凭临时号找到原任务，不能把临时号确认成未派出。
+			if err := d.saveReceiptLocked(id, sentRec{Install: d.installID, Alias: original, At: time.Now()}); err != nil {
+				return sentRec{}, false, fmt.Errorf("%v%w", err, errMaybeSent)
 			}
+			return sentRec{}, false, pendingRequest(original)
 		}
-		d.webSending[id] = sum
+		d.webSending[sum] = id
 	}
 	d.sending[id] = true
 	return rec, ok, nil
@@ -176,7 +193,12 @@ func (d *Daemon) beginRequest(id, sum string) (sentRec, bool, error) {
 func (d *Daemon) endRequest(id string) {
 	d.mu.Lock()
 	delete(d.sending, id)
-	delete(d.webSending, id)
+	for sum, active := range d.webSending {
+		if active == id {
+			delete(d.webSending, sum)
+			break
+		}
+	}
 	d.mu.Unlock()
 }
 
@@ -206,84 +228,104 @@ func (d *Daemon) recoverLocal(rid string) (Job, bool, error) {
 	return j, got, err
 }
 
-// 完整历史和本次启动生成的编号无需额外查证。已登记的重试始终查原凭证。
-func (d *Daemon) canStart(id string) bool {
-	if d.history.complete && !d.historyIncomplete && absent(sentDamagedPath()) && !sentDamagedMem.Load() {
-		return true
+// 安装身份与账本代次、后台进程分别管理。清空数据后不会继承旧浏览器的确认权限。
+func installIdentity() string {
+	path := filepath.Join(stateDir(), "install_id")
+	if absent(path) {
+		id := randHex(16)
+		if publishLogFile(path, []byte(id)) != nil {
+			return ""
+		}
+		return id
 	}
-	_, tail, ok := strings.Cut(id, "-")
-	return ok && d.requestEpoch != "" && strings.HasPrefix(tail, d.requestEpoch+"-")
+	b, err := os.ReadFile(path)
+	if err != nil || len(b) != 32 || !reqIDRe.Match(b) {
+		return ""
+	}
+	return string(b)
 }
 
-// 调用前已在 beginRequest 占位，并用 recoverLocal 核对本机所有来源。
-// 只为正常导入旧明细的安装补查。隔离账本、损坏标记和旧网页请求仍保守处理。
-// 固定目标按原参数查该机。自动挑选和无路由的确认还要查忙碌、离线及旧名单里的电脑，
-// 不能只问这次最闲的那台。查询和随后登记、提交必须使用同一个接单代次。
-func (d *Daemon) verifyUnused(ctx context.Context, rid string, target sentRec, all bool) bool {
-	if d.canStart(rid) {
-		return true
-	}
-	// v1 日志和明细一致时不会产生 Imported 行，迁移标记由日志头保留。
-	if !(d.historyIncomplete || d.history.legacy) || d.isolated || !absent(sentDamagedPath()) || sentDamagedMem.Load() || strings.HasPrefix(rid, "web-") {
-		return false
-	}
-	if target.Computer == "local" && !all {
-		return target.Generation != "" && target.Generation == d.jobs.decisions.generation
-	}
-	peers := map[string]string{}
-	if all {
-		st := d.cfg.snapshot()
-		devices := st.Helpers
-		if st.Role == "helper" {
-			devices = st.Group
-		}
-		for _, h := range devices {
-			peers[h.ID] = ""
-		}
-	}
-	self := d.node.Status().SelfID
-	if target.Computer != "" && target.Computer != "local" {
-		if target.Generation == "" || target.From != self {
-			return false
-		}
-		peers[target.Computer] = target.Generation
+func (d *Daemon) issueRequest(prefix string) (string, error) {
+	switch prefix {
+	case "web", "mcp", "cli", "pairtest":
+	default:
+		return "", errors.New("请求来源不对")
 	}
 	d.mu.Lock()
-	for _, rec := range d.receipts {
-		if rec.Computer == "" || rec.Computer == "local" {
-			continue
-		}
-		generation, check := peers[rec.Computer]
-		if !all && !check {
-			continue
-		}
-		if rec.From != "" && rec.From != self || generation != "" && rec.Generation != "" && generation != rec.Generation {
-			d.mu.Unlock()
-			return false
-		}
-		if generation == "" {
-			peers[rec.Computer] = rec.Generation
-		}
+	defer d.mu.Unlock()
+	id := prefix + "-" + randHex(16)
+	if _, ok := d.sentTo[id]; ok || d.installID == "" {
+		return "", errHistory
 	}
-	d.mu.Unlock()
-	for id, generation := range peers {
-		p, err := d.node.PeerByID(id)
-		if self == "" || err != nil || p.Info == nil || p.Stale || p.Info.RequestGeneration == "" || generation != "" && generation != p.Info.RequestGeneration {
-			return false
-		}
-		if _, got, err := d.askPeer(ctx, id, rid, false, p.Info.RequestGeneration); got || err != nil {
-			return false
-		}
+	if err := d.saveReceiptLocked(id, sentRec{Reserved: true, Install: d.installID, At: time.Now()}); err != nil {
+		return "", err
 	}
-	return ctx.Err() == nil && self == d.node.Status().SelfID
+	return id, nil
 }
 
-func (c *localClient) newRequestID(prefix string) string {
-	var s struct {
-		Epoch string `json:"request_epoch"`
+func (c *localClient) newRequestID(prefix string) (string, error) {
+	var out struct {
+		ID string `json:"request_id"`
 	}
-	if c.call("GET", "/api/status", nil, &s) == nil && s.Epoch != "" {
-		prefix += "-" + s.Epoch
+	if err := c.call("POST", "/api/requests/new", map[string]string{"prefix": prefix}, &out); err != nil {
+		return "", fmt.Errorf("未能登记新任务，请检查指挥电脑的 HiveLAN 是否已升级：%w", err)
 	}
-	return prefix + "-" + randHex(8)
+	if !strings.HasPrefix(out.ID, prefix+"-") || !reqIDRe.MatchString(out.ID) {
+		return "", errHistory
+	}
+	return out.ID, nil
+}
+
+func (d *Daemon) recordsReady() bool {
+	d.mu.Lock()
+	ready := d.installID != "" && d.history.check() == nil
+	d.mu.Unlock()
+	r := d.jobs
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return ready && r.indexErr == nil && unchanged(filepath.Join(r.dir, "requests.idx"), r.indexFile) && r.decisions.check() == nil
+}
+
+func checkSender(req JobRequest, generation string) error {
+	if generation == "" || req.RequestID == "" {
+		return errors.New("请先升级指挥电脑")
+	}
+	return nil
+}
+
+// 缺凭证只查正面证据。本机旧联网来源须有原文。只向在线、仍获授权的帮手查号，不发任务或作废请求。
+func (d *Daemon) findPrevious(ctx context.Context, id string, req *DispatchRequest) (Job, bool) {
+	j, got, err := d.recoverLocal(id)
+	if got {
+		if req == nil {
+			return j, j.FromID == "local"
+		}
+		return j, computerKey(req.Computer) == "local" && bodySum(j.Req) == bodySum(req.JobRequest)
+	}
+	if err != nil || d.node.Status().SelfID == "" || req != nil && computerKey(req.Computer) == "local" {
+		return Job{}, false
+	}
+	for _, p := range d.node.Peers() {
+		if !p.Online || p.Stale || !d.cfg.canDispatchTo(p.ID) {
+			continue
+		}
+		if req != nil && computerKey(req.Computer) != "auto" && req.Computer != p.ID && !strings.EqualFold(req.Computer, p.Name) {
+			continue
+		}
+		old, ok, _ := d.askPeer(ctx, p.ID, id, false, "")
+		if !ok {
+			continue
+		}
+		if req != nil {
+			body := req.JobRequest
+			if body.Agent == "" || body.Agent == "auto" {
+				body.Agent = old.Req.Agent
+			}
+			if bodySum(body) != bodySum(old.Req) {
+				return Job{}, false
+			}
+		}
+		return old, true
+	}
+	return Job{}, false
 }
