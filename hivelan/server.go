@@ -351,6 +351,7 @@ func pick(cs []Computer, req *DispatchRequest) (Computer, string, error) {
 
 type relayLogin struct {
 	PairedID string    `json:"paired_id"`
+	SID      string    `json:"sid"`
 	Agent    string    `json:"agent"`
 	URL      string    `json:"url"`
 	Code     string    `json:"code"`
@@ -367,7 +368,8 @@ type sentRec struct {
 }
 
 func reqSum(req DispatchRequest) string {
-	b, _ := json.Marshal([]string{strings.ToLower(strings.TrimSpace(req.Computer)), req.Agent, req.Mode, req.Repo, req.Commit, req.Project, req.Prompt})
+	b, _ := json.Marshal([]string{strings.ToLower(strings.TrimSpace(req.Computer)), req.Agent, req.Mode, req.Repo, req.Commit, req.Project, req.Prompt,
+		fmt.Sprint(req.AllowLocalFallback)})
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:12])
 }
@@ -395,13 +397,15 @@ func (d *Daemon) dispatch(ctx context.Context, req DispatchRequest) (Job, error)
 	sum := reqSum(req)
 	if retry {
 		// 重试：先查原来那个活，有就直接给回去；内容不一样就拒绝；否则原样发往同一台、同一个 AI（不重新挑）
-		if rec.Sum != sum {
+		if rec.Sum != "" && rec.Sum != sum { // 老版本的记录没有摘要
 			return Job{}, errors.New("这个 request_id 已经用在内容或目标不同的活上了：换一个新的编号")
 		}
-		if rec.JobID != "" {
-			if j, err := d.job(ctx, rec.Computer, rec.JobID); err == nil {
-				return j, nil
+		if rec.JobID != "" { // 已经派出去了：只查，不重发（查不到也不重发，免得那台丢了记录后再干一遍）
+			j, err := d.job(ctx, rec.Computer, rec.JobID)
+			if err != nil {
+				return Job{}, fmt.Errorf("这个活已经派出去了（编号 %s），现在查不到：%v。稍后用 hivelan job 再查", rec.JobID, err)
 			}
+			return j, nil
 		}
 		req.Agent = rec.Agent
 	} else {
@@ -420,7 +424,9 @@ func (d *Daemon) dispatch(ctx context.Context, req DispatchRequest) (Job, error)
 	j, err := d.submitTo(ctx, rec.Computer, req)
 	if err == nil && req.RequestID != "" {
 		rec.JobID = j.ID
-		_ = d.rememberSent(req.RequestID, rec)
+		if e := d.rememberSent(req.RequestID, rec); e != nil {
+			log.Printf("记不下活的编号 %s（重试时会按 request_id 再问那台电脑，不会重复干）：%v", j.ID, e)
+		}
 	}
 	return j, err
 }
@@ -436,9 +442,9 @@ func (d *Daemon) submitTo(ctx context.Context, computer string, req DispatchRequ
 	if !d.cfg.canDispatchTo(computer) {
 		return Job{}, errors.New("那台电脑已经不在你的组里了")
 	}
-	p, err := d.node.FindPeer(computer)
-	if err != nil {
-		return Job{}, err
+	p, err := d.node.PeerByID(computer) // 只按稳定编号：原来那台不在了就报错，不会发给名字相同的别的电脑
+	if err != nil || p.ID != computer || !d.cfg.canDispatchTo(p.ID) {
+		return Job{}, errors.New("现在找不到那台电脑，活没有发出去：等它上线后用同一个 request_id 再试")
 	}
 	body, _ := json.Marshal(req.JobRequest)
 	hreq, _ := http.NewRequestWithContext(ctx, "POST", "http://"+p.Addr+"/peer/jobs", bytes.NewReader(body))
@@ -476,6 +482,20 @@ func (d *Daemon) isSelf(key string) bool {
 	return true
 }
 
+// resolvePeer：查询、取消时找那台电脑。先按稳定编号；用户手打的名字只在唯一时才认；必须仍是本机能派活的电脑。
+func (d *Daemon) resolvePeer(key string) (*PeerView, error) {
+	p, err := d.node.PeerByID(key)
+	if err != nil {
+		if p, err = d.node.FindPeer(key); err != nil {
+			return nil, err
+		}
+	}
+	if !d.cfg.canDispatchTo(p.ID) {
+		return nil, errors.New(p.Name + " 已经不在你的组里了")
+	}
+	return p, nil
+}
+
 func (d *Daemon) job(ctx context.Context, computer, id string) (Job, error) {
 	if d.isSelf(computer) {
 		if j, ok := d.jobs.Get(id, "", true); ok {
@@ -484,12 +504,9 @@ func (d *Daemon) job(ctx context.Context, computer, id string) (Job, error) {
 		}
 		return Job{}, errors.New("这台电脑上没有这个活")
 	}
-	p, err := d.node.FindPeer(computer)
+	p, err := d.resolvePeer(computer)
 	if err != nil {
 		return Job{}, err
-	}
-	if !d.cfg.canDispatchTo(p.ID) {
-		return Job{}, errors.New(p.Name + " 已经不在你的组里了")
 	}
 	var j Job
 	if err := getJSON(ctx, d.node.PeerClient(15*time.Second), "http://"+p.Addr+"/peer/jobs/"+url.PathEscape(id), &j); err != nil {
@@ -558,7 +575,16 @@ func sentToPath() string { return filepath.Join(stateDir(), "sent.json") }
 func loadSentTo() map[string]sentRec {
 	m := map[string]sentRec{}
 	if b, err := os.ReadFile(sentToPath()); err == nil {
-		_ = json.Unmarshal(b, &m) // 旧格式读不出来就从空开始
+		if json.Unmarshal(b, &m) != nil { // 老版本存的是 编号 → 电脑：转过来（没有内容摘要，重试时不比对内容）
+			var old map[string]string
+			if json.Unmarshal(b, &old) == nil {
+				for k, v := range old {
+					m[k] = sentRec{Computer: v, At: time.Now()}
+				}
+			} else {
+				log.Printf("派活记录 %s 读不出来，从空开始", sentToPath())
+			}
+		}
 	}
 	return m
 }
@@ -568,17 +594,25 @@ func (d *Daemon) rememberSent(reqID string, rec sentRec) error {
 	defer d.mu.Unlock()
 	old, had := d.sentTo[reqID]
 	d.sentTo[reqID] = rec
-	for len(d.sentTo) > 2000 { // 太多了：去掉最旧的，不整表清空
+	evicted := map[string]sentRec{}
+	for len(d.sentTo) > 2000 { // 太多了：去掉最旧的、已经确认派出去的；还没确认的不去掉
 		oldest, at := "", time.Now()
 		for k, v := range d.sentTo {
-			if v.At.Before(at) {
+			if v.JobID != "" && k != reqID && v.At.Before(at) {
 				oldest, at = k, v.At
 			}
 		}
+		if oldest == "" {
+			break
+		}
+		evicted[oldest] = d.sentTo[oldest]
 		delete(d.sentTo, oldest)
 	}
 	b, _ := json.Marshal(d.sentTo)
 	if err := writeFileAtomic(sentToPath(), b, 0o600); err != nil {
+		for k, v := range evicted {
+			d.sentTo[k] = v
+		}
 		if had {
 			d.sentTo[reqID] = old
 		} else {
@@ -715,6 +749,14 @@ func (d *Daemon) localHandler() http.Handler {
 		writeJSON(w, 200, d.pairView(r.Context()))
 	})
 	mux.HandleFunc("POST /api/pair/cancel", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			SID string `json:"sid"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&q)
+		if rec := d.currentPair(); q.SID != "" && rec != nil && rec.SID != q.SID {
+			writeErr(w, 409, "这个页面过期了：刷新一下再点")
+			return
+		}
 		if err := d.cancelPair(); err != nil {
 			writeErr(w, 500, "保存设置失败："+err.Error())
 			return
@@ -725,8 +767,13 @@ func (d *Daemon) localHandler() http.Handler {
 		var q struct {
 			After int    `json:"after"` // 网页看到的尝试次数：防止两个网页同时点"再试"派两遍
 			Agent string `json:"agent"`
+			SID   string `json:"sid"` // 网页看到的是哪一次加电脑：旧标签页的操作不会作用到新的邀请上
 		}
 		_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&q)
+		if rec := d.currentPair(); q.SID != "" && (rec == nil || rec.SID != q.SID) {
+			writeErr(w, 409, "这个页面过期了：刷新一下再点")
+			return
+		}
 		if _, err := d.startPairTest(r.Context(), q.After, q.Agent); err != nil {
 			writeErr(w, 409, err.Error())
 			return
@@ -745,11 +792,15 @@ func (d *Daemon) localHandler() http.Handler {
 			writeErr(w, 409, err.Error())
 			return
 		}
-		writeJSON(w, 200, map[string]bool{"ok": true})
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		d.pushGroup(ctx) // 马上推给在线的帮手；不在线的等它上线对账
+		writeJSON(w, 200, map[string]any{"ok": true, "pending": d.groupPending(d.cfg.snapshot())})
 	})
 	mux.HandleFunc("POST /api/pair/agent-login", func(w http.ResponseWriter, r *http.Request) {
 		var q struct {
 			Agent string `json:"agent"`
+			SID   string `json:"sid"`
 		}
 		_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&q)
 		rec := d.currentPair()
@@ -757,7 +808,11 @@ func (d *Daemon) localHandler() http.Handler {
 			writeErr(w, 409, "还没配对好")
 			return
 		}
-		p, err := d.node.FindPeer(rec.PairedID)
+		if q.SID != "" && q.SID != rec.SID {
+			writeErr(w, 409, "这个页面过期了：刷新一下再点")
+			return
+		}
+		p, err := d.node.PeerByID(rec.PairedID)
 		if err != nil {
 			writeErr(w, 404, err.Error())
 			return
@@ -777,7 +832,7 @@ func (d *Daemon) localHandler() http.Handler {
 			return
 		}
 		d.mu.Lock()
-		d.relay = &relayLogin{PairedID: rec.PairedID, Agent: q.Agent, URL: out.URL, Code: out.Code, At: time.Now()}
+		d.relay = &relayLogin{PairedID: rec.PairedID, SID: rec.SID, Agent: q.Agent, URL: out.URL, Code: out.Code, At: time.Now()}
 		d.mu.Unlock()
 		writeJSON(w, 200, out)
 	})
@@ -833,7 +888,7 @@ func (d *Daemon) localHandler() http.Handler {
 			writeJSON(w, 200, map[string]any{"ok": ok, "message": map[bool]string{true: "正在停止", false: "这个活已经结束了"}[ok]})
 			return
 		}
-		p, err := d.node.FindPeer(c)
+		p, err := d.resolvePeer(c)
 		if err != nil {
 			writeErr(w, 404, err.Error())
 			return
@@ -932,7 +987,7 @@ func (d *Daemon) statusView() map[string]any {
 	}
 	return map[string]any{"net": d.node.Status(), "name": d.node.name, "display": displayName(), "version": version, "build": build,
 		"computers": d.computers(), "projects": projects, "paused": st.Paused,
-		"role": st.Role, "main_id": st.MainID, "helpers": st.Helpers, "group": st.Group, "mesh": st.Mesh,
+		"role": st.Role, "main_id": st.MainID, "helpers": st.Helpers, "group": st.Group, "mesh": st.Mesh, "group_pending": d.groupPending(st),
 		"awaiting": st.Role == "helper" && st.MainID == "" && validInvite(st.Invite)}
 }
 
@@ -963,15 +1018,20 @@ func (d *Daemon) pairView(ctx context.Context) map[string]any {
 		}
 	}
 	out["attempt"] = rec.TestAttempt
-	if rec.TestID != "" {
+	switch {
+	case rec.TestID != "":
 		if j, err := d.job(ctx, rec.PairedID, rec.TestID); err == nil {
 			out["test"] = map[string]any{"status": testVerdict(j), "result": truncate(j.Result, 200), "error": j.Error, "agent": j.Req.Agent}
+		} else {
+			out["test"] = map[string]any{"status": "unknown", "error": err.Error(), "agent": rec.TestAgent}
 		}
-	} else if rec.TestAttempt > 0 {
-		out["test"] = map[string]any{"status": "queued"}
+	case rec.TestErr != "":
+		out["test"] = map[string]any{"status": "failed", "error": "没派出去：" + rec.TestErr, "agent": rec.TestAgent}
+	case rec.TestAttempt > 0:
+		out["test"] = map[string]any{"status": "queued", "agent": rec.TestAgent}
 	}
 	d.mu.Lock()
-	if l := d.relay; l != nil && l.PairedID == rec.PairedID && time.Since(l.At) < 15*time.Minute {
+	if l := d.relay; l != nil && l.PairedID == rec.PairedID && l.SID == rec.SID && time.Since(l.At) < 15*time.Minute {
 		out["login"] = *l
 	}
 	d.mu.Unlock()
@@ -1018,7 +1078,7 @@ type localClient struct {
 }
 
 func newLocalClient() (*localClient, error) {
-	cfg, err := loadConfig()
+	cfg, err := loadConfigOpt(false) // 只读：不新建、不迁移设置文件
 	if err != nil {
 		return nil, err
 	}

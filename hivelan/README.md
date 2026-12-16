@@ -1,4 +1,4 @@
-# hivelan（v2 程序，开发中）
+# hivelan（程序源码，v0.6）
 
 设计见 [../docs/00-设计-v2.md](../docs/00-设计-v2.md)。
 
@@ -16,4 +16,4 @@
 
 编译：`go build -o ~/.local/bin/hivelan .`（需要 Go 1.27.4 或更新；正式发布后会提供编好的程序）
 
-本机设置 `~/.hivelan/config.json`（网页上大多能点）：`agents` 开放哪些 agent（例如只给 `["codex"]`）；`trusted` 允许来派活的电脑；`projects` 登记的项目；`max_jobs` 同时接几个活；`mtu` 内嵌网络包大小（默认 1200）。
+本机设置 `~/.hivelan/config.json`（网页上大多能点）：`agents` 开放哪些 agent（例如只给 `["codex"]`）；`role` 指挥电脑 / 帮手；`helpers` 指挥电脑的帮手名单；`mesh` 帮手之间能否互相派活（默认关）；`projects` 登记的项目；`max_jobs` 同时接几个活；`mtu` 内嵌网络包大小（默认 1200）。

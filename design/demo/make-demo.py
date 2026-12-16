@@ -40,6 +40,8 @@ JOBS = [
 ]
 
 SCENES = {
+    # 第一次打开：只有一个大按钮
+    "start": dict(status=status([MAIN], []), jobs=[], pair={"active": False}),
     # 加第二台：第 3 步，替那台登录 Codex，显示验证码
     "adding": dict(status=status([MAIN, IMAC, AIR], [IMAC, AIR]), jobs=JOBS[1:],
                    pair={"active": True, "sid": "0badc0de", "created": "2026-12-15T10:20:00+08:00", "expires": "2026-12-15T10:50:00+08:00",

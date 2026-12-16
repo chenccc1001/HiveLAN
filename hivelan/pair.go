@@ -269,6 +269,9 @@ func (d *Daemon) finishPair(ctx context.Context, rec *PairRecord, p *PeerView) {
 		if c.Pair == nil || c.Pair.SID != rec.SID || c.Pair.CandidateID != p.ID {
 			return errors.New("这台不是这次邀请验证过的电脑")
 		}
+		if c.Pair.PairedID == "" && time.Now().After(c.Pair.Expires) {
+			return errors.New("邀请已经过期") // 对方单边绑定的，对账时会请它解除
+		}
 		if !inList(c.Helpers, p.ID) {
 			c.Helpers = append(c.Helpers, TrustedDevice{ID: p.ID, Name: peerName(p), Added: time.Now()})
 			c.GroupVer++
@@ -311,7 +314,16 @@ func (d *Daemon) reconcileHelpers(ctx context.Context, st ConfigData) {
 		case mine && p.Info.Role == "helper" && !p.Info.YourHelper:
 			log.Printf("%s 已经不再是这台的帮手，从名单里去掉", p.Name)
 			_ = d.removeHelper(ctx, p.ID, false)
-		case mine && (p.Info.GroupVer != st.GroupVer || p.Info.GroupSum != groupSum(st.Helpers, st.Mesh, p.ID)):
+		case mine && p.Info.GroupVer > st.GroupVer:
+			// 帮手手里的版本比这里新（这台恢复过旧备份）：把版本号跳到它前面，再下发，帮手只收更新的版本
+			_ = d.cfg.update(func(c *ConfigData) error {
+				if c.GroupVer <= p.Info.GroupVer {
+					c.GroupVer = p.Info.GroupVer + 1
+				}
+				return nil
+			})
+			d.syncHelper(ctx, p, d.cfg.snapshot(), true)
+		case mine && (p.Info.GroupVer != st.GroupVer || p.Info.GroupSum != groupSum(groupFor(st), st.Mesh, p.ID)):
 			d.syncHelper(ctx, p, st, false)
 		case !mine && p.Info.YourHelper && !pairing:
 			d.throttled(p.ID, func() {
@@ -334,9 +346,17 @@ func (d *Daemon) throttled(id string, fn func()) {
 	fn()
 }
 
+// groupFor：帮手手里应有的同伴名单。没开"互相派活"时发空名单——老版本的帮手只看名单授权，空名单才能让它们也停止互派。
+func groupFor(st ConfigData) []TrustedDevice {
+	if !st.Mesh {
+		return nil
+	}
+	return st.Helpers
+}
+
 func (d *Daemon) syncHelper(ctx context.Context, p *PeerView, st ConfigData, now bool) {
 	send := func() {
-		_ = d.peerPost(ctx, p, "/peer/helpers", map[string]any{"ver": st.GroupVer, "mesh": st.Mesh, "helpers": st.Helpers}, nil, 10*time.Second)
+		_ = d.peerPost(ctx, p, "/peer/helpers", map[string]any{"ver": st.GroupVer, "mesh": st.Mesh, "helpers": groupFor(st)}, nil, 10*time.Second)
 	}
 	if now {
 		send()
@@ -367,13 +387,40 @@ func (d *Daemon) removeHelper(ctx context.Context, id string, notify bool) error
 	if err != nil || !notify {
 		return err
 	}
-	if p, e := d.node.FindPeer(id); e == nil && p.Online {
+	if p, e := d.node.PeerByID(id); e == nil && p.Online {
 		_ = d.peerPost(ctx, p, "/peer/unpair", map[string]string{}, nil, 10*time.Second)
 	}
 	return nil
 }
 
-// setMesh（指挥电脑，高级设置）：帮手之间能不能互相派活。改了马上推给所有帮手。
+// pushGroup：把名单马上推给所有在线的帮手（每台单独超时；不在线的等它上线时对账补上）。
+func (d *Daemon) pushGroup(ctx context.Context) {
+	st := d.cfg.snapshot()
+	var wg sync.WaitGroup
+	for _, h := range st.Helpers {
+		p, err := d.node.PeerByID(h.ID)
+		if err != nil || !p.Online {
+			continue
+		}
+		wg.Add(1)
+		go func() { defer wg.Done(); d.syncHelper(ctx, p, st, true) }()
+	}
+	wg.Wait()
+}
+
+// groupPending：还有几台帮手手里的名单和这里不一致（网页上显示"还有 N 台等同步"）。
+func (d *Daemon) groupPending(st ConfigData) int {
+	n := 0
+	for _, h := range st.Helpers {
+		p, err := d.node.PeerByID(h.ID)
+		if err != nil || p.Info == nil || p.Info.GroupVer != st.GroupVer || p.Info.GroupSum != groupSum(groupFor(st), st.Mesh, p.ID) {
+			n++
+		}
+	}
+	return n
+}
+
+// setMesh（指挥电脑，高级设置）：帮手之间能不能互相派活。改完由调用方马上推给所有帮手。
 func (d *Daemon) setMesh(on bool) error {
 	return d.cfg.update(func(c *ConfigData) error {
 		if c.Role != "main" {
@@ -405,7 +452,10 @@ func (d *Daemon) unpairSelf(from string) error {
 	return err
 }
 
-var errNotMain = errors.New("只有指挥电脑能做这件事")
+var (
+	errNotMain = errors.New("只有指挥电脑能做这件事")
+	errOldList = errors.New("名单版本旧")
+)
 
 // peerPost：向另一台 HiveLAN 发一个请求。
 func (d *Daemon) peerPost(ctx context.Context, p *PeerView, path string, in, out any, timeout time.Duration) error {
@@ -542,6 +592,9 @@ func (d *Daemon) peerHelpers(w http.ResponseWriter, r *http.Request) {
 		if cf.Role != "helper" || cf.MainID == "" || cf.MainID != c.ID {
 			return errNotMain
 		}
+		if q.Ver < cf.GroupVer {
+			return errOldList // 晚到的旧消息不能把已经关掉的权限再打开
+		}
 		var list []TrustedDevice
 		for _, h := range q.Helpers {
 			if idRe.MatchString(h.ID) && h.ID != self && h.ID != cf.MainID && !inList(list, h.ID) {
@@ -553,6 +606,10 @@ func (d *Daemon) peerHelpers(w http.ResponseWriter, r *http.Request) {
 	})
 	if errors.Is(err, errNotMain) {
 		writeErr(w, 403, "只有指挥电脑能改帮手名单")
+		return
+	}
+	if errors.Is(err, errOldList) {
+		writeErr(w, 409, "这份名单比手里的旧")
 		return
 	}
 	if err != nil {
@@ -918,6 +975,12 @@ func broadcastAddrs() []net.IP {
 // 登录状态查不出来（unknown）时不自动派，由用户在网页上点「用它试跑看看」。
 func (d *Daemon) autoTest(ctx context.Context, rec *PairRecord) {
 	if rec.TestAttempt != 0 {
+		// 派到一半后台重启了（没有活的编号、也没有失败原因）：过一分钟用同一个编号补派，不会派两遍
+		if rec.TestID == "" && rec.TestErr == "" && time.Since(rec.TestAt) > time.Minute && rec.TestAgent != "" {
+			if _, err := d.startPairTest(ctx, rec.TestAttempt, rec.TestAgent); err != nil {
+				log.Printf("补派试跑没成功：%v", err)
+			}
+		}
 		return // 已经试过（成功、失败都由网页上的按钮决定要不要再试）
 	}
 	for _, c := range d.computers() {
@@ -946,7 +1009,11 @@ func (d *Daemon) startPairTest(ctx context.Context, after int, agent string) (Jo
 		return Job{}, errors.New("还没配对好")
 	}
 	if cur.TestID != "" {
-		if j, err := d.job(ctx, cur.PairedID, cur.TestID); err == nil && j.active() {
+		j, err := d.job(ctx, cur.PairedID, cur.TestID)
+		if err != nil {
+			return Job{}, fmt.Errorf("查不到上一次试跑（%v），等一会儿再试", err) // 查不到不等于结束了：不开新的一次
+		}
+		if j.active() {
 			return j, nil // 上一次还在跑
 		}
 	}
@@ -955,11 +1022,16 @@ func (d *Daemon) startPairTest(ctx context.Context, after int, agent string) (Jo
 		if c.Pair == nil || c.Pair.PairedID == "" {
 			return errors.New("还没配对好")
 		}
-		if c.Pair.TestAttempt == after {
-			c.Pair.TestAttempt++
-			c.Pair.TestID = ""
+		p := c.Pair
+		if p.TestAttempt == after {
+			// 上一次已经有结果，或换了 AI：开新的一次；上一次没派出去：沿用同一个编号再派（对方认得出是同一个活）
+			if p.TestAttempt == 0 || p.TestID != "" || p.TestAgent != agent {
+				p.TestAttempt++
+				p.TestID = ""
+			}
+			p.TestAgent, p.TestErr, p.TestAt = agent, "", time.Now()
 		}
-		rec = *c.Pair
+		rec = *p
 		return nil
 	})
 	if err != nil {
@@ -968,9 +1040,15 @@ func (d *Daemon) startPairTest(ctx context.Context, after int, agent string) (Jo
 	if rec.TestID != "" {
 		return d.job(ctx, rec.PairedID, rec.TestID) // 别人刚派过
 	}
-	j, err := d.dispatch(ctx, DispatchRequest{Computer: rec.PairedID, JobRequest: JobRequest{Agent: agent,
+	j, err := d.dispatch(ctx, DispatchRequest{Computer: rec.PairedID, JobRequest: JobRequest{Agent: rec.TestAgent,
 		Prompt: pairPrompt, RequestID: fmt.Sprintf("pairtest-%s-%d", rec.SID, rec.TestAttempt)}})
 	if err != nil {
+		_ = d.cfg.update(func(c *ConfigData) error { // 记下原因：网页显示出来，并给"再试一次"
+			if c.Pair != nil && c.Pair.SID == rec.SID && c.Pair.TestAttempt == rec.TestAttempt && c.Pair.TestID == "" {
+				c.Pair.TestErr = truncate(err.Error(), 300)
+			}
+			return nil
+		})
 		return j, err
 	}
 	err = d.cfg.update(func(c *ConfigData) error {

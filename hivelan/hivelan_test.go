@@ -561,8 +561,8 @@ func TestPairHandshake(t *testing.T) {
 	if !d.cfg.canAcceptFrom("HLP2") || !d.cfg.canDispatchTo("HLP2") || d.cfg.canDispatchTo("HELPER1") {
 		t.Fatal("开了互相派活后，同组帮手之间应能互相派活（不包括自己）")
 	}
-	if code, _ := callAs(d.peerHelpers, main, `{"ver":1,"mesh":true,"helpers":[]}`); code != 200 || d.cfg.canAcceptFrom("HLP2") {
-		t.Fatal("指挥电脑说了算：版本号变小（它恢复了备份）也照收")
+	if code, _ := callAs(d.peerHelpers, main, `{"ver":1,"mesh":true,"helpers":[]}`); code != 409 || !d.cfg.canAcceptFrom("HLP2") {
+		t.Fatal("晚到的旧名单不应覆盖新的")
 	}
 	if code, _ := callAs(d.peerHelpers, main, `{"ver":4,"mesh":false,"helpers":[{"id":"HLP2"}]}`); code != 200 || d.cfg.canAcceptFrom("HLP2") {
 		t.Fatal("关掉互相派活后应立即失效")
@@ -677,6 +677,85 @@ func TestPairRecoveryNeedsCandidate(t *testing.T) {
 	d.pairTick(context.Background())
 	if st := cfg.snapshot(); len(st.Helpers) != 1 || st.Pair.PairedID != "EVIL1" || st.Pair.Secret != "" {
 		t.Fatal("握过手（候选）且回执丢了的那台，应能补上；补上后密钥作废")
+	}
+}
+
+// 关掉"互相派活"时下发空名单：老版本帮手只看名单授权，空名单才能让它们也停。
+func TestMeshOffSendsEmptyGroup(t *testing.T) {
+	t.Setenv("HIVELAN_HOME", t.TempDir())
+	cfg := tcfg(ConfigData{Name: "m", Role: "main", Mesh: true, GroupVer: 3, Projects: map[string]string{},
+		Helpers: []TrustedDevice{{ID: "HLPA"}, {ID: "HLPB"}}})
+	d := newDaemon(cfg, NewNode(cfg), NewJobRunner(cfg))
+	var sent []map[string]any
+	d.fakePost = func(path string, in any) error { sent = append(sent, in.(map[string]any)); return nil }
+	d.node.peers = map[string]*PeerView{"HLPA": {ID: "HLPA", Online: true, Info: &Info{Role: "helper", PairProto: pairProto, YourHelper: true}}}
+	if err := d.setMesh(false); err != nil {
+		t.Fatal(err)
+	}
+	d.pushGroup(context.Background())
+	if len(sent) != 1 || sent[0]["mesh"] != false || len(sent[0]["helpers"].([]TrustedDevice)) != 0 || sent[0]["ver"].(int64) != 4 {
+		t.Fatalf("关掉后应马上下发空名单和新版本：%v", sent)
+	}
+	if n := d.groupPending(cfg.snapshot()); n != 2 {
+		t.Fatalf("两台都还没确认：%d", n)
+	}
+	// 帮手报的版本比这里新（这里恢复了旧备份）：版本号应跳到它前面
+	d.node.peers["HLPA"].Info.GroupVer = 9
+	d.reconcileHelpers(context.Background(), cfg.snapshot())
+	if cfg.snapshot().GroupVer != 10 {
+		t.Fatalf("应跳到 10，得到 %d", cfg.snapshot().GroupVer)
+	}
+}
+
+// 派活只按稳定编号找电脑：原来那台不在了，名字对得上的别的电脑也不能收到。
+func TestDispatchOnlyByStableID(t *testing.T) {
+	t.Setenv("HIVELAN_HOME", t.TempDir())
+	cfg := tcfg(ConfigData{Name: "m", Role: "main", Projects: map[string]string{}, Helpers: []TrustedDevice{{ID: "nGONE1"}}})
+	d := newDaemon(cfg, NewNode(cfg), NewJobRunner(cfg))
+	d.node.peers = map[string]*PeerView{"nEVIL1": {ID: "nEVIL1", Name: "ngone1", Online: true, Info: readyInfo("x")}}
+	if _, err := d.node.FindPeer("nGONE1"); err != nil {
+		t.Skip("名字查找没碰上，换个名字构造")
+	}
+	if _, err := d.submitTo(context.Background(), "nGONE1", DispatchRequest{JobRequest: JobRequest{Agent: "codex", Prompt: "secret"}}); err == nil {
+		t.Fatal("原来那台不在了，不应发给名字对得上的别的电脑")
+	}
+}
+
+// 试跑没派出去：要显示原因和"再试一次"，不能一直"正在派"；再试沿用同一个编号。
+func TestPairTestFailureIsVisible(t *testing.T) {
+	t.Setenv("HIVELAN_HOME", t.TempDir())
+	cfg := tcfg(ConfigData{Name: "m", Role: "main", Projects: map[string]string{},
+		Helpers: []TrustedDevice{{ID: "HLPA"}},
+		Pair:    &PairRecord{SID: "0badc0de", PairedID: "HLPA", Expires: time.Now().Add(time.Hour)}})
+	d := newDaemon(cfg, NewNode(cfg), NewJobRunner(cfg))
+	if _, err := d.startPairTest(context.Background(), 0, "codex"); err == nil {
+		t.Fatal("帮手不在线，应派不出去")
+	}
+	v := d.pairView(context.Background())
+	tv, _ := v["test"].(map[string]any)
+	if tv == nil || tv["status"] != "failed" || !strings.Contains(tv["error"].(string), "没派出去") {
+		t.Fatalf("应显示失败原因：%v", v["test"])
+	}
+	d.startPairTest(context.Background(), 1, "codex")
+	if a := cfg.snapshot().Pair.TestAttempt; a != 1 {
+		t.Fatalf("上一次没派出去，再试应沿用同一个编号，得到第 %d 次", a)
+	}
+	d.startPairTest(context.Background(), 1, "claude")
+	if a := cfg.snapshot().Pair.TestAttempt; a != 2 {
+		t.Fatalf("换了 AI 应开新的一次，得到第 %d 次", a)
+	}
+}
+
+func TestLegacySentRecordsAndRepoCreds(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HIVELAN_HOME", dir)
+	os.WriteFile(filepath.Join(dir, "sent.json"), []byte(`{"r9":"HLPA"}`), 0o600)
+	if m := loadSentTo(); m["r9"].Computer != "HLPA" {
+		t.Fatalf("老版本的派活记录应转过来：%v", m)
+	}
+	r := JobRequest{Agent: "codex", Prompt: "x", Repo: "https://" + "me:pw" + "@github.com/a/b"}
+	if err := validate(&r); err == nil {
+		t.Fatal("带口令的仓库地址应拒绝")
 	}
 }
 

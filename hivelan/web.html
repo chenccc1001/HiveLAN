@@ -186,7 +186,7 @@
     </div>
     <div class="panel">
       <p class="ptitle">更多</p>
-      <details class="fold" id="manual" open>
+      <details class="fold" id="manual">
         <summary>手动派一个活</summary>
         <form id="f">
           <textarea id="prompt" required placeholder="要做什么？写完整：目标、材料、怎么算做完。"></textarea>
@@ -203,17 +203,20 @@
       </details>
       <details class="fold">
         <summary>设置</summary>
-        <div class="row"><span>暂停接活（别的电脑暂时不能派活过来）</span><button class="btn ghost sm" id="pauseBtn"></button></div>
-        <p class="ptitle" style="margin-top:12px" id="groupTitle">我的帮手电脑</p>
+        <p class="ptitle" id="groupTitle">我的帮手电脑</p>
         <div id="groupList" class="hint">还没有。</div>
-        <p class="ptitle" style="margin-top:12px">登记的项目（别的电脑可以在这些文件夹里干活）</p>
+        <div id="acceptSettings" hidden>
+        <div class="row" style="margin-top:12px"><span>暂停接活（指挥电脑暂时不能派活过来）</span><button class="btn ghost sm" id="pauseBtn"></button></div>
+        <p class="ptitle" style="margin-top:12px">登记的项目（派来的活可以在这些文件夹里干）</p>
         <div id="projectList" class="hint">还没有。</div>
         <input id="pname" placeholder="项目名，例如 my-app">
         <input id="pdir" placeholder="这台电脑上的文件夹，例如 ~/code/my-app">
         <div style="margin-top:8px"><button class="btn sm" id="paddBtn" type="button">登记</button> <span class="err" id="perr"></span></div>
+        </div>
         <details class="fold" id="adv" style="margin-top:12px" hidden>
           <summary>高级设置（一般用不到）</summary>
           <div class="row"><span>帮手之间互相派活<br><span class="hint">默认关：只有这台能派活。打开后，帮手上的 AI 也能把活派给别的帮手——适合把"指挥用的 AI"放在另一台电脑上的用法。</span></span><button class="btn ghost sm" id="meshBtn" type="button"></button></div>
+          <div class="hint" id="meshPending"></div>
           <div class="hint" style="margin-top:6px">想用手机、或把屏幕和 AI 放在不同电脑上？见项目说明里的「进阶：极致轻量的用法」。</div>
         </details>
       </details>

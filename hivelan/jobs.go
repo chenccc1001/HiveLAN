@@ -146,6 +146,8 @@ func validate(req *JobRequest) error {
 		return errors.New("repo 和 project 只能二选一")
 	case req.Repo != "" && !repoRe.MatchString(req.Repo):
 		return errors.New("repo 只能是 https:// 或 git@ 开头的 git 地址")
+	case req.Repo != "" && repoHasCreds(req.Repo):
+		return errors.New("repo 地址里不能带账号或口令（会被记进任务记录）：用不带口令的地址，让那台电脑自己登录 git")
 	case req.Commit != "" && req.Repo == "":
 		return errors.New("指定 commit 时必须同时给 repo")
 	case req.Commit != "" && !commitRe.MatchString(req.Commit):
@@ -262,6 +264,7 @@ wait:
 			tree.add(procTable(), pgid)
 			_ = syscall.Kill(-pgid, syscall.SIGTERM)
 			tree.kill(syscall.SIGTERM)
+			deadline := time.Now().Add(30 * time.Second) // 从收到取消起，总共最多等 30 秒
 			select {
 			case werr = <-done:
 			case <-time.After(10 * time.Second):
@@ -271,8 +274,8 @@ wait:
 				tree.kill(syscall.SIGKILL)
 				select {
 				case werr = <-done:
-				case <-time.After(30 * time.Second):
-					return errors.New("停不下来：进程一直不退出（已经强制结束，仍没有回应）")
+				case <-time.After(time.Until(deadline)):
+					return errStuck
 				}
 			}
 			break wait
@@ -406,6 +409,18 @@ func (r *JobRunner) Usage() (cpu, memMB float64) {
 	return cpu, memMB
 }
 
+// errStuck：强制结束后仍确认不了进程退出。这时不能说"已取消"。
+var errStuck = errors.New("没能确认停下：程序强制结束后仍没有退出，可能还在运行（重启这台电脑可以清掉）")
+
+// repoHasCreds：https 地址里带了 账号:口令@。
+func repoHasCreds(repo string) bool {
+	if !strings.HasPrefix(repo, "https://") {
+		return false
+	}
+	host, _, _ := strings.Cut(strings.TrimPrefix(repo, "https://"), "/")
+	return strings.Contains(host, "@")
+}
+
 // stopReason：活是因为取消或超时停下的，就返回对应说明。
 func (r *JobRunner) stopReason(ctx context.Context) string {
 	switch {
@@ -503,13 +518,13 @@ func (r *JobRunner) run(ctx context.Context, j *Job) {
 		if j.Req.Mode == "review" {
 			sandbox = "read-only"
 		}
-		cmd = exec.Command(findBin("codex"), "exec", "-s", sandbox, "--skip-git-repo-check", "-C", j.WorkDir, "-o", lastMsg, prompt)
+		cmd = exec.Command(findBin("codex"), "exec", "-s", sandbox, "--skip-git-repo-check", "-C", j.WorkDir, "-o", lastMsg, "-") // "-"：任务说明从标准输入读
 	case "claude":
 		perm := "acceptEdits"
 		if j.Req.Mode == "review" {
 			perm = "plan" // 只读
 		}
-		cmd = exec.Command(findBin("claude"), "-p", "--permission-mode", perm, prompt)
+		cmd = exec.Command(findBin("claude"), "-p", "--permission-mode", perm) // 不带说明时从标准输入读
 	}
 	// 输出直接写文件（不用管道）：agent 退出后哪怕留下子进程占着输出，也不会卡住等待
 	outPath := filepath.Join(r.dir, j.ID+".out")
@@ -519,7 +534,8 @@ func (r *JobRunner) run(ctx context.Context, j *Job) {
 		return
 	}
 	defer outF.Close()
-	cmd.Dir, cmd.Env, cmd.Stdin = j.WorkDir, env, nil // Stdin=nil 即接空设备，agent 不会等输入
+	// 任务说明走标准输入（不放进命令行参数：别的程序用 ps 看不到，也不受参数长度限制）；读完就是结尾，agent 不会等输入
+	cmd.Dir, cmd.Env, cmd.Stdin = j.WorkDir, env, strings.NewReader(prompt)
 	cmd.Stdout, cmd.Stderr = outF, logf
 	werr := runPG(ctx, cmd, r.track(j.ID))
 	if werr != nil && cmd.Process == nil { // 根本没启动起来
@@ -546,6 +562,9 @@ func (r *JobRunner) run(ctx context.Context, j *Job) {
 		changes = changes[:4000] + "\n…"
 	}
 	msg := r.stopReason(ctx)
+	if errors.Is(werr, errStuck) {
+		msg = errStuck.Error() // 不报"被取消"：进程可能还在
+	}
 	if msg == "" && werr != nil {
 		msg = j.Req.Agent + " 出错退出（看日志）"
 	}

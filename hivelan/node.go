@@ -324,6 +324,16 @@ func (n *Node) FindPeer(key string) (*PeerView, error) {
 	return findPeerIn(n.Peers(), key)
 }
 
+// PeerByID 只按稳定编号找（派活、查询、取消、登录、解除都用它）：原来那台不在了就报错，绝不按名字找到别的电脑。
+func (n *Node) PeerByID(id string) (*PeerView, error) {
+	for _, p := range n.Peers() {
+		if id != "" && p.ID == id {
+			return p, nil
+		}
+	}
+	return nil, fmt.Errorf("现在找不到那台电脑（编号 %s）：它可能关机或断网了", id)
+}
+
 func findPeerIn(peers []*PeerView, key string) (*PeerView, error) {
 	k := strings.ToLower(strings.TrimSpace(key))
 	var hits []*PeerView

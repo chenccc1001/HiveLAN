@@ -39,6 +39,9 @@ type PairRecord struct {
 	PairedName  string    `json:"paired_name,omitempty"`
 	TestAttempt int       `json:"test_attempt,omitempty"`
 	TestID      string    `json:"test_id,omitempty"`
+	TestAgent   string    `json:"test_agent,omitempty"` // 这次试跑用哪个 AI
+	TestErr     string    `json:"test_err,omitempty"`   // 这次试跑没派出去的原因（网页据此给"再试一次"）
+	TestAt      time.Time `json:"test_at,omitempty"`    // 这次试跑开始派的时间（派到一半后台重启了，过一会儿自动用同一个编号补派）
 }
 
 // ConfigData 是写进设置文件的全部内容。
@@ -177,6 +180,9 @@ func (c *Config) migrate() bool {
 	}
 	if c.Role != "main" {
 		c.Pair, c.Helpers = nil, nil
+	}
+	if c.Pair != nil && c.Pair.PairedID != "" {
+		c.Pair.Secret = "" // 老版本配好后没清掉的密钥
 	}
 	return true
 }

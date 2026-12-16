@@ -4,7 +4,7 @@
 #   帮手电脑：bash scripts/install.sh --invite HL1.xxxx   （邀请从指挥电脑的网页上复制）
 #
 # 重装、升级都用它。换程序之前出错：什么都没动。换程序之后出错：停掉新的、把原来的程序和设置放回去、重新启动。
-# 原来的程序和设置会先备份到 ~/.hivelan/install-backup-时间/，恢复失败时它们还在那里。
+# 原来的程序和设置会先备份到 ~/.hivelan/install-backup-时间/；尝试恢复后会说明结果，恢复失败时备份还在那里。
 set -uo pipefail
 
 say() { printf '%s\n' "$*"; }
@@ -30,6 +30,7 @@ HV="$BIN/hivelan"
 STATE="${HIVELAN_HOME:-$HOME/.hivelan}"
 GOVER=1.27.5 # 需要下载时用这个版本（不低于 go.mod 里要求的）
 mkdir -p "$STATE" "$BIN" || die "建不了文件夹 $STATE"
+chmod 700 "$STATE" 2>/dev/null # 设置、备份里有密钥：只给本人看
 TMP="$(mktemp -d)" || die "建不了临时文件夹"
 
 # 同一时间只能有一个安装在跑
@@ -74,8 +75,13 @@ if [ -z "$GO" ]; then
   mkdir -p "$TMP/goroot" || die "建不了临时文件夹"
   tar -xzf "$TMP/go.tgz" -C "$TMP/goroot" || die "解压编译工具失败"
   go_ok "$TMP/goroot/go/bin/go" || die "下载的编译工具运行不了"
-  if [ -d "$STATE/go" ]; then mv "$STATE/go" "$TMP/go.prev" || die "换不了旧的编译工具"; fi
-  mv "$TMP/goroot/go" "$STATE/go" || die "放不下编译工具"
+  rm -rf "$STATE/go.prev"
+  if [ -d "$STATE/go" ]; then mv "$STATE/go" "$STATE/go.prev" || die "换不了旧的编译工具"; fi
+  if ! mv "$TMP/goroot/go" "$STATE/go"; then
+    [ -d "$STATE/go.prev" ] && mv "$STATE/go.prev" "$STATE/go"
+    die "放不下编译工具"
+  fi
+  rm -rf "$STATE/go.prev"
   GO="$STATE/go/bin/go"
 fi
 
@@ -89,12 +95,10 @@ REPO=$(git -C "$ROOT" remote get-url origin 2>/dev/null || true)
 ARGS=()
 [ -n "$REPO" ] && ARGS+=(--repo "$REPO")
 [ -n "$INVITE" ] && ARGS+=(--invite "$INVITE")
-# 邀请过期、这台已经是别人的帮手、正在干活等，在这里就报出来（只检查，不改设置）
-"$TMP/hivelan" init --check ${ARGS[@]+"${ARGS[@]}"} || die "检查没通过（原因见上）。原来的 HiveLAN 没有动。"
 
-# ---------- 3. 备份 → 停 → 换 → 启动 → 确认；换之后出错就恢复 ----------
+# ---------- 3. 备份 → 检查 → 停 → 换 → 启动 → 确认；换之后出错就恢复 ----------
 BK="$STATE/install-backup-$(date +%Y%m%d-%H%M%S)"
-mkdir -p "$BK" || die "建不了备份文件夹"
+mkdir -p "$BK" && chmod 700 "$BK" || die "建不了备份文件夹"
 HAD_OLD=0
 if [ -x "$HV" ]; then
   cp -p "$HV" "$BK/hivelan" || die "备份原来的程序失败，没有继续"
@@ -103,12 +107,16 @@ fi
 if [ -f "$STATE/config.json" ]; then
   cp -p "$STATE/config.json" "$BK/config.json" || die "备份原来的设置失败，没有继续"
 fi
+# 邀请过期、这台已经是别人的帮手、正在干活等，在这里就报出来（只检查，不改设置）
+"$TMP/hivelan" init --check ${ARGS[@]+"${ARGS[@]}"} || die "检查没通过（原因见上）。原来的 HiveLAN 没有动。"
 
 PORT=$(sed -n 's/.*"web_port": *\([0-9][0-9]*\).*/\1/p' "$STATE/config.json" 2>/dev/null | head -1)
 PORT=${PORT:-7788}
 port_busy() { nc -z 127.0.0.1 "$PORT" >/dev/null 2>&1; }
 wait_port_free() { for _ in $(seq 1 40); do port_busy || return 0; sleep 0.5; done; return 1; }
-running_build() { "$HV" status -json 2>/dev/null | sed -n 's/.*"build": *"\([^"]*\)".*/\1/p' | head -1; }
+running_build() { "$HV" status -build 2>/dev/null | head -1; }
+WAS_RUNNING=0
+port_busy && WAS_RUNNING=1 # 原来在运行吗？恢复时按原样：原来停着的不替你启动
 
 restore() {
   say "安装没完成，正在恢复原来的 HiveLAN…"
@@ -124,14 +132,17 @@ restore() {
   if [ -f "$BK/config.json" ]; then
     { cp -p "$BK/config.json" "$STATE/.config.restore" && mv "$STATE/.config.restore" "$STATE/config.json"; } || ok=0
   fi
-  if [ "$ok" = 1 ] && [ "$HAD_OLD" = 1 ]; then
+  if [ "$ok" = 1 ] && [ "$HAD_OLD" = 1 ] && [ "$WAS_RUNNING" = 0 ]; then
+    say "已恢复原来的程序和设置（原来就没在运行，保持停止）。"
+  elif [ "$ok" = 1 ] && [ "$HAD_OLD" = 1 ]; then
     if "$HV" up >/dev/null 2>&1; then
       say "已恢复原来的版本，照常运行。"
     else
       say "原来的程序和设置已放回，但启动没成功：在终端运行 hivelan up 试试。"
     fi
   elif [ "$ok" = 1 ]; then
-    say "已停下新装的程序（这台原来没有 HiveLAN）。"
+    rm -f "$HV"
+    say "已停下并移除新装的程序（这台原来没有 HiveLAN）。"
   else
     say "恢复失败：原来的程序和设置都在 ${BK/#$HOME/~}/，没有删。"
   fi
@@ -140,7 +151,7 @@ restore() {
 
 if [ "$HAD_OLD" = 1 ]; then "$HV" down >/dev/null 2>&1; fi
 if ! wait_port_free; then
-  [ "$HAD_OLD" = 1 ] && "$HV" up >/dev/null 2>&1
+  [ "$HAD_OLD" = 1 ] && [ "$WAS_RUNNING" = 1 ] && "$HV" up >/dev/null 2>&1
   die "端口 ${PORT} 还被占着（旧的 HiveLAN 没停下来，或别的程序在用）。没有做任何改动。"
 fi
 
@@ -164,10 +175,11 @@ ls -1d "$STATE"/install-backup-* 2>/dev/null | sort -r | tail -n +4 | while read
 put_skill() { mkdir -p "$1/hivelan" && cp "$ROOT/SKILL.md" "$1/hivelan/SKILL.md" && say "已放好说明书：${1/#$HOME/~}/hivelan"; }
 if [ -d "$HOME/.claude" ]; then put_skill "$HOME/.claude/skills" || say "（Claude 的说明书没放上，不影响使用）"; fi
 if [ -d "$HOME/.codex" ] || [ -d "$HOME/.agents" ]; then
-  put_skill "$HOME/.agents/skills" || say "（Codex 的说明书没放上，不影响使用）"
-  # 老版本还放过一份在 ~/.codex/skills：Codex 会读到两份，把我们放的那份移到废纸篓
+  # 老版本还放过一份在 ~/.codex/skills：Codex 会读到两份。新的放好、核对无误后，才把旧的那份移到废纸篓
   OLDSK="$HOME/.codex/skills/hivelan"
-  if [ -f "$OLDSK/SKILL.md" ] && grep -q '^name: hivelan' "$OLDSK/SKILL.md"; then
+  if ! put_skill "$HOME/.agents/skills" || ! cmp -s "$ROOT/SKILL.md" "$HOME/.agents/skills/hivelan/SKILL.md"; then
+    say "（Codex 的说明书没放上，不影响使用）"
+  elif [ -f "$OLDSK/SKILL.md" ] && grep -q '^name: hivelan' "$OLDSK/SKILL.md"; then
     mv "$OLDSK" "$HOME/.Trash/hivelan-skill-$(date +%Y%m%d%H%M%S)" 2>/dev/null && say "已移走旧位置的说明书（在废纸篓里）"
   fi
 fi

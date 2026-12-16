@@ -34,7 +34,7 @@ var mcpTools = []map[string]any{
 		"name": "hivelan_dispatch",
 		"description": "Run a task with a coding agent on ANOTHER of the user's computers. Use it when the user asks to run something elsewhere, to offload heavy or long work, or to get an independent second opinion.\n" +
 			"- The remote agent sees nothing from this conversation or this computer. Write a complete, self-contained prompt.\n" +
-			"- Where it works: a fresh empty folder by default; 'repo' (+ optional 'commit') to clone a git repository at an exact version; or 'project' for a folder the other computer has registered. Uncommitted local changes are NOT sent: commit and push first if they matter, and say so to the user.\n" +
+			"- Where it works: a fresh empty folder by default; 'repo' (+ optional 'commit') to clone a git repository at an exact version; or 'project' for a folder the other computer has registered. Uncommitted local changes are NOT sent: if they matter, tell the user and ask before you commit or push anything.\n" +
 			"- mode='review' asks for an independent read-only judgment. In review mode pass only the original question and materials. NEVER include your own conclusion, expected answer or opinion in the prompt, or the review is no longer independent.\n" +
 			"- computer='auto' (default) picks the least busy OTHER computer and never silently falls back to this one.\n" +
 			"Returns a job id immediately. Then call hivelan_job until the status is done/failed/canceled.",
@@ -103,7 +103,7 @@ func mcpHandle(req rpcReq) (any, map[string]any) {
 			"protocolVersion": p.ProtocolVersion,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "hivelan", "version": version},
-			"instructions":    "HiveLAN connects the user's own computers. Dispatch only when the user asks for it or clearly benefits (heavy/long work elsewhere, independent review). Remote agents see nothing from here: give complete prompts. After dispatching, poll hivelan_job; never re-dispatch a running job.",
+			"instructions":    "HiveLAN connects the user's own computers. Dispatch only when the user asks for it, or after asking the user first. Remote agents see nothing from here: give complete prompts. After dispatching, poll hivelan_job; never re-dispatch a running job.",
 		}, nil
 	case "ping":
 		return map[string]any{}, nil
@@ -131,7 +131,7 @@ func insideJob() bool {
 	if os.Getenv("HIVELAN_JOB") != "" {
 		return true
 	}
-	cfg, err := loadConfig()
+	cfg, err := loadConfigOpt(false)
 	if err != nil {
 		return false
 	}

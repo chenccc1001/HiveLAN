@@ -17,7 +17,7 @@ import (
 )
 
 var (
-	version = "0.6.0-dev"
+	version = "0.6.1-dev"
 	build   = "dev" // 安装脚本编译时填上（源码版本 + 时间），用来确认"跑起来的就是刚装的那个"
 )
 
@@ -119,6 +119,7 @@ type statusResp struct {
 	Net       NetStatus       `json:"net"`
 	Name      string          `json:"name"`
 	Version   string          `json:"version"`
+	Build     string          `json:"build"`
 	Computers []Computer      `json:"computers"`
 	Paused    bool            `json:"paused"`
 	Role      string          `json:"role"`
@@ -226,8 +227,17 @@ func cmdDown() error {
 func cmdStatus(args []string) error {
 	fs := flag.NewFlagSet("status", flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "输出 JSON（给 agent 用）")
+	onlyBuild := fs.Bool("build", false, "只打印正在运行的后台的编译编号（安装脚本用）")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *onlyBuild {
+		s, err := getStatus()
+		if err != nil {
+			return err
+		}
+		fmt.Println(s.Build)
+		return nil
 	}
 	if *asJSON {
 		c, err := newLocalClient()
@@ -396,7 +406,7 @@ func cmdUnpair() error {
 			return err
 		}
 	} else {
-		if cfg, err := loadConfig(); err == nil && portBusy(cfg.WebPort) {
+		if cfg, err := loadConfigOpt(false); err == nil && portBusy(cfg.WebPort) {
 			return errors.New("HiveLAN 后台好像还在运行但没有回应：先运行 hivelan down，再运行 hivelan unpair")
 		}
 		cfg, err := loadConfig()

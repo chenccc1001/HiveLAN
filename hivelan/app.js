@@ -10,11 +10,18 @@ const KEY = sessionStorage.getItem("hivelan_k") || "";
 const api = (p, opt = {}) =>
   fetch(p, { ...opt, credentials: "same-origin", headers: { "X-HiveLAN-UI": KEY, "Content-Type": "application/json" } }).then(async (r) => {
     const j = await r.json().catch(() => ({}));
-    if (r.status === 401) throw new Error("页面过期了：在终端运行 hivelan open 重新打开");
+    if (r.status === 401) { expired(); throw new Error("页面过期了：在终端运行 hivelan open 重新打开"); }
     if (!r.ok) throw new Error(j.error || r.statusText);
     return j;
   });
 const post = (p, body) => api(p, { method: "POST", body: JSON.stringify(body || {}) });
+// 页面过期：马上清掉屏幕上的邀请、验证码等，停止刷新
+let dead = false;
+function expired() {
+  if (dead) return;
+  dead = true;
+  document.body.innerHTML = '<div style="max-width:520px;margin:80px auto;font:15px -apple-system,sans-serif;line-height:1.7"><h2>页面过期了</h2><p>为了安全，这个页面已经清空。在终端运行 <code>hivelan open</code> 重新打开（或对你的 AI 说"打开 HiveLAN 网页"）。</p></div>';
+}
 
 // 安全的模板：${} 里的内容自动转义；raw() 包着的是本页自己生成的 HTML
 class Raw { constructor(s) { this.s = s; } }
@@ -53,6 +60,7 @@ const ICON = {
 // ---------- 状态 ----------
 let S = null;          // /api/status
 let P = { active: false }; // /api/pair
+let startErr = "";      // 新建邀请失败的原因（重画后也还在）
 let loginErr = null;   // 第 3 步：替那台登录 Codex 出错时 {agent, err}（成功的网址和验证码由后台保存在 P.login）
 let celebrated = "";   // 已经为哪次加电脑撒过彩纸
 const seen = new Set(); // 左侧已经出现过的电脑（新来的播放动画）
@@ -87,12 +95,12 @@ function pcCard(c, roleName) {
   const sub = !c.online ? "不在线" : i ? `${i.os || ""}${c.self ? " · 这台" : c.latency_ms ? ` · ${c.latency_ms} 毫秒` : ""}` : c.error || "";
   let body = html``;
   if (c.online && i && (c.self || (c.member && i.trusts_you))) {
-    const load = (i.load1 / Math.max(1, i.cpus)) * 100;
-    const hiveCPU = Math.min(load, i.hive_cpu || 0);
+    const load = (i.load1 / Math.max(1, i.cpus)) * 100; // 系统负载（不能和进程 CPU 相减，分开显示）
+    const hiveCPU = i.hive_cpu || 0;
     const hiveMem = i.mem_total_gb ? ((i.hive_mem_gb || 0) / i.mem_total_gb) * 100 : 0;
     const ag = (i.agents || []).filter((a) => a.installed);
     body = html`<div class="chips">${ag.length ? ag.map((a) => html`<span class="chip ${ready(a) ? "ok" : ""}">${AGN[a.name] || a.name}${ready(a) ? "" : !a.allowed ? " 不开放" : a.logged_in === "no" ? " 没登录" : " 登录未确认"}</span>`) : html`<span class="chip">没有 AI</span>`}</div>
-      ${meter("CPU 负载", hiveCPU, load - hiveCPU, `${i.cpus} 核`)}
+      ${meter("CPU 负载", 0, load, `${i.cpus} 核${hiveCPU >= 1 ? ` · 派的活约占 ${Math.round(hiveCPU)}%` : ""}`)}
       ${meter("内存（含显存，估算）", hiveMem, i.mem_used_pct - hiveMem, `${i.mem_total_gb} GB`)}
       ${i.paused ? html`<div class="hint" style="margin-top:6px">暂停接活中</div>` : ""}`;
   } else if (c.online && i) {
@@ -159,9 +167,9 @@ function markers() {
 }
 // ---------- 右：步骤 ----------
 const STEPS = [
-  { t: "在那台电脑上装好 HiveLAN", where: "there", why: html`为了：让它能<b>接你派的活</b>。这是唯一一步要去那台电脑上做的。` },
+  { t: "在那台电脑上装好 HiveLAN", where: "there", why: html`为了：让它能<b>接你派的活</b>。一般只有这一步要去那台电脑上做。` },
   { t: "让它加入你的网络", where: "here", why: html`为了：两台电脑能<b>安全地找到对方</b>（全程加密；连不上直连时走加密中转，中转方看不到内容）。` },
-  { t: "登录它上面的 AI", where: "here", why: html`为了：它用<b>自己的 Codex / Claude 额度</b>干活，不占这台的。` },
+  { t: "登录它上面的 AI", where: "here", why: html`为了：它用<b>它上面登录的 Codex / Claude</b> 干活。` },
   { t: "试跑一个小活", where: "auto", why: html`为了：<b>亲眼确认</b>一切都通了。` },
 ];
 const whereTag = (w) => w === "there" ? html`<span class="where there">在那台电脑上</span>` : w === "here" ? html`<span class="where here">在这台上点</span>` : html`<span class="where here">自动</span>`;
@@ -176,6 +184,7 @@ function curStep() {
   if (!agentsOK() && !P.test) return 3;
   return 4;
 }
+const minsLeft = () => Math.max(0, Math.ceil((new Date(P.expires).getTime() - Date.now()) / 60000));
 const waitedLong = () => P.created && Date.now() - new Date(P.created).getTime() > 90 * 1000;
 function helperCount() { return groups().helpers.length; }
 function headline() {
@@ -193,12 +202,13 @@ function stepBody(k) {
       打开「终端」，粘贴这一行回车：<div class="copy" style="margin-top:6px"><code>${P.cmd}</code><button class="btn sm ghost" data-copy="${P.cmd}">复制</button></div></details>
     <div class="wait"><div class="spin"></div><span>正在等它出现…（在同一个 Wi-Fi 会自动发现）</span></div>
     ${waitedLong() ? html`<div class="hint">装好了但这里一直没反应（比如两台不在同一个 Wi-Fi）？在那台电脑上打开 HiveLAN 网页（或让它的 AI 运行 <code>hivelan status</code>），把里面的<b>登录链接</b>拿到这台的浏览器里打开，用同一个账号登录。</div>` : ""}
-    <div class="hint">邀请 30 分钟内有效，只能用一次 · <button class="link" data-act="cancel">先不加了</button></div>`;
+    <div class="hint">邀请还有 ${minsLeft()} 分钟有效，只能用一次 · <button class="link" data-act="cancel">先不加了</button></div>`;
   if (k === 1) return html`
     <div class="found">✓ 发现了「${P.found.name}」</div>
     <a class="btn" href="${P.found.auth_url}" target="_blank" rel="noopener noreferrer">在这台电脑上打开授权页</a>
     <div class="hint">用和这台<b>同一个账号</b>登录，点「Connect / 连接」。登录完会自动往下走。</div>
-    <div class="wait"><div class="spin"></div><span>等它上线…</span></div>`;
+    <div class="wait"><div class="spin"></div><span>等它上线…</span></div>
+    <div class="hint"><button class="link" data-act="cancel">先不加了</button></div>`;
   if (k === 2) {
     const c = pairedComputer();
     if (!pairedReady()) return html`<div class="wait"><div class="spin"></div><span>正在和「${nameById(P.paired.id, P.paired.name)}」握手…</span></div>`;
@@ -228,7 +238,9 @@ function stepBody(k) {
       <div class="${got ? "on" : ""}">拿回结果${got ? "：" + (t.result || "").slice(0, 60) : ""}</div></div>
       ${st === "wrong" ? html`<div class="err">它回了，但答案不对。可能是 AI 没登录好或出了错。</div><button class="btn sm" data-act="retest" data-agent="${t.agent || ""}">再试一次</button>` : ""}
       ${st === "failed" ? html`<div class="err">没跑通：${t.error || "失败"}</div><button class="btn sm" data-act="retest" data-agent="${t.agent || ""}">再试一次</button>` : ""}
-      ${!t || st === "queued" ? html`<div class="wait"><div class="spin"></div><span>正在派…</span></div>` : ""}`;
+      ${!t || st === "queued" ? html`<div class="wait"><div class="spin"></div><span>正在派…</span></div>` : ""}
+      ${st === "unknown" ? html`<div class="wait"><div class="spin"></div><span>暂时查不到进度（${t.error || "那台电脑没回应"}），会自动再查</span></div>` : ""}
+      <div class="hint"><button class="link" data-act="cancel">先到这里</button></div>`;
   }
   return html``;
 }
@@ -242,12 +254,18 @@ function rightView() {
   const h = headline();
   if (!P.active) {
     return html`<div class="steps">
-      <div class="step active"><button class="circ go" data-act="start" title="开始">✓</button>
+      <div class="step active"><span class="circ">＋</span>
         <div style="flex:1"><div class="t big">${h.q}</div><div class="why" style="margin-top:4px">${h.s}</div>
-        <div class="body"><div class="hint">一共 <b>4 步</b>，大约 3 分钟。只有第 1 步要去那台电脑上，后面都在这台点。</div>
-        <div class="hint">👈 点左边的 ✓ 开始</div><span class="err" id="startErr"></span></div></div></div>
+        <div class="body"><button class="btn honey" data-act="start" style="font-size:15px;padding:12px 22px">${helperCount() ? "再加一台帮手电脑" : "添加第一台帮手电脑"}</button>
+        <div class="hint" style="margin-top:8px">一共 <b>4 步</b>，大约 3 分钟。一般只有第 1 步要去那台电脑上，后面都在这台点。</div>
+        ${startErr ? html`<div class="err">${startErr}</div>` : ""}</div></div></div>
       ${STEPS.map((s, k) => html`<div class="step todo"><span class="circ">${k + 1}</span><div style="flex:1"><div class="t">${s.t}${whereTag(s.where)}</div><div class="why">${s.why}</div></div></div>`)}
     </div>`;
+  }
+  if (!P.paired && P.expires && Date.now() > new Date(P.expires).getTime()) {
+    return html`<div class="steps"><div class="step active"><span class="circ">!</span><div style="flex:1">
+      <div class="t big">邀请过期了</div><div class="why" style="margin-top:4px">为了安全，邀请 30 分钟后作废。点下面重新生成一句，再发给那台电脑的 AI。</div>
+      <div class="body"><button class="btn honey" data-act="start">重新生成</button> <button class="link" data-act="cancel">先不加了</button></div></div></div></div>`;
   }
   const cur = curStep();
   return html`<div class="progress"><div class="track"><div class="fill" style="width:${((cur - 1) / 4) * 100}%"></div></div><span>第 ${cur} / 4 步</span></div>
@@ -287,7 +305,8 @@ function loginView(net) {
 function helperView() {
   const { main } = groups();
   const net = S.net;
-  if (net.state === "error") return loginView(net); // 网络坏了先说网络，别显示"已连上"
+  if (net.state !== "running" && S.main_id) return loginView(net); // 网络没好（出错、要重新登录、正在连）先说网络，别显示"已连上"
+  if (net.state === "error") return loginView(net);
   if (S.main_id) return html`<div class="done-card"><div class="big"><span style="color:#1fa971">✓</span> 这台是帮手电脑</div>
     <div class="hint">已经连上指挥电脑「${main ? nameOf(main) : "指挥电脑"}」。这台不用做任何事——回到指挥电脑，对 Codex / Claude 说话就行。</div>
     ${main && main.online === false ? html`<div class="hint">指挥电脑现在不在线，开机后会自动连上。</div>` : ""}</div>`;
@@ -320,6 +339,7 @@ async function autoActions() {
 const openJobs = new Set();
 const jobPath = (j) => `/api/jobs/${encodeURIComponent(j.computer_id || "local")}/${encodeURIComponent(j.id)}`;
 async function refreshJobs() {
+  if (dead) return;
   try {
     const js = (await api("/api/jobs")) || [];
     const box = $("jobs");
@@ -376,6 +396,8 @@ function renderForm() {
     put($("groupList"), (S.helpers || []).length ? html`${S.helpers.map((h) => html`<div class="row"><span>${nameById(h.id, h.name)}</span><button class="btn ghost sm" data-act="removeHelper" data-id="${h.id}" data-name="${nameById(h.id, h.name)}">移除</button></div>`)}` : html`还没有。`);
   }
   $("adv").hidden = S.role !== "main";
+  $("acceptSettings").hidden = S.role === "main"; // 指挥电脑不接活：不显示接活的设置
+  $("meshPending").textContent = S.group_pending ? `还有 ${S.group_pending} 台帮手没同步这个设置（不在线的上线后自动同步）` : "";
   $("meshBtn").textContent = S.mesh ? "关掉" : "打开";
   $("meshBtn").dataset.on = S.mesh ? "1" : "";
   const ps = Object.entries(S.projects || {});
@@ -418,16 +440,16 @@ document.addEventListener("click", async (e) => {
   const d = t.dataset;
   if (d.copy) return copy(d.copy);
   try {
-    if (d.act === "start") { P = await post("/api/pair/new"); loginErr = null; renderAll(); }
-    if (d.act === "cancel") { await post("/api/pair/cancel"); P = { active: false }; renderAll(); }
+    if (d.act === "start") { startErr = ""; P = await post("/api/pair/new"); loginErr = null; renderAll(); }
+    if (d.act === "cancel") { await post("/api/pair/cancel", { sid: P.sid }); P = { active: false }; renderAll(); }
     if (d.act === "retest" || d.act === "trytest") {
       const c = pairedComputer(), ok = c && c.info ? (c.info.agents || []).filter(ready) : [];
       const agent = d.agent || (ok[0] && ok[0].name) || "codex";
-      t.disabled = true; P = await post("/api/pair/test", { after: P.attempt || 0, agent }); renderAll();
+      t.disabled = true; P = await post("/api/pair/test", { after: P.attempt || 0, agent, sid: P.sid }); renderAll();
     }
     if (d.act === "login") {
       t.disabled = true; t.textContent = "正在请那台电脑准备…"; loginErr = null;
-      try { await post("/api/pair/agent-login", { agent: d.agent }); P = await api("/api/pair"); }
+      try { await post("/api/pair/agent-login", { agent: d.agent, sid: P.sid }); P = await api("/api/pair"); }
       catch (err) { loginErr = { agent: d.agent, err: err.message }; }
       finally { rightKey = ""; renderAll(); }
     }
@@ -436,7 +458,7 @@ document.addEventListener("click", async (e) => {
     if (d.act === "unpair" && confirm("解除配对？这台会马上停止接指挥电脑的活。")) { await post("/api/unpair"); refresh(); }
     if (d.act === "unproject") { await post("/api/projects", { name: d.name, remove: true }); refresh(); }
   } catch (err) {
-    const se = $("startErr"); if (se && d.act === "start") se.textContent = err.message; else toast(err.message);
+    if (d.act === "start") startErr = err.message; else toast(err.message);
     rightKey = ""; renderAll(); // 出错后重画，按钮不会一直卡在"处理中"
   }
 });
@@ -455,6 +477,7 @@ function renderAll() {
   S._ready = true;
 }
 async function refresh() {
+  if (dead) return;
   try { S = await api("/api/status"); } catch (e) { $("who").textContent = "连不上 HiveLAN 后台：" + e.message; return; }
   try { P = await api("/api/pair"); } catch {}
   await autoActions();

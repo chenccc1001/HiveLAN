@@ -5,8 +5,8 @@
 <h3 align="center">Let your Codex / Claude Code hand work to your other computers.</h3>
 
 <p align="center">
-  The old MacBook, the iMac in the study, the GPU box in the lab — <b>put your idle machines to work for your AI agent.</b><br/>
-  No networking knowledge, no SSH, no open ports. <b>Tell your agent one sentence to install</b>, then 4 mostly automatic steps per computer.
+  The old MacBook, the iMac in the study, the Mac mini at the office — <b>put your idle machines to work for your AI agent.</b><br/>
+  No networking knowledge, no SSH, no router port forwarding. <b>Tell your agent one sentence to install</b>, then 4 mostly automatic steps per computer.
 </p>
 
 <p align="center">
@@ -45,15 +45,15 @@ Your agent follows [`SKILL.md`](SKILL.md): it builds and installs HiveLAN, then 
 3. **Here** — its AI is usually already signed in; if not, you can authorize Codex from this computer (Claude needs one sign-in on that computer).
 4. **Automatic** — a tiny test job runs; the step only turns green when the answer is correct.
 
-Then just talk to your agent: *"run this on a helper computer"*, *"have the GPU box train this"*, *"ask the other computer's Claude to review this independently"*.
+Then just talk to your agent: *"run this on a helper computer"*, *"run the full test suite on the iMac"*, *"ask the other computer's Claude to review this independently"*.
 
 ## How it fits together
 
 - The **main computer** only sends work — it never accepts jobs.
-- **Helpers** accept work only from the main computer. Removing a helper stops new jobs to it right away; an online helper is told immediately, an offline one when it comes back.
+- **Helpers** accept work only from the main computer. Removing (or pausing) a helper stops **new** jobs; an online helper is told right away, an offline one when it comes back. Jobs already running must be canceled separately.
 - Advanced setting (off by default): let helpers send work to each other — only needed if your commanding agent lives on a helper. See [the lightweight setup](docs/08-进阶-极致轻量.md) (Chinese).
 - Pairing uses a one-time, 30-minute invite that pairs exactly one computer, with mutual HMAC verification; the secret itself is not sent between computers — but **it is inside the sentence you copy**, so only give it to the new computer's agent.
-- A running remote job gets no permission to dispatch, re-pair or reconfigure HiveLAN. This is HiveLAN's own restriction, not OS-level isolation: what files the agent can touch depends on that computer's Codex / Claude settings.
+- Through HiveLAN's normal commands and APIs, a running remote job is blocked from dispatching, re-pairing or reconfiguring HiveLAN. This is HiveLAN's own restriction, not OS-level isolation: what files the agent can touch depends on that computer's Codex / Claude settings.
 - Networking is an embedded, open-source Tailscale node (tsnet): end-to-end encrypted, direct when possible, encrypted relay otherwise. HiveLAN has no server of its own.
 - Jobs run in fresh folders under `~/HiveLAN/jobs/`, registered project folders, or a git checkout of a given commit, using **that computer's own** Codex / Claude subscription.
 
