@@ -45,19 +45,244 @@ TMP="$(mktemp -d)" || die "建不了临时文件夹"
 
 # 同一时间只能有一个安装在跑（按要替换的程序加锁：用不同设置文件夹的两个安装也不会同时替换它）
 LOCK="$BIN/.hivelan-install.lock"
+trap 'rm -rf "$TMP"' EXIT
+# 文件永不删除。系统把锁绑定到这个打开的文件，进程被强制结束也会释放。
+# 先持有系统锁，才允许检查、回收旧目录锁；保留目录锁兼容旧安装器。
+exec 9>>"$BIN/.hivelan-install.flock" || die "无法打开安装锁"
+/usr/bin/perl -e 'open my $lock, ">&=9" or die; flock($lock, 6) or exit 1' ||
+  die "另一个 HiveLAN 安装可能正在进行。等它结束再试。"
 if ! mkdir "$LOCK" 2>/dev/null; then
-  # 强制退出不会触发 EXIT。只回收原安装进程已退出的锁。
-  owner=$(cat "$LOCK/pid" 2>/dev/null || true)
-  if ! [[ "$owner" =~ ^[1-9][0-9]*$ ]] || kill -0 "$owner" 2>/dev/null ||
-     ! mv "$LOCK/pid" "$TMP/previous" || ! rmdir "$LOCK" || ! mkdir "$LOCK"; then
-    rm -rf "$TMP"
-    die "另一个 HiveLAN 安装可能正在进行。等它结束再试。"
+  [ -d "$LOCK" ] && [ ! -L "$LOCK" ] || die "安装锁异常"
+  if [ -e "$LOCK/pid" ]; then
+    owner=$(cat "$LOCK/pid") || die "无法读取安装锁"
+    if [ -n "$owner" ] && { ! [[ "$owner" =~ ^[1-9][0-9]*$ ]] || kill -0 "$owner" 2>/dev/null; }; then
+      die "另一个 HiveLAN 安装可能正在进行。等它结束再试。"
+    fi
+    [ "$(cat "$LOCK/pid")" = "$owner" ] && rm "$LOCK/pid" || die "安装锁已变化"
   fi
+  rmdir "$LOCK" && mkdir "$LOCK" || die "无法安全回收安装锁"
 fi
 echo "$$" > "$LOCK/pid" || die "无法记录安装进程"
-cleanup() { rm -rf "$TMP"; rm -f "$LOCK/pid"; rmdir "$LOCK" 2>/dev/null; }
+cleanup() {
+  rm -rf "$TMP"
+  if [ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ]; then
+    rm "$LOCK/pid" && rmdir "$LOCK"
+  fi
+}
 trap cleanup EXIT
 
+init_install() {
+  local exe="$1"
+  shift
+  if [ -n "$INVITE" ]; then
+    printf '%s\n' "$INVITE" | "$exe" init "$@" --invite-stdin ${ARGS[@]+"${ARGS[@]}"}
+  else
+    "$exe" init "$@" ${ARGS[@]+"${ARGS[@]}"}
+  fi
+}
+PLIST="$HOME/Library/LaunchAgents/dev.hivelan.agent.plist"
+PORT=$(sed -n 's/.*"web_port": *\([0-9][0-9]*\).*/\1/p' "$STATE/config.json" 2>/dev/null | head -1)
+PORT=${PORT:-7788}
+port_busy() { nc -z 127.0.0.1 "$PORT" >/dev/null 2>&1; }
+wait_port_free() { for _ in $(seq 1 40); do port_busy || return 0; sleep 0.5; done; return 1; }
+status_field() { plutil -extract "$1" raw -o - - 2>/dev/null; }
+service_status() {
+  if [ -x "$BK/recovery" ]; then
+    "$CLIENT" status -json -service 2>/dev/null
+  else
+    "$CLIENT" status -json 2>/dev/null
+  fi
+}
+running_build() {
+  service_status | status_field build
+}
+unknown_state() { die "暂时确认不了 HiveLAN 是否在运行。没有替换程序，请稍等片刻再试，或先运行 ~/.local/bin/hivelan doctor 检查。"; }
+# 每次写入完整快照。只按行读取，不把阶段文件当作命令执行。
+stage() {
+  printf '%s\n' v2 "$1" "$BK" "$WAS_RUNNING" "$OLD_ROLE" "$OLD_BUILD" "$HAD_OLD" "$HAD_CFG" "$MAINT" "$BUILD" "$EXPECTED" > "$STAGE.tmp" &&
+    mv -f "$STAGE.tmp" "$STAGE" || return 1
+  PHASE="$1"
+}
+
+# 只卸载本次安装启动、尚未解除维护的实例。没有匹配的证据就原地保留。
+own_service() {
+  local details="$1"
+  printf '%s\n' "$details" | awk -v path="$HV" -v tag="--install=$BUILD" '
+    { sub(/^[[:space:]]+/, "") }
+    $0 == "program = " path { program = 1 }
+    $0 == tag { matched = 1 }
+    END { exit !(program && matched) }'
+}
+
+stop_pending() {
+  local details rc pid
+  [ "$(cat "$PENDING")" = "$BUILD" ] || return 1
+  details=$(launchctl print "$TARGET" 2>/dev/null)
+  rc=$?
+  if [ "$rc" = 0 ]; then
+    own_service "$details" || return 1
+    pid=$(printf '%s\n' "$details" | awk '$1=="pid" && $2=="=" {print $3; exit}')
+    [ -z "$pid" ] || [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
+    launchctl bootout "$TARGET" || return 1
+    for _ in $(seq 1 40); do
+      launchctl print "$TARGET" >/dev/null 2>&1
+      rc=$?
+      if [ "$rc" = 113 ] && { [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; }; then break; fi
+      sleep 0.5
+    done
+    [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null || return 1
+  fi
+  [ "$rc" = 113 ] && wait_port_free || return 1
+  if [ -f "$PLIST" ]; then
+    grep -Fq -- "<string>--install=$BUILD</string>" "$PLIST" || return 1
+    rm -f "$PLIST" || return 1
+  fi
+}
+
+verify_new() {
+  local status details pid
+  details=$(launchctl print "$TARGET" 2>/dev/null) && own_service "$details" || return 1
+  status=$(service_status) || return 1
+  if [ ! -x "$BK/recovery" ]; then
+    # 上个安装器没有保留客户端，旧版状态也没有实例字段。
+    pid=$(printf '%s\n' "$details" | awk '$1=="pid" && $2=="=" {print $3; exit}')
+    [[ "$pid" =~ ^[1-9][0-9]*$ ]] &&
+      /usr/sbin/lsof -nP -a -p "$pid" "-iTCP@127.0.0.1:$PORT" -sTCP:LISTEN -Fp | grep -qx "p$pid" || return 1
+  fi
+  [ "$(printf '%s' "$status" | status_field build)" = "$BUILD" ] &&
+    [ "$(printf '%s' "$status" | status_field role)" = "$EXPECTED" ] &&
+    [ "$(printf '%s' "$status" | status_field maintenance)" = "$1" ]
+}
+
+restart_old() {
+  local status
+  if [ -f "$BK/agent.plist" ]; then
+    cp -p "$BK/agent.plist" "$PLIST" || return 1
+    # 停机命令可能在卸载启动项之前或之后失败。只在尚未注册时恢复启动项。
+    if ! launchctl print "gui/$(id -u)/dev.hivelan.agent" >/dev/null 2>&1; then
+      launchctl bootstrap "gui/$(id -u)" "$PLIST" >/dev/null 2>&1 || return 1
+    fi
+  else
+    HIVELAN_INSTALL="$OLD_BUILD" "$HV" up >/dev/null 2>&1 || return 1
+  fi
+  for _ in $(seq 1 30); do
+    if status=$(service_status) && [ "$(printf '%s' "$status" | status_field build)" = "$OLD_BUILD" ] &&
+       [ "$(printf '%s' "$status" | status_field role)" = "$OLD_ROLE" ]; then
+      say "已恢复原来的版本，电脑的角色也和原来一样，照常运行。"
+      return 0
+    fi
+    sleep 0.5
+  done
+  return 1
+}
+
+restore() {
+  say "安装没完成，正在恢复原来的 HiveLAN…"
+  if [ "$PHASE" = starting ]; then
+    stop_pending || return 1
+    stage replacing || return 1
+  fi
+  if [ "$PHASE" = replacing ]; then
+    launchctl print "$TARGET" >/dev/null 2>&1
+    [ "$?" = 113 ] && wait_port_free || return 1
+    if [ "$HAD_OLD" = 1 ]; then
+      cp -p "$BK/hivelan" "$BIN/.hivelan.restore" && mv "$BIN/.hivelan.restore" "$HV" || return 1
+    else
+      rm -f "$HV" || return 1
+    fi
+    if [ "$HAD_CFG" = 1 ]; then
+      cp -p "$BK/config.json" "$STATE/.config.restore" && mv "$STATE/.config.restore" "$STATE/config.json" || return 1
+    elif [ -f "$STATE/config.json" ]; then
+      mv "$STATE/config.json" "$BK/config.json.new-from-failed-install" || return 1
+    fi
+    stage restarting || return 1
+  fi
+  if [ "$PHASE" = restarting ]; then rm -f "$PENDING" || return 1; fi
+  if [ "$WAS_RUNNING" = 1 ]; then
+    case "$PHASE" in
+      stopping|restarting) restart_old || return 1 ;;
+    esac
+    if [ "$MAINT" = 1 ]; then
+      [ "$(running_build)" = "$OLD_BUILD" ] && "$CLIENT" maintenance off || return 1
+    fi
+    if [ "$PHASE" = stopping ] && [ -f "$BK/resume-legacy" ]; then
+      [ "$(running_build)" = "$OLD_BUILD" ] && "$CLIENT" maintenance resume-legacy || return 1
+    fi
+  else
+    say "已恢复到安装前的停止状态。"
+  fi
+}
+
+# 写下 verified 后才允许解除维护。此后可能已经接活，不能再按未验收实例回滚。
+complete_stage() {
+  if [ "$PHASE" = installed ]; then
+    rm -f "$PENDING" || return 1
+  elif [ "$PHASE" = verified ]; then
+    if [ -f "$PENDING" ]; then
+      [ "$(cat "$PENDING")" = "$BUILD" ] || return 1
+      if [ "${1:-}" = resume ] && ! verify_new true; then
+        stage starting || return 1
+        restore || return 1
+        rm -f "$STAGE" "$STAGE.tmp" || return 1
+        rm -f "$BK/recovery"
+        return 0
+      fi
+      rm "$PENDING" || return 1
+    fi
+    if ! verify_new false; then
+      if verify_new true; then
+        "$CLIENT" maintenance off && verify_new false || return 1
+      else
+        # 验收后用户已经正常停机，不能再次启动或回滚已经接过活的版本。
+        launchctl print "$TARGET" >/dev/null 2>&1
+        [ "$?" = 113 ] && [ ! -e "$PLIST" ] && command -v nc >/dev/null && ! port_busy &&
+          [ "$("$HV" version -build | awk '{print $NF}')" = "$BUILD" ] &&
+          [ "$(status_field role < "$STATE/config.json")" = "$EXPECTED" ] &&
+          "$CLIENT" init --check || return 1
+      fi
+    fi
+  else
+    restore || return 1
+  fi
+  rm -f "$STAGE" "$STAGE.tmp" || return 1
+  rm -f "$BK/recovery"
+  rmdir "$BK" 2>/dev/null || true
+}
+
+resume_install() {
+  local format CLIENT BUILD EXPECTED BK PHASE WAS_RUNNING OLD_ROLE OLD_BUILD HAD_OLD HAD_CFG MAINT
+  {
+    IFS= read -r format && IFS= read -r PHASE && IFS= read -r BK && IFS= read -r WAS_RUNNING &&
+    IFS= read -r OLD_ROLE && IFS= read -r OLD_BUILD && IFS= read -r HAD_OLD && IFS= read -r HAD_CFG &&
+    IFS= read -r MAINT && IFS= read -r BUILD && IFS= read -r EXPECTED
+  } < "$STAGE" || return 1
+  [ "$format" = v2 ] && [ "$(dirname "$BK")" = "$STATE" ] && [ -d "$BK" ] && [ ! -L "$BK" ] &&
+    [[ "$(basename "$BK")" =~ ^install-backup-[0-9-]+[.][a-zA-Z0-9]+$ ]] &&
+    [[ "$WAS_RUNNING$HAD_OLD$HAD_CFG$MAINT" =~ ^[01]{4}$ ]] &&
+    [[ "$BUILD" =~ ^[a-zA-Z0-9-]+$ ]] && [[ "$EXPECTED" =~ ^(main|helper)$ ]] || return 1
+  if [ "$WAS_RUNNING" = 1 ]; then
+    [ "$HAD_OLD$HAD_CFG" = 11 ] && [ -n "$OLD_BUILD" ] || return 1
+  fi
+  case "$PHASE" in
+    stopping|replacing|starting|restarting)
+      if [ "$HAD_OLD" = 1 ]; then [ -x "$BK/hivelan" ] || return 1; else [ ! -e "$BK/hivelan" ] || return 1; fi
+      if [ "$HAD_CFG" = 1 ]; then [ -f "$BK/config.json" ] || return 1; else [ ! -e "$BK/config.json" ] || return 1; fi ;;
+  esac
+  CLIENT="$BK/recovery"
+  if [ ! -x "$CLIENT" ]; then CLIENT="$HV"; fi # 兼容没有保留恢复客户端的上个版本
+  export HIVELAN_INSTALL="$BUILD"
+  case "$PHASE" in
+    checking|backup|stopping|replacing|starting|restarting|verified|installed) complete_stage resume ;;
+    *) return 1 ;;
+  esac
+}
+
+if [ -e "$STAGE" ]; then
+  [ -f "$STAGE" ] || die "安装记录异常"
+  say "发现上次安装还没完成，正在核对进度…"
+  resume_install || die "无法安全恢复，请保留安装记录和备份，告诉 AI 帮你检查 HiveLAN。"
+fi
+[ ! -e "$PENDING" ] || die "发现没有安装记录的维护标记，请让 AI 帮你检查 HiveLAN。"
 # ---------- 1. 找一个够新的 Go（编译用） ----------
 NEED=$(sed -n 's/^go \([0-9.]*\).*/\1/p' "$ROOT/hivelan/go.mod" | head -1)
 [ -n "$NEED" ] || die "读不到 go.mod 要求的 Go 版本"
@@ -111,189 +336,9 @@ REPO=$(git -C "$ROOT" remote get-url origin 2>/dev/null || true)
 ARGS=()
 [ -n "$REPO" ] && ARGS+=(--repo "$REPO")
 # ---------- 3. 预检 → 暂停接活 → 备份 → 停机 → 换程序 → 确认 ----------
-init_install() {
-  local exe="$1"
-  shift
-  if [ -n "$INVITE" ]; then
-    printf '%s\n' "$INVITE" | "$exe" init "$@" --invite-stdin ${ARGS[@]+"${ARGS[@]}"}
-  else
-    "$exe" init "$@" ${ARGS[@]+"${ARGS[@]}"}
-  fi
-}
-PLIST="$HOME/Library/LaunchAgents/dev.hivelan.agent.plist"
-PORT=$(sed -n 's/.*"web_port": *\([0-9][0-9]*\).*/\1/p' "$STATE/config.json" 2>/dev/null | head -1)
-PORT=${PORT:-7788}
-port_busy() { nc -z 127.0.0.1 "$PORT" >/dev/null 2>&1; }
-wait_port_free() { for _ in $(seq 1 40); do port_busy || return 0; sleep 0.5; done; return 1; }
-status_field() { plutil -extract "$1" raw -o - - 2>/dev/null; }
-running_build() {
-  local value
-  if value=$("$HV" status -build 2>/dev/null) && [ -n "$value" ]; then
-    printf '%s\n' "$value"
-  else
-    "$TMP/hivelan" status -json 2>/dev/null | status_field build
-  fi
-}
-unknown_state() { die "暂时确认不了 HiveLAN 是否在运行。没有替换程序，请稍等片刻再试，或先运行 ~/.local/bin/hivelan doctor 检查。"; }
-# 每次写入完整快照。只按行读取，不把阶段文件当作命令执行。
-stage() {
-  printf '%s\n' v2 "$1" "$BK" "$WAS_RUNNING" "$OLD_ROLE" "$OLD_BUILD" "$HAD_OLD" "$HAD_CFG" "$MAINT" "$BUILD" "$EXPECTED" > "$STAGE.tmp" &&
-    mv -f "$STAGE.tmp" "$STAGE" || return 1
-  PHASE="$1"
-}
-
-# 只卸载本次安装启动、尚未解除维护的实例。没有匹配的证据就原地保留。
-own_service() {
-  local details="$1"
-  printf '%s\n' "$details" | awk -v path="$HV" -v tag="--install=$BUILD" '
-    { sub(/^[[:space:]]+/, "") }
-    $0 == "program = " path { program = 1 }
-    $0 == tag { matched = 1 }
-    END { exit !(program && matched) }'
-}
-
-stop_pending() {
-  local details rc pid
-  [ "$(cat "$PENDING")" = "$BUILD" ] || return 1
-  details=$(launchctl print "$TARGET" 2>/dev/null)
-  rc=$?
-  if [ "$rc" = 0 ]; then
-    own_service "$details" || return 1
-    pid=$(printf '%s\n' "$details" | awk '$1=="pid" && $2=="=" {print $3; exit}')
-    [ -z "$pid" ] || [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
-    launchctl bootout "$TARGET" || return 1
-    for _ in $(seq 1 40); do
-      launchctl print "$TARGET" >/dev/null 2>&1
-      rc=$?
-      if [ "$rc" = 113 ] && { [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; }; then break; fi
-      sleep 0.5
-    done
-    [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null || return 1
-  fi
-  [ "$rc" = 113 ] && wait_port_free || return 1
-  if [ -f "$PLIST" ]; then
-    grep -Fq -- "<string>--install=$BUILD</string>" "$PLIST" || return 1
-    rm -f "$PLIST" || return 1
-  fi
-}
-
-verify_new() {
-  local status details
-  details=$(launchctl print "$TARGET" 2>/dev/null) && own_service "$details" || return 1
-  status=$("$TMP/hivelan" status -json 2>/dev/null) || return 1
-  [ "$(printf '%s' "$status" | status_field build)" = "$BUILD" ] &&
-    [ "$(printf '%s' "$status" | status_field role)" = "$EXPECTED" ] &&
-    [ "$(printf '%s' "$status" | status_field maintenance)" = "$1" ]
-}
-
-restart_old() {
-  local actual_build actual_role
-  if [ -f "$BK/agent.plist" ]; then
-    cp -p "$BK/agent.plist" "$PLIST" || return 1
-    # 停机命令可能在卸载启动项之前或之后失败。只在尚未注册时恢复启动项。
-    if ! launchctl print "gui/$(id -u)/dev.hivelan.agent" >/dev/null 2>&1; then
-      launchctl bootstrap "gui/$(id -u)" "$PLIST" >/dev/null 2>&1 || return 1
-    fi
-  else
-    "$HV" up >/dev/null 2>&1 || return 1
-  fi
-  for _ in $(seq 1 30); do
-    if actual_build=$(running_build) && [ "$actual_build" = "$OLD_BUILD" ] &&
-       actual_role=$("$TMP/hivelan" status -json 2>/dev/null | status_field role) && [ "$actual_role" = "$OLD_ROLE" ]; then
-      say "已恢复原来的版本，电脑的角色也和原来一样，照常运行。"
-      return 0
-    fi
-    sleep 0.5
-  done
-  return 1
-}
-
-restore() {
-  say "安装没完成，正在恢复原来的 HiveLAN…"
-  if [ "$PHASE" = starting ]; then
-    stop_pending || return 1
-    stage replacing || return 1
-  fi
-  if [ "$PHASE" = replacing ]; then
-    launchctl print "$TARGET" >/dev/null 2>&1
-    [ "$?" = 113 ] && wait_port_free || return 1
-    rm -f "$PENDING" || return 1
-    if [ "$HAD_OLD" = 1 ]; then
-      cp -p "$BK/hivelan" "$BIN/.hivelan.restore" && mv "$BIN/.hivelan.restore" "$HV" || return 1
-    else
-      rm -f "$HV" || return 1
-    fi
-    if [ "$HAD_CFG" = 1 ]; then
-      cp -p "$BK/config.json" "$STATE/.config.restore" && mv "$STATE/.config.restore" "$STATE/config.json" || return 1
-    elif [ -f "$STATE/config.json" ]; then
-      mv "$STATE/config.json" "$BK/config.json.new-from-failed-install" || return 1
-    fi
-    stage restarting || return 1
-  fi
-  if [ "$WAS_RUNNING" = 1 ]; then
-    case "$PHASE" in
-      stopping|restarting) restart_old || return 1 ;;
-    esac
-    if [ "$MAINT" = 1 ]; then
-      [ "$(running_build)" = "$OLD_BUILD" ] && "$TMP/hivelan" maintenance off || return 1
-    fi
-  else
-    say "已恢复到安装前的停止状态。"
-  fi
-}
-
-# 写下 verified 后才允许解除维护。此后可能已经接活，不能再按未验收实例回滚。
-complete_stage() {
-  if [ "$PHASE" = verified ]; then
-    if [ -f "$PENDING" ]; then
-      [ "$(cat "$PENDING")" = "$BUILD" ] || return 1
-      if [ "${1:-}" = resume ] && ! verify_new true; then
-        stage starting || return 1
-        restore || return 1
-        rm -f "$STAGE" "$STAGE.tmp"
-        return $?
-      fi
-      rm "$PENDING" || return 1
-    fi
-    verify_new false || { verify_new true && "$TMP/hivelan" maintenance off && verify_new false; } || return 1
-  elif [ "$PHASE" != installed ]; then
-    restore || return 1
-  fi
-  rm -f "$STAGE" "$STAGE.tmp" || return 1
-  rmdir "$BK" 2>/dev/null || true
-}
-
-resume_install() {
-  local format BUILD EXPECTED BK PHASE WAS_RUNNING OLD_ROLE OLD_BUILD HAD_OLD HAD_CFG MAINT
-  {
-    IFS= read -r format && IFS= read -r PHASE && IFS= read -r BK && IFS= read -r WAS_RUNNING &&
-    IFS= read -r OLD_ROLE && IFS= read -r OLD_BUILD && IFS= read -r HAD_OLD && IFS= read -r HAD_CFG &&
-    IFS= read -r MAINT && IFS= read -r BUILD && IFS= read -r EXPECTED
-  } < "$STAGE" || return 1
-  [ "$format" = v2 ] && [ "$(dirname "$BK")" = "$STATE" ] && [ -d "$BK" ] && [ ! -L "$BK" ] &&
-    [[ "$(basename "$BK")" =~ ^install-backup-[0-9-]+[.][a-zA-Z0-9]+$ ]] &&
-    [[ "$WAS_RUNNING$HAD_OLD$HAD_CFG$MAINT" =~ ^[01]{4}$ ]] &&
-    [[ "$BUILD" =~ ^[a-zA-Z0-9-]+$ ]] && [[ "$EXPECTED" =~ ^(main|helper)$ ]] || return 1
-  if [ "$WAS_RUNNING" = 1 ]; then
-    [ "$HAD_OLD$HAD_CFG" = 11 ] && [ -n "$OLD_BUILD" ] || return 1
-  fi
-  case "$PHASE" in
-    stopping|replacing|starting|restarting)
-      if [ "$HAD_OLD" = 1 ]; then [ -x "$BK/hivelan" ] || return 1; else [ ! -e "$BK/hivelan" ] || return 1; fi
-      if [ "$HAD_CFG" = 1 ]; then [ -f "$BK/config.json" ] || return 1; else [ ! -e "$BK/config.json" ] || return 1; fi ;;
-  esac
-  case "$PHASE" in
-    checking|backup|stopping|replacing|starting|restarting|verified|installed) complete_stage resume ;;
-    *) return 1 ;;
-  esac
-}
-
-if [ -f "$STAGE" ]; then
-  say "发现上次安装还没完成，正在核对进度…"
-  resume_install || die "无法安全恢复，请保留安装记录和备份，告诉 AI 帮你检查 HiveLAN。"
-fi
-[ ! -e "$PENDING" ] || die "发现没有安装记录的维护标记，请让 AI 帮你检查 HiveLAN。"
-init_install "$TMP/hivelan" --check || die "检查没通过（原因见上）。原来的 HiveLAN 没有动。"
+CLIENT="$TMP/hivelan"
+export HIVELAN_INSTALL="$BUILD"
+init_install "$CLIENT" --check || die "检查没通过（原因见上）。原来的 HiveLAN 没有动。"
 
 HAD_OLD=0
 HAD_CFG=0
@@ -304,11 +349,12 @@ OLD_BUILD=""
 OLD_ROLE=""
 HAS_MAINT=0
 if [ "$HAD_CFG" = 1 ] || [ "$HAD_OLD" = 1 ]; then
-  if STATUS=$("$TMP/hivelan" status -json 2>/dev/null); then
+  if STATUS=$("$CLIENT" status -json -service 2>/dev/null); then
     [ "$HAD_OLD" = 1 ] && [ "$HAD_CFG" = 1 ] || unknown_state
     OLD_ROLE=$(printf '%s' "$STATUS" | status_field role) || unknown_state
-    OLD_BUILD=$(running_build) && [ -n "$OLD_BUILD" ] || unknown_state
-    if printf '%s' "$STATUS" | status_field maintenance >/dev/null; then HAS_MAINT=1; fi
+    OLD_BUILD=$(printf '%s' "$STATUS" | status_field build) && [ -n "$OLD_BUILD" ] || unknown_state
+    PROTO=$(printf '%s' "$STATUS" | status_field maintenance_proto || true)
+    if [[ "$PROTO" =~ ^[0-9]+$ ]] && [ "$PROTO" -ge 2 ]; then HAS_MAINT=1; fi
     WAS_RUNNING=1
   else
     command -v nc >/dev/null || unknown_state
@@ -323,7 +369,7 @@ if [ "$HAD_CFG" = 0 ] || [ -n "$INVITE" ]; then SHOULD_RUN=1; fi
 BK=$(mktemp -d "$STATE/install-backup-$(date +%Y%m%d-%H%M%S).XXXXXX") || die "建不了备份文件夹"
 if [ "$WAS_RUNNING" = 0 ]; then
   if [ "$HAD_CFG" = 1 ]; then OLD_ROLE=$(status_field role < "$STATE/config.json" || true); fi
-  if [ "$HAD_OLD" = 1 ]; then OLD_BUILD=$("$HV" version | awk '{print $NF}'); fi
+  if [ "$HAD_OLD" = 1 ]; then OLD_BUILD=$("$HV" version -build | awk '{print $NF}'); fi
 fi
 EXPECTED=${OLD_ROLE:-main}
 if [ -n "$INVITE" ]; then EXPECTED=helper; fi
@@ -339,16 +385,20 @@ finish_install() {
 trap finish_install EXIT
 trap 'exit 1' HUP INT TERM
 
+cp "$CLIENT" "$BK/recovery" || die "无法保留恢复程序"
 stage checking || die "记不下安装进度"
 if [ "$WAS_RUNNING" = 1 ]; then
   if [ "$HAS_MAINT" = 1 ]; then
     MAINT=1
     stage checking || die "记不下维护进度"
-    "$TMP/hivelan" maintenance on || die "暂时不能维护，请等活都结束再试。"
+    "$CLIENT" maintenance on || die "暂时不能维护，请等活都结束再试。"
   else
-    say "旧版暂时不能锁住接活和设置。升级期间请勿派活或改设置，停机前会再检查一次。"
+    say "旧版无法确认外派是否结束。正在外派时请稍后升级。停机前会先暂停接活，再确认空闲。"
+    if [ "$(printf '%s' "$STATUS" | status_field paused)" = false ]; then
+      touch "$BK/resume-legacy" || die "记不下旧版接活状态"
+    fi
   fi
-  init_install "$TMP/hivelan" --check || die "设置或接活情况有变化，已暂停安装。"
+  init_install "$CLIENT" --check || die "设置或接活情况有变化，已暂停安装。"
 fi
 
 stage backup || die "记不下备份进度"
@@ -359,17 +409,19 @@ if [ "$HAD_OLD" = 1 ] && [ "$HAD_CFG" = 1 ]; then
   touch "$BK/.hivelan-backup-complete" || die "没能记下备份完成"
 fi
 if [ "$WAS_RUNNING" = 1 ]; then
+  # 旧协议由 down 暂停后尝试维护，记录中断时需要解除的开关。
+  if [ "$HAS_MAINT" = 0 ] && printf '%s' "$STATUS" | status_field maintenance >/dev/null; then MAINT=1; fi
   stage stopping || die "记不下停机进度"
-  "$TMP/hivelan" down || die "没能确认旧版已停止。"
+  "$CLIENT" down || die "没能确认旧版已停止。"
   MAINT=0
 fi
 wait_port_free || die "网页端口还被占着，不能替换程序。"
 stage replacing || die "记不下替换进度"
-cp "$TMP/hivelan" "$BIN/.hivelan.new" && mv "$BIN/.hivelan.new" "$HV" || die "替换程序失败"
+printf '%s\n' "$BUILD" > "$PENDING.tmp" && mv "$PENDING.tmp" "$PENDING" || die "无法让新版在维护状态下启动"
+cp "$CLIENT" "$BIN/.hivelan.new" && mv "$BIN/.hivelan.new" "$HV" || die "替换程序失败"
 say "已安装到 ~/.local/bin/hivelan（$("$HV" version)）"
 init_install "$HV" || die "保存设置失败"
 if [ "$SHOULD_RUN" = 1 ]; then
-  printf '%s\n' "$BUILD" > "$PENDING" || die "无法让新版在维护状态下启动"
   stage starting || die "记不下启动进度"
   "$HV" up || die "启动新版失败"
   verify_new true || die "没能确认新版的启动项、版本、角色和维护状态"
