@@ -67,6 +67,19 @@ func main() {
 	var err error
 	switch os.Args[1] {
 	case "run":
+		// launchd 的后台由安装器或 up 启动。手动前台运行时，先在锁内完成设置创建和迁移。
+		if os.Getppid() != 1 {
+			var release func()
+			release, err = lockSettings("run")
+			if err != nil {
+				break
+			}
+			_, err = loadConfig()
+			release()
+			if err != nil {
+				break
+			}
+		}
 		err = runDaemon()
 	case "up":
 		err = cmdUp()
@@ -142,6 +155,7 @@ type statusResp struct {
 	Role             string          `json:"role"`
 	MainID           string          `json:"main_id"`
 	Helpers          []TrustedDevice `json:"helpers"`
+	PairPending      bool            `json:"pair_pending"`
 	Awaiting         bool            `json:"awaiting"`
 }
 
@@ -168,16 +182,21 @@ func healthy(ctx context.Context, instance string, pid int) bool {
 }
 
 func cmdUp() error {
-	if err := checkInstall("up"); err != nil {
+	release, err := lockSettings("up")
+	if err != nil {
 		return err
 	}
+	defer release()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	exe, _ = filepath.EvalSymlinks(exe)
+	exe, err = filepath.EvalSymlinks(exe)
+	if err != nil {
+		return err
+	}
 	registered, pid, instance, err := launchService(ctx)
 	if err != nil {
 		return err
@@ -267,7 +286,11 @@ func launchService(ctx context.Context) (bool, int, string, error) {
 	target := fmt.Sprintf("gui/%d/%s", os.Getuid(), launchLabel)
 	// launchctl print 返回 113 表示服务未注册，其他错误不能当成已停止。
 
-	out, err := exec.CommandContext(ctx, "launchctl", "print", target).Output()
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "launchctl", "print", target)
+	cmd.WaitDelay = 200 * time.Millisecond
+	out, err := cmd.Output()
 	if err != nil {
 		if e, ok := err.(*exec.ExitError); ok && e.ExitCode() == 113 {
 			return false, 0, "", nil
@@ -299,11 +322,31 @@ func launchService(ctx context.Context) (bool, int, string, error) {
 // 状态查询失败时，只有启动项未注册、网页端口也明确空闲才算已停止。
 // 返回非空状态表示运行中，返回错误表示说不准。
 func daemonState() (*statusResp, int, error) {
+	return serviceState(false)
+}
+
+func serviceState(probe bool) (*statusResp, int, error) {
 	registered, pid, instance, err := launchService(context.Background())
 	if err != nil {
 		return nil, 0, err
 	}
-	s, err := getStatus()
+	c, err := newLocalClient()
+	s := new(statusResp)
+	if err == nil {
+		var h statusResp
+		if probe && instance != "" {
+			// 健康检查不探测 AI，先排除不回应的实例。角色和维护开关仍须核对完整状态。
+			c.hc.Timeout = time.Second
+			if pid <= 0 || c.call("GET", "/api/health", nil, &h) != nil || h.PID != pid || h.Instance != instance || h.Build == "" {
+				return nil, 0, errors.New("后台尚未通过健康检查")
+			}
+		}
+		c.hc.Timeout = 5 * time.Second
+		err = c.call("GET", "/api/status", nil, s)
+		if err == nil && h.Build != "" && s.Build != h.Build {
+			return nil, 0, errors.New("后台版本已变化")
+		}
+	}
 	if err == nil && s.Build != "" && matchService(s, pid, instance) {
 		return s, pid, nil
 	}
@@ -322,9 +365,11 @@ func daemonState() (*statusResp, int, error) {
 }
 
 func cmdDown() error {
-	if err := checkInstall("down"); err != nil {
+	release, err := lockSettings("down")
+	if err != nil {
 		return err
 	}
+	defer release()
 	changedPause := false
 	target := fmt.Sprintf("gui/%d/%s", os.Getuid(), launchLabel)
 	s, pid, err := daemonState()
@@ -338,7 +383,7 @@ func cmdDown() error {
 		}
 		legacy := s.MaintenanceProto < maintenanceProto
 		if legacy {
-			fmt.Fprintln(os.Stderr, "旧版不能确认外派是否结束。如果正在外派，请稍后再升级。停机期间请勿派活或改设置。")
+			fmt.Fprintln(os.Stderr, "旧版无法确认外派是否结束。如果正在外派，请稍后再升级。停机期间请勿派活或改设置。")
 			if !s.Paused {
 				changedPause = true
 				defer func() {
@@ -380,7 +425,9 @@ func cmdDown() error {
 				return errors.New("没能确认旧版已经暂停且空闲，请等活都结束再试")
 			}
 		}
-		if err := exec.Command("launchctl", "bootout", target).Run(); err != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := exec.CommandContext(ctx, "launchctl", "bootout", target).Run(); err != nil {
 			return fmt.Errorf("没能停下 HiveLAN，请稍后再试（%w）", err)
 		}
 	}
@@ -388,18 +435,21 @@ func cmdDown() error {
 	if cfg, err := loadConfigOpt(false); err == nil {
 		port = cfg.WebPort
 	}
-	for i := 0; ; i++ {
-		registered, _, _, err := launchService(context.Background())
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for {
+		registered, _, _, err := launchService(ctx)
 		if err != nil {
 			return err
 		}
-		if !registered && (pid == 0 || syscall.Kill(pid, 0) == syscall.ESRCH) && !portBusy(port) {
+		if !registered && (pid == 0 || syscall.Kill(pid, 0) == syscall.ESRCH) && !portBusyContext(ctx, port) {
 			break
 		}
-		if i >= 20 {
+		select {
+		case <-ctx.Done():
 			return errors.New("还不能确认 HiveLAN 已停止。请在「活动监视器」查看 hivelan 是否仍在运行，稍后再试")
+		case <-time.After(500 * time.Millisecond):
 		}
-		time.Sleep(500 * time.Millisecond)
 	}
 	if changedPause {
 		// 旧版暂停会写入磁盘，停稳后只改回原来的开关，保留其余旧格式字段。
@@ -436,7 +486,7 @@ func cmdStatus(args []string) error {
 		return err
 	}
 	if *service {
-		s, _, err := daemonState()
+		s, _, err := serviceState(os.Getenv("HIVELAN_PROBE") == "1")
 		if err != nil {
 			return err
 		}
@@ -545,33 +595,37 @@ func cmdInit(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if !*check {
+		release, err := lockSettings("init")
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
 	if *invite == "" {
 		invite = pair
+	}
+	if *invite == "" && !*stdin {
+		missing := false
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name == "invite" || f.Name == "pair" {
+				missing = true
+			}
+		})
+		if missing {
+			return errors.New("请回到指挥电脑复制新邀请")
+		}
 	}
 	if *stdin {
 		b, err := io.ReadAll(io.LimitReader(os.Stdin, 8193))
 		if err != nil || len(b) > 8192 || strings.TrimSpace(string(b)) == "" {
-			return errors.New("没有读到有效的邀请，请重新复制")
+			return errors.New("没有读到有效的邀请，请回到指挥电脑复制新邀请")
 		}
 		*invite = strings.TrimSpace(string(b))
 	}
-	if !*check {
-		if cfg, err := loadConfigOpt(false); err == nil && portBusy(cfg.WebPort) {
-			return errors.New("后台还在运行，请先用 ~/.local/bin/hivelan down 停下再改设置")
-		}
-	}
-	cfg, err := loadConfigOpt(!*check) // 只检查时不新建、不改写设置文件
+	cfg, err := loadConfigOpt(false) // 邀请校验成功前不创建或改写配置
 	if err != nil {
 		return err
-	}
-	if *check {
-		n, err := runningJobs()
-		if err != nil {
-			return err
-		}
-		if n > 0 {
-			return fmt.Errorf("这台电脑正在干 %d 个活：等干完再装（或在网页上取消）", n)
-		}
 	}
 	msg := ""
 	if u := cleanRepoURL(*repo); u != "" {
@@ -580,7 +634,7 @@ func cmdInit(args []string) error {
 	if *invite != "" {
 		inv, err := parseInvite(*invite)
 		if err != nil {
-			return err
+			return fmt.Errorf("%w。请回到指挥电脑复制新邀请", err)
 		}
 		switch {
 		case cfg.Role == "main":
@@ -598,11 +652,24 @@ func cmdInit(args []string) error {
 			msg = "已记下邀请。指挥电脑会自动找到这台电脑（30 分钟内有效）。"
 		}
 	} else if cfg.Role == "" {
+		if _, err := os.Lstat(filepath.Join(stateDir(), "install-helper")); !os.IsNotExist(err) {
+			return errors.New("这台要装成帮手，请回到指挥电脑复制新邀请")
+		}
 		cfg.Role = "main"
 		msg = "这台是指挥电脑：在网页上点「加一台电脑」，把别的电脑加进来。"
 	}
 	if *check {
+		n, err := runningJobs()
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			return fmt.Errorf("这台电脑正在干 %d 个活：等干完再装（或在网页上取消）", n)
+		}
 		return nil
+	}
+	if portBusy(cfg.WebPort) {
+		return errors.New("后台还在运行，请先用 ~/.local/bin/hivelan down 停下再改设置")
 	}
 	if err := cfg.Save(); err != nil {
 		return err
@@ -635,15 +702,22 @@ func runningJobs() (int, error) {
 }
 
 // portBusy：本机网页端口有没有程序在听（后台可能还活着，只是暂时没回应）。
-func portBusy(port int) bool {
-	c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second)
+func portBusy(port int) bool { return portBusyContext(context.Background(), port) }
+func portBusyContext(ctx context.Context, port int) bool {
+	d := net.Dialer{Timeout: time.Second}
+	c, err := d.DialContext(ctx, "tcp", fmt.Sprintf("127.0.0.1:%d", port))
 	if err == nil {
 		c.Close()
 	}
-	return err == nil
+	return err == nil || ctx.Err() != nil
 }
 
 func cmdUnpair() error {
+	release, err := lockSettings("unpair")
+	if err != nil {
+		return err
+	}
+	defer release()
 	if c, err := newLocalClient(); err == nil && daemonUp() {
 		if err := c.call("POST", "/api/unpair", map[string]any{}, nil); err != nil {
 			return err
@@ -652,12 +726,15 @@ func cmdUnpair() error {
 		if cfg, err := loadConfigOpt(false); err == nil && portBusy(cfg.WebPort) {
 			return errors.New("HiveLAN 后台好像还在运行但没有回应：先运行 ~/.local/bin/hivelan down，再运行 ~/.local/bin/hivelan unpair")
 		}
-		cfg, err := loadConfig()
+		cfg, err := loadConfigOpt(false)
 		if err != nil {
 			return err
 		}
 		if cfg.Role != "helper" {
 			return errors.New("这台不是帮手")
+		}
+		if err := recordUnpaired(cfg.MainID, cfg.BoundSID); err != nil {
+			return fmt.Errorf("没能保存解除配对记录，请检查磁盘空间和写入权限后重试：%w", err)
 		}
 		resetHelper(&cfg.ConfigData)
 		if err := cfg.Save(); err != nil {
@@ -861,6 +938,9 @@ func cmdDoctor() error {
 	} else if s.Paused && s.Role != "main" {
 		info("这台电脑暂停接活中（网页上可以恢复）")
 	}
+	if s.PairPending {
+		info("这台帮手还在等指挥电脑确认配对，暂时不能接活。")
+	}
 	others := 0
 	for _, x := range s.Computers {
 		if x.Self {
@@ -882,7 +962,7 @@ func cmdDoctor() error {
 				case a.LoggedIn == "unknown":
 					info("本机 " + a.Name + " 的登录状态查不出来，第一次派活时就知道了")
 				default:
-					if s.Role != "helper" || x.Info.Paused || s.Paused || s.MainID == "" {
+					if s.Role != "helper" || x.Info.Paused || s.Paused || s.PairPending || s.MainID == "" || (s.Maintenance != nil && *s.Maintenance) {
 						ok(true, "本机 "+a.Name+" 已登录", "")
 					} else {
 						ok(true, "本机 "+a.Name+" 可以接活", "")
