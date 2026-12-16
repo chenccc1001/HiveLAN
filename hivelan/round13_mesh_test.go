@@ -61,6 +61,7 @@ func TestMeshSuspendedHelperGetsClose(t *testing.T) {
 	for _, reason := range []string{"verify", "unknown"} {
 		t.Run(reason, func(t *testing.T) {
 			d, sent := meshMain13(t, true, TrustedDevice{ID: "HLPA", SID: "sa"}, TrustedDevice{ID: "HLPB", SID: "sb"}, TrustedDevice{ID: "HLPC", SID: "sc"})
+			d.rememberMeshPeers(d.node.Peers()) // 离线前已核实这次配对支持互派
 			delete(d.node.peers, "HLPC")
 			if reason == "verify" {
 				if err := addRevoked("helper HLPB old"); err != nil {
@@ -113,6 +114,7 @@ func TestMeshHelperRestoreCannotReviveGrant(t *testing.T) {
 	backup := ConfigData{Schema: configSchema, Role: "helper", MainID: "MAIN", BoundSID: "sa", GroupVer: 7,
 		Mesh: true, MeshGrant: "g1", MeshSeen: time.Now(), Group: []TrustedDevice{{ID: "HLPB"}}}
 	cfg := tcfg(backup)
+	confirmTestMesh(t, cfg)
 	d := newDaemon(cfg, NewNode(cfg), NewJobRunner(cfg))
 	main := Caller{ID: "MAIN"}
 	if !cfg.canAcceptFrom("HLPB") || !cfg.canDispatchTo("HLPB") {

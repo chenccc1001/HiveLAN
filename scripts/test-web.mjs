@@ -53,6 +53,7 @@ class Server {
           computers: [{ id: "main", self: true, online: true, name: "主力机" }, helper],
           unconfirmed: this.unconfirmed(), ...this.status });
       case "POST /api/unpair":
+      case "POST /api/unpair/legacy":
       case "POST /api/invite/cancel":
         this.leaves.push({ path, body: q });
         return reply({ ok: true });
@@ -500,3 +501,69 @@ for (const panel of ["right", "groupList"]) {
     assert.deepEqual(server.leaves, [{ path: "/api/invite/cancel", body: { main_id: "candidate", sid: "invite" } }]);
   });
 }
+
+test("正在解除时已暂停接活，重新检查只读取状态", async t => {
+  const { open, server } = browser(t);
+  const a = await open();
+  server.status = { role: "helper", main_id: helper.id, bind: "unpairing", unpairing: true, computers: [helper] };
+  await a.poll();
+  assert.doesNotMatch(a.nodes.right.innerHTML, /直接对 AI|清理旧配对|✓/);
+  assert.match(a.nodes.right.innerHTML, /已暂停接活，请检查磁盘空间/);
+  server.status = { role: "helper", bind: "unbound" };
+  await a.action("checkPair");
+  assert.match(a.nodes.right.innerHTML, /还没加入/);
+  assert.deepEqual(server.leaves, []);
+});
+
+for (const panel of ["right", "groupList"]) {
+  test(panel + " 无编号旧配对核对指挥电脑后走专用清理接口", async t => {
+    const { open, server } = browser(t);
+    server.status = { ...bound, bound_sid: "", bind: "verify", ...invite };
+    const a = await open();
+    assert.doesNotMatch(a.nodes.right.innerHTML, /直接对 AI|✓/);
+    a.confirm = message => { assert.match(message, /主力机/); return false; };
+    await a.action("legacyUnpair", panel);
+    assert.deepEqual(server.leaves, []);
+    a.confirm = () => true;
+    await a.action("legacyUnpair", panel);
+    assert.deepEqual(server.leaves, [{ path: "/api/unpair/legacy", body: { main_id: "main", sid: "" } }]);
+  });
+}
+
+test("旧设置恢复后展示互派暂停，重新同步后恢复正常", async t => {
+  const { open, server } = browser(t);
+  server.status = { ...bound, mesh_paused: true };
+  const a = await open();
+  assert.match(a.nodes.right.innerHTML, /互派已暂停.*指挥电脑上线/);
+  assert.doesNotMatch(a.nodes.right.innerHTML, /直接对 AI|✓/);
+  server.status.mesh_paused = false;
+  await a.action("checkPair");
+  assert.match(a.nodes.right.innerHTML, /这台是帮手电脑/);
+});
+
+test("旧帮手确认关闭仍提示升级，关闭未确认时不承诺时限", async t => {
+  const { open, server } = browser(t);
+  server.status = { mesh: true, group_pending: 0, mesh_upgrade: 1 };
+  const a = await open();
+  await a.nodes.advBtn.click();
+  const notice = () => a.nodes.advSheet.innerHTML;
+  assert.match(notice(), /旧版帮手无法参与互派.*升级/);
+  assert.doesNotMatch(notice(), /已同步到所有帮手/);
+  server.status = { mesh: false, group_pending: 1, mesh_upgrade: 1 };
+  await a.poll();
+  assert.match(notice(), /升级.*未确认关闭/);
+  assert.doesNotMatch(notice(), /24 小时|已同步到所有帮手/);
+  server.status = { mesh: true, group_pending: 0, mesh_upgrade: 0 };
+  await a.poll();
+  assert.match(notice(), /已同步到所有帮手/);
+});
+
+test("已确认关闭的旧帮手不挡住添加电脑，升级提醒保留在互派设置", async t => {
+  const { open, server } = browser(t);
+  Object.assign(server.status, { mesh: false, group_pending: 0, mesh_upgrade: 1,
+    computers: [{ ...helper, bind: "ok", needs_upgrade: true }] });
+  const a = await open();
+  assert.match(a.nodes.right.innerHTML, /data-act="start"/);
+  await a.nodes.advBtn.click();
+  assert.match(a.nodes.advSheet.innerHTML, /请先升级/);
+});

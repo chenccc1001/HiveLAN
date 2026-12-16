@@ -353,15 +353,16 @@ function rightView() {
   const paired = pairedComputer() || P.computer || P.paired;
   const candidates = guiding() ? [P, paired, P.computer] : [...groups().helpers, ...(S.helpers || []), P];
   const blocked = candidates.find(c => ["verify", "revoked", "unknown"].includes(c?.bind))
-    || candidates.find(c => c?.needs_upgrade);
+    || ((S.mesh !== false || S.group_pending !== 0) && candidates.find(c => c?.needs_upgrade));
   if (blocked) {
     const name = nameOf(blocked === P ? paired : blocked) || "这台帮手";
-    if (blocked.bind === "unknown") return html`<div class="banner">暂时核对不了「${name}」的权限，请检查配对撤销记录能否读取。</div>`;
+    if (blocked.bind === "unknown") return html`<div class="banner">暂时核对不了「${name}」的权限，请检查配对撤销记录能否读取。<button class="btn sm" data-act="checkPair">重新检查</button></div>`;
     if (blocked.bind === "revoked" || blocked.bind === "verify") {
       return html`<div class="banner">「${name}」需要重新连接。<button class="btn honey" data-act="reconnect">生成新邀请</button>
         ${startErr ? html`<div class="err">${startErr}</div>` : ""}</div>`;
     }
-    return html`<div class="banner">请在「${name}」上对 AI 说「把这台电脑的 HiveLAN 升级到最新版」。</div>`;
+    const say = "把这台电脑的 HiveLAN 升级到最新版";
+    return html`<div class="banner">请在「${name}」上对 AI 说「${say}」。<button class="btn sm" data-copy="${say}">复制升级指令</button></div>`;
   }
   if (guiding() && P.test && P.test.status === "ok") return doneView();
   const h = headline();
@@ -423,10 +424,15 @@ function cancelInviteButton() {
   return !S.main_id && S.invite_main_id && S.invite_sid && !leaving()
     ? html`<button class="link" data-act="cancelInvite" data-id="${S.invite_main_id}" data-sid="${S.invite_sid}">取消邀请</button>` : "";
 }
+function legacyUnpairButton() {
+  return html`<button class="btn sm" data-act="legacyUnpair" data-id="${S.main_id}" data-name="${nameById(S.main_id, "指挥电脑")}">清理旧配对</button>`;
+}
 function helperView() {
-  if (leaving()) return html`<div class="banner">正在解除，稍等。已停止接活，请暂勿重启。</div>`;
-  if (S.bind === "unknown") return html`<div class="banner">暂时核对不了配对，请检查撤销记录能否读取。</div>`;
-  if (S.bind === "revoked" || S.bind === "verify") return html`<div class="banner">请在指挥电脑上生成新邀请，重新连接这台帮手。</div>`;
+  const check = html`<button class="btn sm" data-act="checkPair">重新检查</button>`;
+  if (leaving()) return html`<div class="banner">正在解除，稍等。已暂停接活，请检查磁盘空间和写入权限，保存前请勿重启。${check}</div>`;
+  if (S.main_id && !S.bound_sid) return html`<div class="banner">与「${nameById(S.main_id, "指挥电脑")}」的旧配对无法核对，已暂停接活。${legacyUnpairButton()}</div>`;
+  if (S.bind === "unknown") return html`<div class="banner">暂时核对不了配对，请检查撤销记录能否读取。${check}</div>`;
+  if (S.bind === "revoked" || S.bind === "verify") return html`<div class="banner">请在指挥电脑上生成新邀请，重新连接这台帮手。${check}</div>`;
   const { main } = groups();
   const net = S.net;
   if (net.state !== "running" && S.main_id) return loginView(net); // 网络没好（出错、要重新登录、正在连）先说网络，别显示"已连上"
@@ -434,6 +440,7 @@ function helperView() {
   if (S.main_id && S.pair_pending) return html`<div class="steps"><div class="step active"><span class="circ">…</span><div style="flex:1">
     <div class="t big">快好了：在等指挥电脑确认</div><div class="why" style="margin-top:var(--s1)">请在 30 分钟内打开指挥电脑，让它自动确认配对。</div>
     <div class="body"><div class="wait"><div class="spin"></div><span>等待中…</span></div></div></div></div></div>`;
+  if (S.main_id && S.mesh_paused) return html`<div class="banner">帮手互派已暂停，请检查磁盘空间并让指挥电脑上线同步名单，仍未恢复时重新配对。${check}</div>`;
   if (S.main_id) return html`<div class="done-card"><div class="big"><span class="success">✓</span> 这台是帮手电脑</div>
     <div class="hint">回到「${main ? nameOf(main) : "指挥电脑"}」，直接对 AI 说要做什么。</div>
     ${main && main.online === false ? html`<div class="hint">指挥电脑现在不在线，开机后会自动连上。</div>` : ""}</div>`;
@@ -529,7 +536,7 @@ function renderForm() {
     $("groupTitle").textContent = "配对";
     put($("groupList"), leaving() ? html`正在解除，稍等。` : S.main_id
       ? html`<div class="row"><span>指挥电脑：${nameById(S.main_id, "指挥电脑")}</span>
-          ${S.bound_sid ? html`<button class="btn ghost sm" data-act="unpair" data-id="${S.main_id}" data-sid="${S.bound_sid}">解除配对</button>` : ""}</div>`
+          ${S.bound_sid ? html`<button class="btn ghost sm" data-act="unpair" data-id="${S.main_id}" data-sid="${S.bound_sid}">解除配对</button>` : legacyUnpairButton()}</div>`
       : html`还没配对。${cancelInviteButton()}`);
   } else {
     $("groupTitle").textContent = "我的帮手电脑";
@@ -783,6 +790,15 @@ function phoneSteps() {
     <div class="ast">${mark(false)}<div>在手机上打开这台的项目，对 AI 说话<div class="sub2">比如「把这个放到帮手电脑上做」。手机关了、断网了都不影响，活照样在帮手上跑完。</div></div></div></div>
     <div class="atip">⚠️ 配对后，手机能操作这台电脑上的终端、文件和 AI，只配你自己的手机。手机丢了：在这台 Orca 的「手机（Mobile）」设置里，从已配对设备里把它移除，并确认列表里已经没有它。这是 Orca 自己的授权，HiveLAN 管不到。</div>`;
 }
+function meshNotice() {
+  const pending = S.group_pending, upgrade = S.mesh_upgrade;
+  const warning = upgrade ? `请先升级 ${upgrade} 台旧版帮手的 HiveLAN。` : "";
+  if (pending) return warning + (S.mesh
+    ? `还有 ${pending} 台帮手没同步，联网后会自动重试。`
+    : `还有 ${pending} 台帮手未确认关闭，可能仍能互派，联网后会自动重试。`);
+  if (upgrade) return S.mesh ? `${upgrade} 台旧版帮手无法参与互派，请升级它们的 HiveLAN。` : warning;
+  return S.mesh ? "已同步到所有帮手。请让它们每天至少联系指挥电脑一次。" : "";
+}
 function renderAdv() {
   if (!S) return;
   const card = (key, ic, t, dsc, right, body) => html`<div class="acard ${advCard === key ? "open" : ""}"><div class="top2"><span class="ic">${ic}</span><div><div class="tt">${t}</div><div class="dd">${dsc}</div></div>${right}</div>${advCard === key ? body : ""}</div>`;
@@ -795,7 +811,7 @@ function renderAdv() {
       html`<button class="sw ${S.mesh ? "on" : ""}" data-act="mesh" title="${S.mesh ? "关掉" : "打开"}"></button>`,
       html``)}
     ${meshErr ? html`<div class="err" style="margin:var(--s2) 0 0 var(--s1)">${meshErr}</div>` : ""}
-    ${S.mesh || S.group_pending ? html`<div class="sub2" style="margin:var(--s2) 0 0 var(--s1)">${S.group_pending ? (S.mesh ? `还有 ${S.group_pending} 台帮手没同步这个设置（不在线的上线后自动同步）。` : `还有 ${S.group_pending} 台帮手还没收到"关掉"（它们之间可能仍能互派，最多 24 小时）；上线后自动补发。`) : "已同步到所有帮手。"}${S.mesh ? " 开着时，每台帮手每天要能联系上这台一次，否则它们之间自动停止互派。" : ""}</div>` : ""}`);
+    ${S.mesh || S.group_pending || S.mesh_upgrade ? html`<div class="sub2" style="margin:var(--s2) 0 0 var(--s1)">${meshNotice()}</div>` : ""}`);
 }
 $("paddBtn").addEventListener("click", async () => {
   $("perr").textContent = "";
@@ -875,6 +891,14 @@ document.addEventListener("click", async (e) => {
     }
     if (d.act === "cancelJob") { const r = await post(d.path + "/cancel"); if (!r.ok) toast(r.message || "没能取消"); refreshJobs(); }
     if (d.act === "removeHelper" && confirm(`把「${d.name}」移出帮手？以后不再往它派新的活。\n\n注意：它上面正在跑的活不会自动停，移除后这里也看不到了。要停的话，先在「最近的活」里点取消，再移除。`)) { await post("/api/helpers/remove", { id: d.id, sid: d.sid || "" }); refresh(); }
+    if (d.act === "checkPair") {
+      await refresh();
+      if (leaving() || S.mesh_paused) toast("仍在等待，后台会自动重试");
+    }
+    if (d.act === "legacyUnpair" && confirm(`清理与「${d.name}」的旧配对和待用邀请？要继续接活，请让指挥电脑重新邀请这台。`)) {
+      await post("/api/unpair/legacy", { main_id: d.id, sid: "" });
+      await refresh();
+    }
     if (d.act === "unpair" && confirm("解除配对？这台会马上停止接指挥电脑的活。")) {
       await post("/api/unpair", { main_id: d.id, sid: d.sid });
       await refresh();

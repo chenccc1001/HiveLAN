@@ -297,7 +297,10 @@ func (d *Daemon) helperTick() {
 			}
 		})
 	}
-	if st.Unpairing != "" || (st.MainID != "" && unpairState(st.MainID, st.BoundSID) == bindRevoked) {
+	if !st.recoverUnpair() {
+		return // 等撤销记录可读再清过期邀请，保留旧版中断证据
+	}
+	if st.Unpairing != "" {
 		d.retryUnpair(st)
 		return
 	}
@@ -404,6 +407,7 @@ func (d *Daemon) finishPair(ctx context.Context, rec *PairRecord, p *PeerView) {
 				}
 			}
 		}
+		c.setMeshPeer(p.ID, meshPeer{SID: rec.SID, Grant: p.Info != nil && p.Info.GrantProto})
 		c.Pair.PairedID, c.Pair.PairedName, c.Pair.Secret = p.ID, peerName(p), "" // 配好了：密钥不再需要
 		return nil
 	})
@@ -439,6 +443,7 @@ func (d *Daemon) reconcileHelpers(ctx context.Context, _ ConfigData) {
 	d.meshCheckRevoked()
 	// 下发前先统一决定版本。避免排序靠前的正常帮手把剔除待核验同伴误判为恢复了旧备份。
 	peers := d.node.Peers()
+	d.rememberMeshPeers(peers)
 	d.prepareGroup(ctx, peers)
 	for _, p := range peers {
 		if !p.Online || p.Stale || p.Info == nil {
@@ -588,7 +593,9 @@ func (d *Daemon) saveMeshLocked() {
 }
 
 func (d *Daemon) targetOpen(st ConfigData, p *PeerView) bool {
-	return d.meshOn(st) && p.Info != nil && p.Info.GrantProto && helperState(p.ID, sidOf(st.Helpers, p.ID)) == bindOK
+	sid := sidOf(st.Helpers, p.ID)
+	return d.meshOn(st) && p.Info != nil && p.Info.GrantProto && !p.Stale &&
+		meshCapable(st, p.ID, sid) && helperState(p.ID, sid) == bindOK
 }
 
 // 旧协议没有授权编号，空名单只对 false 和一个分隔符求摘要。
@@ -610,19 +617,26 @@ func (d *Daemon) wantSum(st ConfigData, p *PeerView) string {
 // 旧帮手即使应用了关闭也可能从不报告可识别的摘要。按绑定和版本重发，不能无限抬高版本。
 func closeKey(st ConfigData, p *PeerView) string { return "close-" + p.ID + "-" + helperSID(st, p) }
 func (d *Daemon) triedLegacyClose(st ConfigData, p *PeerView) bool {
+	if m := st.MeshPeers[p.ID]; m.SID == helperSID(st, p) && m.CloseVer > 0 && m.CloseVer == p.Info.GroupVer {
+		return true
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.legacyClose[closeKey(st, p)] == p.Info.GroupVer && p.Info.GroupVer > 0
 }
 
 func (d *Daemon) needsUpgrade(st ConfigData, p *PeerView) bool {
-	i := p.Info
-	return i != nil && !i.GrantProto && d.groupDue(st, p, meshLeaseFor)
+	m, ok := st.MeshPeers[p.ID]
+	legacy := ok && m.SID == helperSID(st, p) && !m.Grant
+	if p.Online && !p.Stale && p.Info != nil {
+		legacy = !p.Info.GrantProto
+	}
+	return legacy
 }
 
 func (d *Daemon) groupDue(st ConfigData, p *PeerView, renewAfter time.Duration) bool {
 	i := p.Info
-	return i == nil || (!i.GrantProto && (!i.YourHelper || i.BoundSID != helperSID(st, p))) || i.GroupVer != d.effVer(st) || i.GroupSum != d.wantSum(st, p) || i.Pending ||
+	return i == nil || p.Stale || !i.YourHelper || i.BoundSID != helperSID(st, p) || i.GroupVer != d.effVer(st) || i.GroupSum != d.wantSum(st, p) || i.Pending ||
 		(d.targetOpen(st, p) && time.Now().UTC().Sub(i.MeshSeen.UTC()) > renewAfter)
 }
 
@@ -657,7 +671,7 @@ func groupFor(st ConfigData) []TrustedDevice {
 	}
 	var out []TrustedDevice // 移除过的、说不准的、没有配对编号的老绑定，都不写进名单（它离线时也一样）
 	for _, h := range st.Helpers {
-		if h.SID != "" && helperState(h.ID, h.SID) == bindOK {
+		if meshCapable(st, h.ID, h.SID) && helperState(h.ID, h.SID) == bindOK {
 			out = append(out, h)
 		}
 	}
@@ -680,12 +694,7 @@ func (d *Daemon) syncHelper(ctx context.Context, p *PeerView, st ConfigData, now
 			group, grant = groupFor(st), st.MeshGrant
 		}
 		if !mesh && p.Info != nil && !p.Info.GrantProto {
-			d.mu.Lock()
-			if d.legacyClose == nil {
-				d.legacyClose = map[string]int64{}
-			}
-			d.legacyClose[closeKey(st, p)] = ver
-			d.mu.Unlock()
+			d.rememberLegacyClose(st, p, ver)
 		}
 		_ = d.peerPost(ctx, p, "/peer/helpers", map[string]any{"ver": ver, "mesh": mesh, "grant": grant, "helpers": group, "sid": helperSID(st, p)}, nil, 10*time.Second)
 	}
@@ -725,6 +734,7 @@ func (d *Daemon) removeHelper(ctx context.Context, id string, notify bool, wantS
 			}
 		}
 		c.Helpers = out
+		delete(c.MeshPeers, id)
 		c.GroupVer++
 		if c.Pair != nil && c.Pair.PairedID == id {
 			c.Pair = nil
@@ -755,11 +765,12 @@ func sidOf(list []TrustedDevice, id string) string {
 
 // pushGroup：把名单马上推给所有在线的帮手（每台单独超时；不在线的等它上线时对账补上）。
 func (d *Daemon) pushGroup(ctx context.Context) {
+	d.rememberMeshPeers(d.node.Peers())
 	st := d.cfg.snapshot()
 	var wg sync.WaitGroup
 	for _, h := range st.Helpers {
 		p, err := d.node.PeerByID(h.ID)
-		if err != nil || !p.Online {
+		if err != nil || !p.Online || (d.meshOn(st) && (p.Stale || p.Info == nil)) {
 			continue
 		}
 		wg.Add(1)
@@ -848,11 +859,12 @@ var revokedMu sync.Mutex
 func addRevoked(line string) error {
 	revokedMu.Lock()
 	defer revokedMu.Unlock()
-	m, _, err := readRevoked()
+	m, at, err := readRevoked()
 	if err != nil {
 		return err
 	}
-	if m[line] && (strings.HasPrefix(line, "grant ") || strings.HasPrefix(line, "unpaired ")) {
+	// 意图已足以停权，仍要补齐旧版本能识别的逐项记录。
+	if (m[line] && strings.HasPrefix(line, "grant ")) || (at[line] != 0 && (strings.HasPrefix(line, "unpaired ") || strings.HasPrefix(line, "leave ") || strings.HasPrefix(line, "mesh-record "))) {
 		return nil
 	}
 	f, err := os.OpenFile(revokedPath(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
@@ -894,6 +906,18 @@ func readRevoked() (map[string]bool, map[string]int, error) {
 	for i, l := range strings.Split(string(b), "\n") {
 		if l = strings.TrimSpace(l); l != "" {
 			m[l], at[l] = true, i+1
+			if body, ok := strings.CutPrefix(l, "leave "); ok {
+				var intent unpairIntent
+				if json.Unmarshal([]byte(body), &intent) != nil || (intent.Reason != manualUnpair && intent.Reason != autoUnpair) {
+					return nil, nil, errors.New("解除记录不完整，已暂停接活，请检查撤销记录")
+				}
+				if intent.Current.MainID != "" {
+					m[intent.Current.key()] = true
+				}
+				if intent.Reason == manualUnpair && intent.Candidate.MainID != "" {
+					m[intent.Candidate.key()] = true
+				}
+			}
 		}
 	}
 	// 上一个测试版（634e4a9）只记授权编号、存在另一个文件里：新文件还没有时也要读它（两个都读、合在一起）
@@ -977,7 +1001,7 @@ func recordUnpaired(mainID, sid string) error {
 	if mainID == "" {
 		return nil
 	}
-	return addRevoked("unpaired " + mainID + " " + or(sid, "-"))
+	return addRevoked(unpairRequest{mainID, sid}.key())
 }
 
 // unpairState：这次配对以前解除过吗？bindOK / bindRevoked（解除过）/ bindUnknown（记录读不了：先不接活，但不动设置）。
@@ -986,7 +1010,7 @@ func unpairState(mainID, sid string) int {
 	switch {
 	case err != nil:
 		return bindUnknown
-	case m["unpaired "+mainID+" "+or(sid, "-")]:
+	case m[unpairRequest{mainID, sid}.key()]:
 		return bindRevoked
 	}
 	return bindOK
@@ -1015,7 +1039,10 @@ func (d *Daemon) unpairSelf(from string) error {
 }
 
 func (d *Daemon) retryUnpair(st ConfigData) {
-	err := d.unpairIf(func(c *ConfigData) bool { return c.MainID == st.MainID && c.BoundSID == st.BoundSID }, autoUnpair)
+	err := d.unpairIf(func(c *ConfigData) bool {
+		return c.MainID == st.MainID && c.BoundSID == st.BoundSID &&
+			(c.Invite == nil && st.Invite == nil || c.Invite != nil && st.Invite != nil && c.Invite.MainID == st.Invite.MainID && c.Invite.SID == st.Invite.SID)
+	}, or(st.Unpairing, autoUnpair))
 	if err != nil && !errors.Is(err, errNotMain) {
 		d.throttled("unpair-save", func() { log.Print(err) })
 	}
@@ -1028,7 +1055,49 @@ func (cfg *Config) pendingUnpairLocked() error {
 	return errUnpairUnsaved
 }
 
-// 全程持设置锁。先撤销候选，再撤销旧绑定，避免中途退出后自动换绑。
+// 完整意图单独一行同步落盘，不记录邀请密钥。重启即使只读到这一行也能拒绝旧权限。
+type unpairIntent struct {
+	Reason    string        `json:"reason"`
+	Current   unpairRequest `json:"current"`
+	Candidate unpairRequest `json:"candidate"`
+}
+
+func (q unpairRequest) key() string {
+	return "unpaired " + q.MainID + " " + or(q.SID, "-")
+}
+
+func recordUnpairIntent(c ConfigData) error {
+	i := unpairIntent{Reason: c.Unpairing, Current: unpairRequest{c.MainID, c.BoundSID}}
+	if c.Invite != nil {
+		i.Candidate = unpairRequest{c.Invite.MainID, c.Invite.SID}
+	}
+	b, err := json.Marshal(i)
+	if err != nil {
+		return err
+	}
+	return addRevoked("leave " + string(b))
+}
+
+// 旧版手动解除可能只写下候选撤销就退出。载入时先停权，不能先清掉唯一的证据。
+// 如果只有当前编号被撤销，仍允许自动解除后接着用另一份新邀请。
+// 在副本上或持设置锁调用。两项查同一份记录，读不了时返回 false。
+func (cfg *ConfigData) recoverUnpair() bool {
+	if cfg.Role != "helper" || cfg.Unpairing != "" || (cfg.MainID == "" && cfg.Invite == nil) {
+		return true
+	}
+	m, err := revoked()
+	if err != nil {
+		return false
+	}
+	if inv := cfg.Invite; inv != nil && m[unpairRequest{inv.MainID, inv.SID}.key()] {
+		cfg.Unpairing = manualUnpair
+	} else if cfg.MainID != "" && m[unpairRequest{cfg.MainID, cfg.BoundSID}.key()] {
+		cfg.Unpairing = autoUnpair
+	}
+	return true
+}
+
+// 全程持设置锁。先记完整意图，再补齐每个编号的撤销记录。
 // 写不进撤销文件时把原意存进设置，连设置也写不进时仍在内存里停权。
 func (d *Daemon) unpairIf(ok func(*ConfigData) bool, reason string) error {
 	cfg := d.cfg
@@ -1055,8 +1124,8 @@ func (d *Daemon) unpairIf(ok func(*ConfigData) bool, reason string) error {
 	}
 	manual := cfg.Unpairing == manualUnpair
 	inv := cfg.Invite
-	var err error
-	if manual && inv != nil {
+	err := recordUnpairIntent(cfg.ConfigData)
+	if err == nil && manual && inv != nil {
 		err = recordUnpaired(inv.MainID, inv.SID)
 	}
 	if err == nil {
@@ -1250,7 +1319,7 @@ func persistGrants(grants []string) error {
 }
 
 // peerHelpers：只接受自己指挥电脑发来的名单（在写盘的同一把锁里核对身份）。
-// 指挥电脑说了算：它恢复了旧备份、版本号变小，也照收；它会一直对账到两边一致。
+// 先核对独立记录。设置回退时只允许补发已确认的同版名单或更新版本。
 func (d *Daemon) peerHelpers(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	var q struct {
@@ -1277,7 +1346,7 @@ func (d *Daemon) peerHelpers(w http.ResponseWriter, r *http.Request) {
 			gone = true
 			return errOldList
 		}
-		if cf.Unpairing != "" || unpairState(cf.MainID, cf.BoundSID) != bindOK {
+		if !cf.recoverUnpair() || cf.Unpairing != "" {
 			return errNotMain
 		}
 		if q.Ver < cf.GroupVer {
@@ -1292,14 +1361,25 @@ func (d *Daemon) peerHelpers(w http.ResponseWriter, r *http.Request) {
 				list = append(list, TrustedDevice{ID: h.ID, Name: truncate(h.Name, 60), Added: h.Added})
 			}
 		}
-		if q.Ver == cf.GroupVer && cf.GroupVer != 0 && groupSum(list, q.Mesh, q.Grant, "") != groupSum(cf.Group, cf.Mesh, cf.MeshGrant, "") {
-			return errOldList // 同一个版本号只能续期，不能换内容
+		last, err := readMeshRecord(*cf)
+		if err != nil {
+			return err
 		}
-		if (!q.Mesh || q.Grant != cf.MeshGrant) && cf.Mesh && cf.MeshGrant != "" {
-			if !slices.Contains(cf.MeshRevoked, cf.MeshGrant) {
-				cf.MeshRevoked = append(cf.MeshRevoked, cf.MeshGrant)
+		sum := groupSum(list, q.Mesh, q.Grant, "")
+		if last.Sum != "" && (q.Ver < last.Version || q.Ver == last.Version && sum != last.Sum) {
+			return errOldList
+		}
+		if q.Ver == cf.GroupVer && cf.GroupVer != 0 && cf.GroupVer > last.Version && sum != currentMeshRecord(*cf).Sum {
+			return errOldList
+		}
+		for _, grant := range slices.Compact([]string{last.Grant, cf.MeshGrant}) {
+			if grant == "" || q.Mesh && grant == q.Grant {
+				continue
 			}
-			if err := addRevoked("grant " + cf.MeshGrant); err != nil {
+			if !slices.Contains(cf.MeshRevoked, grant) {
+				cf.MeshRevoked = append(cf.MeshRevoked, grant)
+			}
+			if err := addRevoked("grant " + grant); err != nil {
 				// 文件只读时也先停权，保留原版本和摘要，指挥电脑会继续补发。设置副本可在重启后重试。
 				d.cfg.MeshRevoked = cf.MeshRevoked
 				if saveData(&d.cfg.ConfigData) != nil {
@@ -1316,6 +1396,14 @@ func (d *Daemon) peerHelpers(w http.ResponseWriter, r *http.Request) {
 		}
 		cf.Group, cf.GroupVer, cf.Mesh, cf.MeshGrant = list, q.Ver, q.Mesh, q.Grant
 		cf.MeshSeen, cf.PairPending = time.Now().UTC(), false // 收到指挥电脑的名单 = 它已经记下了这台：开始接活
+		// 先发布独立记录。设置写失败也不能继续用旧名单，重发同一版可补齐设置。
+		if err := saveMeshRecord(*cf); err != nil {
+			d.cfg.MeshSeen = time.Time{}
+			if saveData(&d.cfg.ConfigData) != nil {
+				return errors.New("本次运行已停互派，名单和设置均未保存，请检查磁盘空间和权限，暂勿重启")
+			}
+			return errors.New("互派名单未保存，已暂停互派，请检查磁盘空间和权限")
+		}
 		return nil
 	})
 	if errors.Is(err, errNotMain) {

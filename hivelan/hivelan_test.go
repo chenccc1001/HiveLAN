@@ -118,6 +118,7 @@ func setupRunner(t *testing.T, script string) (*JobRunner, *Config) {
 		Name: "t", Role: "helper", MainID: "A", BoundSID: "s1",
 		Mesh: true, MeshGrant: "test", MeshSeen: time.Now(), Group: []TrustedDevice{{ID: "a"}, {ID: "B"}},
 		Agents: []string{"codex"}, MaxJobs: 2, JobMins: 5, WorkDir: filepath.Join(home, "jobs"), Projects: map[string]string{}})
+	confirmTestMesh(t, cfg)
 	return NewJobRunner(cfg), cfg
 }
 
@@ -783,7 +784,9 @@ func TestRestoredBackupCannotReviveMesh(t *testing.T) {
 
 // 合盖睡眠：授权按墙上时间算；时间往未来跳的记录也不认。
 func TestMeshLeaseWallClock(t *testing.T) {
+	t.Setenv("HIVELAN_HOME", t.TempDir())
 	c := &Config{ConfigData: ConfigData{Mesh: true, MeshGrant: "g", MeshSeen: time.Now().UTC().Add(-25 * time.Hour)}}
+	confirmTestMesh(t, c)
 	if c.meshLive() {
 		t.Fatal("超过 24 小时应失效")
 	}
@@ -873,6 +876,7 @@ func TestLegacySentRecordsAndRepoCreds(t *testing.T) {
 func TestMeshLeaseExpires(t *testing.T) {
 	t.Setenv("HIVELAN_HOME", t.TempDir())
 	c := tcfg(ConfigData{Role: "helper", MainID: "MAIN", BoundSID: "s1", Mesh: true, MeshGrant: "g", MeshSeen: time.Now().UTC(), Group: []TrustedDevice{{ID: "HLP2"}}})
+	confirmTestMesh(t, c)
 	if !c.canAcceptFrom("HLP2") || !c.canDispatchTo("HLP2") {
 		t.Fatal("刚收到名单时应能互派")
 	}
