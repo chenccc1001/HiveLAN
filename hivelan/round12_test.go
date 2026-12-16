@@ -98,7 +98,7 @@ func TestVoidBlocksLateSubmit(t *testing.T) {
 	r, cfg := setupRunner(t, "echo ok")
 	d := newDaemon(cfg, NewNode(cfg), r)
 	self := d.selfCaller()
-	rec := sentRec{Computer: "local", Agent: "codex", Sum: "x", Body: "y", At: time.Now(), From: d.node.Status().SelfID}
+	rec := sentRec{Computer: "local", Agent: "codex", Sum: "x", Body: "y", At: time.Now(), From: "local"}
 	d.keepSent("web-v1", rec)
 	if out, _ := d.confirmRequest(context.Background(), "web-v1"); out["state"] != "not_sent" {
 		t.Fatalf("没接过：%v", out)

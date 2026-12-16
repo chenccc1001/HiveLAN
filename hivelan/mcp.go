@@ -262,6 +262,9 @@ func formatJob(j Job) string {
 	if j.Warning != "" {
 		fmt.Fprintf(&b, "⚠ WARNING（请务必转告用户，即使状态为 done） %s\n", j.Warning)
 	}
+	if j.SaveWarning != "" {
+		fmt.Fprintf(&b, "⚠ %s（执行结果 %s）\n", j.SaveWarning, j.ExecutionStatus)
+	}
 	fmt.Fprintf(&b, "status: %s", j.Status)
 	if j.Error != "" {
 		fmt.Fprintf(&b, " (%s)", j.Error)
