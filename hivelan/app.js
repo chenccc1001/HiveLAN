@@ -208,7 +208,7 @@ function stepBody(k) {
     <div class="found">✓ 发现了「${P.found.name}」</div>
     <a class="btn" href="${P.found.auth_url}" target="_blank" rel="noopener noreferrer">在这台电脑上打开授权页</a>
     <div class="hint">用和这台<b>同一个账号</b>登录，点「Connect / 连接」。登录完会自动往下走。</div>
-    <div class="wait"><div class="spin"></div><span>等它上线…</span></div>
+    <div class="wait"><div class="spin"></div><span>等它上线…（邀请还有 ${minsLeft()} 分钟有效）</span></div>
     <div class="hint"><button class="link" data-act="cancel">先不加了</button></div>`;
   if (k === 2) {
     const c = pairedComputer();
@@ -310,6 +310,7 @@ function doneView() {
     <div class="hint">以后不用打开这个页面，直接对你的 Codex / Claude / Antigravity 说话就行：</div>
     ${sayBox()}
     <button class="btn honey" data-act="start">再叫一台电脑来帮忙</button>
+    ${startErr ? html`<div class="err">${startErr}</div>` : ""}
     <button class="link" data-act="cancel">好了，先这样</button></div>`;
 }
 function loginView(net) {
@@ -424,7 +425,9 @@ function renderForm() {
   put($("projectList"), ps.length ? html`${ps.map(([k, v]) => html`<div class="row"><span><b>${k}</b> · ${v}</span><button class="btn ghost sm" data-act="unproject" data-name="${k}">移除</button></div>`)}` : html`还没有。`);
   $("ver").textContent = S.version;
 }
-let pendingReq = null;
+// 正在派、还没确认的手动派活：存在本标签页里，刷新后再点"派出去"仍用同一个编号（不会派两遍）
+let pendingReq = JSON.parse(sessionStorage.getItem("hivelan_pending") || "null");
+const savePending = () => (pendingReq ? sessionStorage.setItem("hivelan_pending", JSON.stringify(pendingReq)) : sessionStorage.removeItem("hivelan_pending"));
 $("f").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("ferr").textContent = "";
@@ -432,10 +435,11 @@ $("f").addEventListener("submit", async (e) => {
     mode: $("review").checked ? "review" : "task", repo: $("repo").value.trim(), commit: $("commit").value.trim(), project: $("project").value.trim() };
   const sig = JSON.stringify(body);
   if (!pendingReq || pendingReq.sig !== sig) pendingReq = { sig, id: "web-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) };
+  savePending();
   const btn = e.submitter; if (btn) btn.disabled = true;
   try {
     await post("/api/dispatch", { ...body, request_id: pendingReq.id });
-    pendingReq = null;
+    pendingReq = null; savePending();
     for (const id of ["prompt", "repo", "commit", "project"]) $(id).value = "";
     $("review").checked = false;
     toast("派出去了"); refreshJobs();
@@ -460,7 +464,7 @@ document.addEventListener("click", async (e) => {
   const d = t.dataset;
   if (d.copy) return copy(d.copy);
   try {
-    if (d.act === "start") { startErr = ""; P = await post("/api/pair/new"); loginErr = null; renderAll(); }
+    if (d.act === "start") { startErr = ""; P = await post("/api/pair/new", { sid: P.active ? P.sid : "" }); loginErr = null; renderAll(); }
     if (d.act === "cancel") { await post("/api/pair/cancel", { sid: P.sid }); P = { active: false }; renderAll(); }
     if (d.act === "retest" || d.act === "trytest") {
       const c = pairedComputer(), ok = c && c.info ? (c.info.agents || []).filter(ready) : [];
@@ -474,11 +478,12 @@ document.addEventListener("click", async (e) => {
       finally { rightKey = ""; renderAll(); }
     }
     if (d.act === "cancelJob") { const r = await post(d.path + "/cancel"); if (!r.ok) toast(r.message || "没能取消"); refreshJobs(); }
-    if (d.act === "removeHelper" && confirm(`把「${d.name}」移出帮手？它会马上停止接这里的活。`)) { await post("/api/helpers/remove", { id: d.id }); refresh(); }
+    if (d.act === "removeHelper" && confirm(`把「${d.name}」移出帮手？以后不再往它派新的活。\n\n注意：它上面正在跑的活不会自动停，移除后这里也看不到了。要停的话，先在「最近的活」里点取消，再移除。`)) { await post("/api/helpers/remove", { id: d.id }); refresh(); }
     if (d.act === "unpair" && confirm("解除配对？这台会马上停止接指挥电脑的活。")) { await post("/api/unpair"); refresh(); }
     if (d.act === "recheck") { t.disabled = true; await post("/api/recheck"); toast("正在重新检测，几秒后更新"); }
     if (d.act === "unproject") { await post("/api/projects", { name: d.name, remove: true }); refresh(); }
   } catch (err) {
+    if (dead) return; // 页面已经过期清空了
     if (d.act === "start") startErr = err.message; else toast(err.message);
     rightKey = ""; renderAll(); // 出错后重画，按钮不会一直卡在"处理中"
   }

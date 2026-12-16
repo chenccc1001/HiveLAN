@@ -47,6 +47,7 @@ type Daemon struct {
 	peerJobs  map[string][]Job                // 各台电脑上"我派的活"的最后一次列表（掉线时显示）
 	found     *LANFound                       // 指挥电脑：局域网里发现的、还没登录的新电脑
 	expiredAt time.Time                       // 指挥电脑：上一个邀请过期作废的时间（网页据此说明"邀请过期了"）
+	testMu    sync.Mutex                      // 试跑一次只处理一个请求
 	chal      map[string]pairChal             // 帮手：配对握手进行到一半的
 	pairFails map[string]int                  // 帮手：每台电脑配对校验错了几次
 	syncAt    map[string]time.Time            // 指挥电脑：上次给这台帮手推名单的时间
@@ -120,6 +121,7 @@ func (d *Daemon) loop() {
 			}
 			d.node.RefreshPeers(ctx)
 			d.pairTick(ctx)
+			d.helperTick()
 		}
 		wasLoggedIn = st.State == "running"
 		cancel()
@@ -414,6 +416,9 @@ func (d *Daemon) dispatch(ctx context.Context, req DispatchRequest) (Job, error)
 			d.mu.Unlock()
 		}()
 	}
+	if req.Repo != "" && (repoHasCreds(req.Repo) || !repoRe.MatchString(req.Repo)) { // 发出去之前就拦住，口令不会进任何记录
+		return Job{}, errors.New("repo 地址不对，或者里面带了账号口令：用不带口令的 https:// 或 git@ 地址")
+	}
 	sum := reqSum(req)
 	if retry {
 		// 重试：先查原来那个活，有就直接给回去；内容不一样就拒绝；否则原样发往同一台、同一个 AI（不重新挑）
@@ -608,7 +613,9 @@ func loadSentTo() map[string]sentRec {
 					m[k] = sentRec{Computer: v, At: time.Now()}
 				}
 			} else {
-				log.Printf("派活记录 %s 读不出来，从空开始", sentToPath())
+				bad := sentToPath() + ".corrupt-" + time.Now().Format("20060102-150405")
+				_ = os.Rename(sentToPath(), bad)
+				log.Printf("派活记录读不出来，已改名保留为 %s，从空开始（之前的 request_id 重试前请先查原来的活）", bad)
 			}
 		}
 	}
@@ -624,7 +631,7 @@ func (d *Daemon) rememberSent(reqID string, rec sentRec) error {
 	for len(d.sentTo) > 2000 { // 太多了：去掉最旧的、已经确认派出去的；还没确认的不去掉
 		oldest, at := "", time.Now()
 		for k, v := range d.sentTo {
-			if v.JobID != "" && k != reqID && v.At.Before(at) {
+			if v.JobID != "" && k != reqID && v.At.Before(at) && time.Since(v.At) > 7*24*time.Hour {
 				oldest, at = k, v.At
 			}
 		}
@@ -768,6 +775,15 @@ func (d *Daemon) localHandler() http.Handler {
 		writeJSON(w, 200, d.pairView(r.Context()))
 	})
 	mux.HandleFunc("POST /api/pair/new", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			SID string `json:"sid"` // 网页看到的邀请（没有就是空）
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&q)
+		// 双击、或另一个标签页刚生成了一个：不覆盖，直接给回刚生成的那个
+		if cur := d.currentPair(); cur != nil && cur.PairedID == "" && cur.SID != q.SID && time.Since(cur.Created) < 15*time.Second {
+			writeJSON(w, 200, d.pairView(r.Context()))
+			return
+		}
 		if _, err := d.newPair(); err != nil {
 			writeErr(w, 409, err.Error())
 			return
@@ -796,7 +812,7 @@ func (d *Daemon) localHandler() http.Handler {
 			SID   string `json:"sid"` // 网页看到的是哪一次加电脑：旧标签页的操作不会作用到新的邀请上
 		}
 		_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&q)
-		if rec := d.currentPair(); q.SID != "" && (rec == nil || rec.SID != q.SID) {
+		if rec := d.currentPair(); rec == nil || rec.SID != q.SID {
 			writeErr(w, 409, "这个页面过期了：刷新一下再点")
 			return
 		}
@@ -834,7 +850,7 @@ func (d *Daemon) localHandler() http.Handler {
 			writeErr(w, 409, "还没配对好")
 			return
 		}
-		if q.SID != "" && q.SID != rec.SID {
+		if q.SID != rec.SID {
 			writeErr(w, 409, "这个页面过期了：刷新一下再点")
 			return
 		}
@@ -1066,7 +1082,9 @@ func (d *Daemon) pairView(ctx context.Context) map[string]any {
 			out["test"] = map[string]any{"status": "unknown", "error": err.Error(), "agent": rec.TestAgent}
 		}
 	case rec.TestErr != "":
-		out["test"] = map[string]any{"status": "failed", "error": "没派出去：" + rec.TestErr, "agent": rec.TestAgent}
+		out["test"] = map[string]any{"status": "failed", "error": "试跑没成功：" + rec.TestErr, "agent": rec.TestAgent}
+	case rec.TestAttempt > 0 && rec.TestAgent == "" && time.Since(rec.TestAt) > time.Minute: // 老版本留下的、没派完的试跑
+		out["test"] = map[string]any{"status": "failed", "error": "上一次试跑没有完成，点「再试一次」"}
 	case rec.TestAttempt > 0:
 		out["test"] = map[string]any{"status": "queued", "agent": rec.TestAgent}
 	}

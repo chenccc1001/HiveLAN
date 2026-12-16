@@ -538,6 +538,15 @@ func TestPairHandshake(t *testing.T) {
 	if code, _ := callAs(d.peerPairHello, main, `{"sid":"0badc0de","nm":"`+nm+`"}`); code != 403 {
 		t.Fatal("邀请只能用一次")
 	}
+	if d.cfg.canAcceptFrom("MAIN") {
+		t.Fatal("握手完成、指挥电脑还没确认记下这台时，不应接活（避免单边配对）")
+	}
+	if code, _ := callAs(d.peerHelpers, main, `{"ver":1,"sid":"ffffffff","helpers":[]}`); code != 409 || d.cfg.canAcceptFrom("MAIN") {
+		t.Fatal("上一轮配对的迟到消息不算数")
+	}
+	if code, _ := callAs(d.peerHelpers, main, `{"ver":1,"sid":"0badc0de","helpers":[]}`); code != 200 {
+		t.Fatal("指挥电脑的第一份名单就是确认")
+	}
 	if !d.cfg.canAcceptFrom("MAIN") || d.cfg.canAcceptFrom("X") || d.cfg.canDispatchTo("MAIN") {
 		t.Fatal("配对后：接指挥电脑的活，不接别人的，也不能往指挥电脑派")
 	}
@@ -734,7 +743,7 @@ func TestPairTestFailureIsVisible(t *testing.T) {
 	}
 	v := d.pairView(context.Background())
 	tv, _ := v["test"].(map[string]any)
-	if tv == nil || tv["status"] != "failed" || !strings.Contains(tv["error"].(string), "没派出去") {
+	if tv == nil || tv["status"] != "failed" || !strings.Contains(tv["error"].(string), "试跑没成功") {
 		t.Fatalf("应显示失败原因：%v", v["test"])
 	}
 	d.startPairTest(context.Background(), 1, "codex")
@@ -764,6 +773,21 @@ func TestLegacySentRecordsAndRepoCreds(t *testing.T) {
 	r := JobRequest{Agent: "codex", Prompt: "x", Repo: "https://" + "me:pw" + "@github.com/a/b"}
 	if err := validate(&r); err == nil {
 		t.Fatal("带口令的仓库地址应拒绝")
+	}
+}
+
+func TestMeshLeaseExpires(t *testing.T) {
+	c := tcfg(ConfigData{Role: "helper", MainID: "MAIN", Mesh: true, MeshSeen: time.Now(), Group: []TrustedDevice{{ID: "HLP2"}}})
+	if !c.canAcceptFrom("HLP2") || !c.canDispatchTo("HLP2") {
+		t.Fatal("刚收到名单时应能互派")
+	}
+	c.MeshSeen = time.Now().Add(-25 * time.Hour)
+	if c.canAcceptFrom("HLP2") || c.canDispatchTo("HLP2") || !c.canAcceptFrom("MAIN") {
+		t.Fatal("太久没联系上指挥电脑：帮手之间停止互派，指挥电脑的活照接")
+	}
+	at := "@"
+	if !repoHasCreds("ssh://me:pw"+at+"host/x") || repoHasCreds("ssh://git"+at+"host/x") || repoHasCreds("git"+at+"github.com:a/b") {
+		t.Fatal("ssh 地址里的口令应拒绝，普通用户名不算")
 	}
 }
 

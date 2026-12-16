@@ -18,6 +18,7 @@ type TrustedDevice struct {
 	ID    string    `json:"id"`   // 设备的稳定编号（不会因改名而变）
 	Name  string    `json:"name"` // 允许时的名字，仅用于显示
 	Added time.Time `json:"added"`
+	SID   string    `json:"sid,omitempty"` // 配对时用的邀请编号：发给它的名单、解除请求都带上，上一轮配对的迟到消息认得出来
 }
 
 // Invite：帮手安装时拿到的邀请（还没用掉）。Secret 只用来做双向校验和加密局域网广播，从不在网络上发送。
@@ -61,11 +62,15 @@ type ConfigData struct {
 	BoundSID string          `json:"bound_sid,omitempty"` // 帮手：配对时用的邀请编号
 	Invite   *Invite         `json:"invite,omitempty"`    // 帮手：还没用掉的邀请
 	Group    []TrustedDevice `json:"group,omitempty"`     // 帮手：同一个指挥电脑下的其他帮手（只在开启"帮手互相派活"时有用）
-	Mesh     bool            `json:"mesh,omitempty"`      // 高级设置：帮手之间互相派活。默认关；指挥电脑决定，随名单下发
-	GroupVer int64           `json:"group_ver,omitempty"` // 名单版本：指挥电脑每改一次加一
-	Helpers  []TrustedDevice `json:"helpers,omitempty"`   // 指挥电脑：已配对的帮手
-	Pair     *PairRecord     `json:"pair,omitempty"`      // 指挥电脑：正在加的电脑
-	RepoURL  string          `json:"repo_url,omitempty"`  // 安装来源（用来生成"帮我装"那句话）
+	Mesh     bool            `json:"mesh,omitempty"`
+	MeshSeen time.Time       `json:"mesh_seen,omitempty"` // 帮手：最近一次收到指挥电脑名单的时间。互相派活的授权只在这之后 24 小时内有效
+	// 帮手：握手完成、但还没收到指挥电脑"已记下你"的确认（第一份名单）。这期间不接活，30 分钟没确认就自己解除
+	PairPending bool            `json:"pair_pending,omitempty"`
+	PairAt      time.Time       `json:"pair_at,omitempty"`   // 高级设置：帮手之间互相派活。默认关；指挥电脑决定，随名单下发
+	GroupVer    int64           `json:"group_ver,omitempty"` // 名单版本：指挥电脑每改一次加一
+	Helpers     []TrustedDevice `json:"helpers,omitempty"`   // 指挥电脑：已配对的帮手
+	Pair        *PairRecord     `json:"pair,omitempty"`      // 指挥电脑：正在加的电脑
+	RepoURL     string          `json:"repo_url,omitempty"`  // 安装来源（用来生成"帮我装"那句话）
 
 	Schema int `json:"schema,omitempty"` // 设置文件格式版本
 }
@@ -165,6 +170,7 @@ func (c *Config) update(fn func(c *ConfigData) error) error {
 	c.Projects, c.Paused, c.RepoURL = n.Projects, n.Paused, n.RepoURL
 	c.Role, c.MainID, c.BoundSID, c.Invite = n.Role, n.MainID, n.BoundSID, n.Invite
 	c.Group, c.GroupVer, c.Mesh, c.Helpers, c.Pair, c.Schema = n.Group, n.GroupVer, n.Mesh, n.Helpers, n.Pair, n.Schema
+	c.MeshSeen, c.PairPending, c.PairAt = n.MeshSeen, n.PairPending, n.PairAt
 	return nil
 }
 
@@ -257,10 +263,10 @@ func inList(l []TrustedDevice, id string) bool {
 func (c *Config) canAcceptFrom(id string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if id == "" || c.Role != "helper" || c.MainID == "" {
+	if id == "" || c.Role != "helper" || c.MainID == "" || c.PairPending {
 		return false
 	}
-	return id == c.MainID || (c.Mesh && inList(c.Group, id))
+	return id == c.MainID || (c.meshLive() && inList(c.Group, id))
 }
 
 // canDispatchTo：这台电脑能不能往 id 派活。
@@ -272,11 +278,17 @@ func (c *Config) canDispatchTo(id string) bool {
 		return false
 	case c.Role == "main":
 		return inList(c.Helpers, id)
-	case c.Role == "helper" && c.MainID != "":
-		return c.Mesh && inList(c.Group, id)
+	case c.Role == "helper" && c.MainID != "" && !c.PairPending:
+		return c.meshLive() && inList(c.Group, id)
 	}
 	return false
 }
+
+// meshLeaseFor：帮手之间互相派活的授权有效期。指挥电脑在线时会定期续；联系不上指挥电脑超过这么久，帮手之间就停止互派。
+const meshLeaseFor = 24 * time.Hour
+
+// meshLive（调用方持有锁）：开了互相派活、并且最近收到过指挥电脑的名单。
+func (c *Config) meshLive() bool { return c.Mesh && time.Since(c.MeshSeen) < meshLeaseFor }
 
 // isMainOf：id 是不是这台帮手的指挥电脑（只有它能改名单、请这台登录 agent、解除配对）。
 func (c *Config) isMainOf(id string) bool {

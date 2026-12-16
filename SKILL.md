@@ -23,7 +23,7 @@ description: 把活派到用户自己的另一台电脑上，用那台电脑的 
    已经存在 → 先核对它是不是这个仓库：`git -C ~/HiveLAN-src remote get-url origin` 要和用户给的仓库地址一致（忽略结尾的 `.git`），**不一致就停下来问用户**；
    再 `git -C ~/HiveLAN-src status --short`：有改动就**停下来问用户**。
    再核对分支：`git -C ~/HiveLAN-src rev-parse --abbrev-ref HEAD` 应该是 `main`，不是就**停下来问用户**。
-   然后 `git -C ~/HiveLAN-src pull --ff-only origin main`，再 `git -C ~/HiveLAN-src status -sb`：显示本地有领先的提交（ahead）就**停下来问用户**。
+   然后 `git -C ~/HiveLAN-src pull --ff-only origin main`，再核对 `git -C ~/HiveLAN-src rev-parse HEAD` 和 `git -C ~/HiveLAN-src rev-parse origin/main` 完全一样，不一样就**停下来问用户**。
 2. 用户给了**邀请**（以 `HL1.` 开头的一长串，来自指挥电脑网页上复制的那句话）→ 这台是**帮手电脑**：
    `bash ~/HiveLAN-src/scripts/install.sh --invite <邀请>`
    没有邀请 → 这台是**指挥电脑**：`bash ~/HiveLAN-src/scripts/install.sh`。指挥电脑就是用户平时用的这台：网页和用户的 AI 都在这台上。

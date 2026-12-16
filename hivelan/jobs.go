@@ -260,11 +260,11 @@ wait:
 		case <-tick.C:
 			tree.add(procTable(), pgid)
 		case <-ctx.Done():
+			deadline := time.Now().Add(30 * time.Second) // 从收到取消起，总共最多等 30 秒（包括下面查进程表的时间）
 			// 主进程还没被回收，它的编号和进程组编号不会被别的程序占用：可以直接停，不依赖进程表
 			tree.add(procTable(), pgid)
 			_ = syscall.Kill(-pgid, syscall.SIGTERM)
 			tree.kill(syscall.SIGTERM)
-			deadline := time.Now().Add(30 * time.Second) // 从收到取消起，总共最多等 30 秒
 			select {
 			case werr = <-done:
 			case <-time.After(10 * time.Second):
@@ -453,13 +453,23 @@ func agyResult(outPath string) (string, string) {
 // errStuck：强制结束后仍确认不了进程退出。这时不能说"已取消"。
 var errStuck = errors.New("没能确认停下：程序强制结束后仍没有退出，可能还在运行（重启这台电脑可以清掉）")
 
-// repoHasCreds：https 地址里带了 账号:口令@。
-func repoHasCreds(repo string) bool {
-	if !strings.HasPrefix(repo, "https://") {
-		return false
+func stuckMsg(err error) string {
+	if errors.Is(err, errStuck) {
+		return errStuck.Error()
 	}
-	host, _, _ := strings.Cut(strings.TrimPrefix(repo, "https://"), "/")
-	return strings.Contains(host, "@")
+	return ""
+}
+
+// repoHasCreds：https 地址里带了 账号@（含口令），或 ssh:// 地址里带了 账号:口令@。git@ 这种普通 SSH 用户名不算。
+func repoHasCreds(repo string) bool {
+	for _, pre := range []string{"https://", "ssh://"} {
+		if strings.HasPrefix(repo, pre) {
+			host, _, _ := strings.Cut(strings.TrimPrefix(repo, pre), "/")
+			user, _, has := strings.Cut(host, "@")
+			return has && (pre == "https://" || strings.Contains(user, ":"))
+		}
+	}
+	return false
 }
 
 // stopReason：活是因为取消或超时停下的，就返回对应说明。
@@ -530,12 +540,12 @@ func (r *JobRunner) run(ctx context.Context, j *Job) {
 	}
 	if j.WorkKind == "repo" {
 		if err := git("clone", "--", j.Req.Repo, "."); err != nil {
-			r.finish(j, -1, or(r.stopReason(ctx), "git clone 失败：这台电脑能访问这个仓库吗？"))
+			r.finish(j, -1, or(stuckMsg(err), r.stopReason(ctx), "git clone 失败：这台电脑能访问这个仓库吗？"))
 			return
 		}
 		if j.Req.Commit != "" {
-			if git("checkout", "--detach", j.Req.Commit) != nil {
-				r.finish(j, -1, or(r.stopReason(ctx), "仓库里找不到版本 "+j.Req.Commit+"（还没推上去？）"))
+			if err := git("checkout", "--detach", j.Req.Commit); err != nil {
+				r.finish(j, -1, or(stuckMsg(err), r.stopReason(ctx), "仓库里找不到版本 "+j.Req.Commit+"（还没推上去？）"))
 				return
 			}
 		}
@@ -722,11 +732,14 @@ func tailFile(p string, lines int) string {
 	return strings.Join(ls, "\n")
 }
 
-func or(a, b string) string {
-	if a != "" {
-		return a
+// or 返回第一个不为空的。
+func or(xs ...string) string {
+	for _, x := range xs {
+		if x != "" {
+			return x
+		}
 	}
-	return b
+	return ""
 }
 
 func truncate(s string, n int) string {

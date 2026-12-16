@@ -17,7 +17,7 @@ import (
 )
 
 var (
-	version = "0.6.2-dev"
+	version = "0.6.3-dev"
 	build   = "dev" // 安装脚本编译时填上（源码版本 + 时间），用来确认"跑起来的就是刚装的那个"
 )
 
@@ -218,6 +218,16 @@ func cmdDown() error {
 			return err
 		}
 	}
+	port := 7788
+	if cfg, err := loadConfigOpt(false); err == nil {
+		port = cfg.WebPort
+	}
+	for i := 0; i < 20 && portBusy(port); i++ { // 确认真的停下了
+		time.Sleep(500 * time.Millisecond)
+	}
+	if portBusy(port) {
+		return errors.New("没能停下：HiveLAN 后台还在运行（可能是手动启动的）。用「活动监视器」结束 hivelan，或重启电脑")
+	}
 	fmt.Println("已停止，开机不再自动运行。（登录状态和设置还在 ~/.hivelan，下次 hivelan up 不用重新登录）")
 	return nil
 }
@@ -337,7 +347,11 @@ func cmdInit(args []string) error {
 		return err
 	}
 	if *check {
-		if n := runningJobs(); n > 0 {
+		n, err := runningJobs()
+		if err != nil {
+			return err
+		}
+		if n > 0 {
 			return fmt.Errorf("这台电脑正在干 %d 个活：等干完再装（或在网页上取消）", n)
 		}
 	}
@@ -378,17 +392,24 @@ func cmdInit(args []string) error {
 }
 
 // runningJobs：后台在运行时，本机正在干几个活（后台没运行就是 0）。
-func runningJobs() int {
+func runningJobs() (int, error) {
+	cfg, err := loadConfigOpt(false)
+	if err != nil {
+		return 0, err
+	}
 	s, err := getStatus()
 	if err != nil {
-		return 0
+		if portBusy(cfg.WebPort) {
+			return 0, errors.New("HiveLAN 后台在运行但没有回应，确认不了它有没有在干活：等一会儿再装，或先运行 hivelan down")
+		}
+		return 0, nil // 后台没运行：没有活
 	}
 	for _, c := range s.Computers {
 		if c.Self && c.Info != nil {
-			return c.Info.Running
+			return c.Info.Running, nil
 		}
 	}
-	return 0
+	return 0, nil
 }
 
 // portBusy：本机网页端口有没有程序在听（后台可能还活着，只是暂时没回应）。
@@ -469,8 +490,9 @@ func cmdDispatch(args []string) error {
 		if *asJSON {
 			b, _ := json.Marshal(map[string]string{"error": err.Error(), "request_id": id})
 			fmt.Println(string(b))
+			return err
 		}
-		return err
+		return fmt.Errorf("%v\n（这次的 request_id 是 %s：重试时用同一个）", err, id)
 	}
 	if *asJSON {
 		b, _ := json.Marshal(j)
@@ -574,7 +596,7 @@ func cmdDoctor() error {
 		}
 	}
 	info := func(s string) { fmt.Println("ℹ️  " + s) }
-	if _, err := loadConfig(); err != nil {
+	if _, err := loadConfigOpt(false); err != nil { // 只读：检查不改设置
 		ok(false, "", err.Error())
 		return nil
 	}

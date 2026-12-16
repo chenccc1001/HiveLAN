@@ -30,11 +30,11 @@ HV="$BIN/hivelan"
 STATE="${HIVELAN_HOME:-$HOME/.hivelan}"
 GOVER=1.27.5 # 需要下载时用这个版本（不低于 go.mod 里要求的）
 mkdir -p "$STATE" "$BIN" || die "建不了文件夹 $STATE"
-chmod 700 "$STATE" 2>/dev/null # 设置、备份里有密钥：只给本人看
+chmod 700 "$STATE" 2>/dev/null || say "（提醒：没能把设置文件夹设成只有你能看，里面有配对密钥）"
 TMP="$(mktemp -d)" || die "建不了临时文件夹"
 
-# 同一时间只能有一个安装在跑
-LOCK="$STATE/install.lock"
+# 同一时间只能有一个安装在跑（按要替换的程序加锁：用不同设置文件夹的两个安装也不会同时替换它）
+LOCK="$BIN/.hivelan-install.lock"
 if ! mkdir "$LOCK" 2>/dev/null; then
   rm -rf "$TMP"
   die "另一个 HiveLAN 安装正在进行。等它结束再试（如果确定没有，删掉 ${LOCK/#$HOME/~} 再试）。"
@@ -100,6 +100,8 @@ ARGS=()
 BK="$STATE/install-backup-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$BK" && chmod 700 "$BK" || die "建不了备份文件夹"
 HAD_OLD=0
+HAD_CFG=0
+[ -f "$STATE/config.json" ] && HAD_CFG=1
 if [ -x "$HV" ]; then
   cp -p "$HV" "$BK/hivelan" || die "备份原来的程序失败，没有继续"
   HAD_OLD=1
@@ -116,7 +118,8 @@ port_busy() { nc -z 127.0.0.1 "$PORT" >/dev/null 2>&1; }
 wait_port_free() { for _ in $(seq 1 40); do port_busy || return 0; sleep 0.5; done; return 1; }
 running_build() { "$HV" status -build 2>/dev/null | head -1; }
 WAS_RUNNING=0
-port_busy && WAS_RUNNING=1 # 原来在运行吗？恢复时按原样：原来停着的不替你启动
+# 原来在运行吗？（用带口令的状态查询判断，不是只看端口：别的程序占着端口不算）恢复时按原样，原来停着的不替你启动
+if [ "$HAD_OLD" = 1 ] && "$HV" status -json >/dev/null 2>&1; then WAS_RUNNING=1; fi
 
 restore() {
   say "安装没完成，正在恢复原来的 HiveLAN…"
@@ -131,6 +134,8 @@ restore() {
   fi
   if [ -f "$BK/config.json" ]; then
     { cp -p "$BK/config.json" "$STATE/.config.restore" && mv "$STATE/.config.restore" "$STATE/config.json"; } || ok=0
+  elif [ "$HAD_CFG" = 0 ] && [ -f "$STATE/config.json" ]; then
+    mv "$STATE/config.json" "$BK/config.json.new-from-failed-install" || ok=0 # 原来没有设置：这次新建的移开，下次重装不受它影响
   fi
   if [ "$ok" = 1 ] && [ "$HAD_OLD" = 1 ] && [ "$WAS_RUNNING" = 0 ]; then
     say "已恢复原来的程序和设置（原来就没在运行，保持停止）。"
@@ -172,7 +177,10 @@ fi
 ls -1d "$STATE"/install-backup-* 2>/dev/null | sort -r | tail -n +4 | while read -r old; do rm -rf "$old"; done
 
 # ---------- 4. 让这台电脑上的 AI 以后自己会派活：放一份说明书（skill；失败不影响使用） ----------
-put_skill() { mkdir -p "$1/hivelan" && cp "$ROOT/SKILL.md" "$1/hivelan/SKILL.md" && say "已放好说明书：${1/#$HOME/~}/hivelan"; }
+put_skill() { # 先复制到临时文件、核对无误再换上（复制到一半失败也不会留下半个说明书）
+  mkdir -p "$1/hivelan" && cp "$ROOT/SKILL.md" "$1/hivelan/.SKILL.md.new" && cmp -s "$ROOT/SKILL.md" "$1/hivelan/.SKILL.md.new" &&
+    mv "$1/hivelan/.SKILL.md.new" "$1/hivelan/SKILL.md" && say "已放好说明书：${1/#$HOME/~}/hivelan"
+}
 if [ -d "$HOME/.claude" ]; then put_skill "$HOME/.claude/skills" || say "（Claude 的说明书没放上，不影响使用）"; fi
 if [ -d "$HOME/.codex" ] || [ -d "$HOME/.agents" ] || [ -d "$HOME/.gemini" ]; then # Codex 和 Antigravity 都读 ~/.agents/skills
   # 老版本还放过一份在 ~/.codex/skills：Codex 会读到两份。新的放好、核对无误后，才把旧的那份移到废纸篓
@@ -183,4 +191,4 @@ if [ -d "$HOME/.codex" ] || [ -d "$HOME/.agents" ] || [ -d "$HOME/.gemini" ]; th
     mv "$OLDSK" "$HOME/.Trash/hivelan-skill-$(date +%Y%m%d%H%M%S)" 2>/dev/null && say "已移走旧位置的说明书（在废纸篓里）"
   fi
 fi
-say "装好了。"
+say "装好了。（说明书没放上的话，不影响使用：你的 AI 可以直接读仓库里的 SKILL.md）"
