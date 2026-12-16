@@ -1,58 +1,83 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="300" viewBox="0 0 960 300">
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" role="img" aria-labelledby="title desc">
+  <title id="title">HiveLAN · 一台电脑指挥，几台电脑一起干活</title>
+  <desc id="desc">戴王冠的蜂王居中，六只工蜂各在周围的一格蜂巢里。</desc>
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#fff8ea"/>
-      <stop offset="0.55" stop-color="#f6f4ff"/>
-      <stop offset="1" stop-color="#eef0ff"/>
-    </linearGradient>
-    <linearGradient id="honey" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffd27a"/>
-      <stop offset="1" stop-color="#f5a524"/>
-    </linearGradient>
-    <pattern id="comb" width="42" height="72.75" patternUnits="userSpaceOnUse" patternTransform="scale(.9)">
-      <path d="M21 0l21 12.1v24.25L21 48.5 0 36.35V12.1z M21 48.5v24.25" fill="none" stroke="#f5a524" stroke-opacity=".13" stroke-width="1.2"/>
-    </pattern>
-    <marker id="av" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8b8bf0"/></marker>
-    <marker id="ah" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#f5a524"/></marker>
+    <g id="hl-wings" fill="#fffcf5">
+      <path d="M18 27C6 11-2 27 6 32Q12 35 18 30Z"/>
+      <path d="M30 27C42 11 50 27 42 32Q36 35 30 30Z"/>
+    </g>
+    <g id="hl-flight" fill="#fffcf5">
+      <path d="M16 29C-2 21 6 5 13 15Q17 20 16 29Z"/>
+      <path d="M32 29C50 21 42 5 35 15Q31 20 32 29Z"/>
+    </g>
+    <g id="hl-feelers" fill="none">
+      <path d="M20 17Q20 11 15 9M28 17Q28 11 33 9"/>
+      <circle cx="15" cy="9" r="1"/><circle cx="33" cy="9" r="1"/>
+    </g>
+    <g id="hl-body">
+      <path d="M22 39L24 43 26 39Z"/>
+      <rect x="13" y="15" width="22" height="25" rx="11" fill="#fffcf5"/>
+      <path d="M13 28Q24 31 35 28L34 33Q24 36 14 33Z" stroke="none"/>
+    </g>
+    <g id="hl-smile">
+      <path d="M19 22v1M29 22v1M22.5 24Q24 26 25.5 24" fill="none"/>
+    </g>
+    <path id="hl-crown" fill="#f5a524" d="M17 15L15 6 21 10 24 4 27 10 33 6 31 15Z"/>
+    <path id="cell" d="M0 -64L55.43 -32V32L0 64 -55.43 32V-32Z"/>
+    <g id="helper">
+      <use href="#cell" fill="#fffcf5" stroke="#1d2233" stroke-opacity=".42"/>
+      <g transform="translate(-36 -38) scale(1.5)">
+        <use href="#hl-wings"/>
+        <use href="#hl-feelers"/>
+        <use href="#hl-body"/>
+        <use href="#hl-smile"/>
+      </g>
+    </g>
+    <g id="flying">
+      <use href="#cell" fill="#fffcf5" stroke="#1d2233" stroke-opacity=".42"/>
+      <path fill="#f5a524" stroke="none" d="M-54.43 22C-12 10 10 36 54.43 22V31.4L0 62.8 -54.43 31.4Z"/>
+      <g transform="translate(-36 -49) scale(1.5)">
+        <use href="#hl-flight"/>
+        <use href="#hl-feelers"/>
+        <use href="#hl-body"/>
+        <use href="#hl-smile"/>
+      </g>
+    </g>
   </defs>
-  <rect width="960" height="300" rx="24" fill="url(#bg)"/>
-  <rect width="960" height="300" rx="24" fill="url(#comb)"/>
-
-  <!-- logo + title -->
-  <g transform="translate(64 86)">
-    <path d="M40 0l34.6 20v40L40 80 5.4 60V20z" fill="url(#honey)"/>
-    <text x="40" y="54" font-size="36" text-anchor="middle">🐝</text>
-    <text x="96" y="56" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="54" font-weight="800" fill="#1d1f2b" letter-spacing="-1">HiveLAN</text>
+  <rect width="1280" height="400" rx="16" fill="#fffcf5"/>
+  <g transform="translate(96 200)" font-family="-apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Segoe UI', sans-serif">
+    <text transform="scale(3.5)" font-size="31" font-weight="700" dx="0 0 0 0 0 2 0" fill="#1d2233">HiveLAN</text>
+    <text y="64" font-size="31" fill="#5b6275">一台电脑指挥，几台电脑一起干活</text>
   </g>
-  <text x="64" y="214" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="20" fill="#4b4f63">Your other computers, working for your AI agent.</text>
-  <text x="64" y="244" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" fill="#8a8fa3">Claude Code · Codex · one sentence to install · end-to-end encrypted</text>
-
-  <!-- topology -->
-  <g font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" fill="#4b4f63" text-anchor="middle">
-    <g transform="translate(700 40)">
-      <rect x="-46" y="0" width="92" height="64" rx="16" fill="#fff" stroke="#c9cdf5" stroke-width="1.5"/>
-      <rect x="-22" y="14" width="44" height="28" rx="5" fill="#eef0ff" stroke="#5b5bd6" stroke-width="2"/>
-      <path d="M-8 50h16M0 42v8" stroke="#5b5bd6" stroke-width="2" stroke-linecap="round"/>
-      <text y="84" font-weight="600" fill="#1d1f2b">Main</text>
+  <g transform="translate(928 200)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+    <g stroke="#5b6275" fill="none" opacity=".12">
+      <use href="#cell" x="-240"/>
+      <use href="#cell" x="240"/>
+      <use href="#cell" x="-180" y="-104"/>
+      <use href="#cell" x="180" y="-104"/>
+      <use href="#cell" x="-180" y="104"/>
+      <use href="#cell" x="180" y="104"/>
+      <use href="#cell" x="-120" y="-208"/>
+      <use href="#cell" y="-208"/>
+      <use href="#cell" x="120" y="-208"/>
+      <use href="#cell" x="-120" y="208"/>
+      <use href="#cell" y="208"/>
+      <use href="#cell" x="120" y="208"/>
     </g>
-    <path d="M700 132 V158 M600 158 H800" stroke="#8b8bf0" stroke-width="2" fill="none"/>
-    <path d="M600 158 V184" stroke="#8b8bf0" stroke-width="2" fill="none" marker-end="url(#av)"/>
-    <path d="M700 158 V184" stroke="#8b8bf0" stroke-width="2" fill="none" marker-end="url(#av)"/>
-    <path d="M800 158 V184" stroke="#8b8bf0" stroke-width="2" fill="none" marker-end="url(#av)"/>
-    <g transform="translate(600 190)">
-      <rect x="-40" y="0" width="80" height="56" rx="14" fill="#fff" stroke="#c9cdf5" stroke-width="1.5"/>
-      <rect x="-17" y="14" width="34" height="22" rx="3" fill="#eef0ff" stroke="#5b5bd6" stroke-width="2"/><path d="M-22 42h44" stroke="#5b5bd6" stroke-width="3" stroke-linecap="round"/>
-      <text y="76">Helper</text>
-    </g>
-    <g transform="translate(700 190)">
-      <rect x="-40" y="0" width="80" height="56" rx="14" fill="#fff" stroke="#c9cdf5" stroke-width="1.5"/>
-      <rect x="-17" y="14" width="34" height="22" rx="3" fill="#eef0ff" stroke="#5b5bd6" stroke-width="2"/><path d="M-22 42h44" stroke="#5b5bd6" stroke-width="3" stroke-linecap="round"/>
-      <text y="76">Helper</text>
-    </g>
-    <g transform="translate(800 190)">
-      <rect x="-40" y="0" width="80" height="56" rx="14" fill="#fff8ea" stroke="#f5a524" stroke-width="1.5" stroke-dasharray="4 3"/>
-      <rect x="-16" y="12" width="32" height="12" rx="3" fill="#ffd27a55" stroke="#d98a0c" stroke-width="1.8"/><rect x="-16" y="28" width="32" height="12" rx="3" fill="#ffd27a55" stroke="#d98a0c" stroke-width="1.8"/>
-      <text y="76">Old Mac</text>
+    <g fill="#1d2233" stroke="#1d2233">
+      <use href="#helper" x="-60" y="-104"/>
+      <use href="#flying" x="60" y="-104"/>
+      <use href="#flying" x="-120"/>
+      <use href="#helper" x="120"/>
+      <use href="#helper" x="-60" y="104"/>
+      <use href="#flying" x="60" y="104"/>
+      <use href="#cell" transform="scale(1.09)"/>
+      <g transform="translate(-54 -54) scale(2.25)">
+        <use href="#hl-wings"/>
+        <use href="#hl-body"/>
+        <use href="#hl-smile"/>
+        <use href="#hl-crown"/>
+      </g>
     </g>
   </g>
 </svg>

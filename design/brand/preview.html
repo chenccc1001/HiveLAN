@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HiveLAN 品牌预览</title>
+<link rel="icon" href="favicon.svg">
+<style>
+  :root { --surface:#fffcf5; --text:#1d2233; --text-secondary:#5b6275; --border:rgba(29,34,51,.12) }
+  body { margin:0; background:var(--surface); color:var(--text); font:16px/1.5 -apple-system,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif }
+  main { max-width:1280px; margin:auto; padding-bottom:48px }
+  img { display:block }
+  .banner { width:100% }
+  section { border-top:1px solid var(--border); margin:0 96px; padding:24px 0; display:flex; align-items:center }
+  h2 { margin:0; font-size:20px; font-weight:600; line-height:1.2; width:128px }
+  .samples { display:grid; flex:1; grid-template-columns:repeat(7,1fr); gap:16px 8px }
+  figure { margin:0; display:grid; justify-items:center; align-items:center; grid-template-rows:64px auto; gap:12px }
+  .logos figure { grid-template-rows:96px auto }
+  figcaption { font-size:14px; color:var(--text-secondary); font-variant-numeric:tabular-nums }
+  .logos { grid-template-columns:repeat(4,1fr) }
+  @media(max-width:1000px) {
+    section { margin:0 24px; display:block }
+    h2 { margin-bottom:16px }
+    .samples { grid-template-columns:repeat(4,1fr) }
+  }
+  @media(max-width:520px) {
+    section { margin:0 16px }
+    .samples { grid-template-columns:repeat(3,1fr) }
+    .logos { grid-template-columns:repeat(2,1fr) }
+  }
+</style>
+<main>
+  <img class="banner" src="../../docs/assets/hivelan-banner.svg" alt="HiveLAN，一台电脑指挥，几台电脑一起干活">
+  <section>
+    <h2>品牌标志</h2>
+    <div class="samples logos">
+      <figure><img src="logo.svg" width="96" alt=""><figcaption>标准版</figcaption></figure>
+      <figure><img src="logo-mono.svg" width="96" alt=""><figcaption>单色版</figcaption></figure>
+      <figure><img src="favicon.svg" width="32" alt=""><figcaption>标签页 · 32 px</figcaption></figure>
+      <figure><img src="favicon.svg" width="16" alt=""><figcaption>标签页 · 16 px</figcaption></figure>
+    </div>
+  </section>
+  <section>
+    <h2>蜂巢图标</h2>
+    <div class="samples">
+      <figure><img src="bees.svg#show-queen" width="64" alt=""><figcaption>指挥电脑（蜂王）</figcaption></figure>
+      <figure><img src="bees.svg#show-worker" width="64" alt=""><figcaption>帮手（工蜂）</figcaption></figure>
+      <figure><img src="bees.svg#show-busy" width="64" alt=""><figcaption>正在干活</figcaption></figure>
+      <figure><img src="bees.svg#show-asleep" width="64" alt=""><figcaption>没开机或没联网</figcaption></figure>
+      <figure><img src="bees.svg#show-empty" width="64" alt=""><figcaption>空巢格</figcaption></figure>
+      <figure><img src="bees.svg#show-dashed" width="64" alt=""><figcaption>正在加入…</figcaption></figure>
+      <figure><img src="bees.svg#show-honey" width="64" alt=""><figcaption>蜂蜜填充</figcaption></figure>
+    </div>
+  </section>
+</main>
+</html>
