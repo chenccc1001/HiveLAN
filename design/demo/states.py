@@ -1,11 +1,13 @@
 """生成离线演示页、Chrome 全页截图和首屏索引。依赖 playwright、Pillow 和 Google Chrome。"""
 import json
 import runpy
+import os
+import shutil
+import subprocess
+import sys
 from copy import deepcopy
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
-from playwright.sync_api import sync_playwright
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parent / "review"
@@ -45,7 +47,7 @@ def fleet(n):
     return dict(status=status, jobs=jobs, pair={"active": False})
 
 
-def scenes():
+def inputs():
     yield "00-start", fleet(0)
     for k, name in enumerate(("invite", "connect", "login", "test", "done", "upgrade", "error"), 1):
         d = fleet(int(k >= 3))
@@ -66,8 +68,6 @@ def scenes():
                 if k >= 6:
                     p["test"]["error"] = ("请先在工人机 A 上升级 HiveLAN。" if k == 6
                                           else "帮手没有回应，请检查网络。")
-        d["status"]["next_action"] = (dict(kind="done", target=c["id"], title="「工人机 A」已加入蜂巢", button="复制派活说法")
-                                      if k == 5 else dict(kind="setup", target=p.get("paired", {}).get("id", "")))
         yield f"{k:02}-{name}", d
     for i, n in enumerate((1, 2, 6, 8, 13), 8):
         yield f"{i:02}-workers-{n}", fleet(n)
@@ -80,12 +80,10 @@ def scenes():
         elif name == "verify":
             b.update(member=False, bind="verify")
             s["helpers"][1]["bind"] = "verify"
-            s["next_action"] = dict(kind="reconnect", target=b["id"], title="需要重新连接", button="重新连接工人机 B")
         elif name == "joining":
             main.update(self=False, member=False)
             b.update(self=True, member=False)
             s.update(role="helper", main_id=main["id"], pair_pending=True, bound_sid="demo", bind="ok",
-                     next_action=dict(kind="helper", target=main["id"]),
                      computers=[b, main], helpers=[], display="工人机 B", name=b["name"])
             d["jobs"] = []
             legacy = deepcopy(d)
@@ -96,8 +94,6 @@ def scenes():
         elif name == "pending":
             s["install_id"] = "demo-install"
             s["unconfirmed"] = ["demo-request-001", "demo-request-002", "demo-request-003"]
-            s["next_action"] = dict(kind="confirm", target=s["unconfirmed"][0],
-                                    title="上个活可能已经在运行，先确认一下，避免重复派活。", button="帮我确认")
         else:
             for j in range(25):
                 job = deepcopy(demo["JOBS"][1])
@@ -109,17 +105,12 @@ def scenes():
 
     expired = fleet(0)
     expired["pair"]["expired"] = True
-    expired["status"]["next_action"] = dict(kind="expired", title="邀请过期了", button="重新生成邀请")
     yield "19-expired", expired
     yield "20-manual", fleet(1)
     yield "21-legacy", legacy
 
-    for i, (name, kind, title, button) in enumerate((
-        ("offline-only", "offline", "「工人机 A」暂时不在线", "打开帮手电脑，等待连接"),
-        ("paused", "paused", "「工人机 A」已暂停接活，请在那台电脑上打开 HiveLAN。", "恢复接活"),
-        ("resume", "resume", "「工人机 A」还没设置完", "继续设置"),
-        ("refused", "checkPair", "「工人机 A」还没有允许这台电脑派活，已暂停派活，请检查配对。", "重新检查"),
-    ), 22):
+    for i, (name, kind) in enumerate((("offline-only", "offline"), ("paused", "paused"),
+                                      ("resume", "resume"), ("refused", "checkPair")), 22):
         d = fleet(1)
         d["jobs"] = []
         a = d["status"]["computers"][1]
@@ -135,12 +126,41 @@ def scenes():
             else:
                 a["info"]["trusts_you"] = False
                 d["pair"]["test"] = dict(status="ok", agent="codex")
-        d["status"]["next_action"] = dict(kind=kind, target=a["id"], title=title, button=button)
         yield f"{i:02}-{name}", d
     mixed = fleet(2)
     mixed["jobs"] = []
     mixed["status"]["computers"][1].update(online=False, info=None, name="工人机 A", needs_upgrade=True)
     yield "26-mixed", mixed
+    for name in ("explicit", "records", "old"):
+        d = fleet(1)
+        info = d["status"]["computers"][1]["info"]
+        info.update(running=0, hive_cpu=0, hive_mem_gb=0)
+        d["jobs"] = []
+        if name == "explicit":
+            info["agents"] = [dict(name="antigravity", installed=True, allowed=True, logged_in="yes")]
+            d["pair"] = dict(active=True, sid="demo", paired=dict(id="DEMO0000", name="工人机 A"),
+                             test=dict(status="ok", agent="antigravity"))
+        elif name == "records":
+            info["records_ready"] = False
+        else:
+            info.update(grant_proto=True, request_generation="")
+        yield name, d
+
+
+def scenes():
+    data = dict(inputs())
+    for d in data.values():
+        for c in d["status"]["computers"]:
+            if c.get("info"):
+                c["info"].setdefault("request_generation", "demo")
+    go = shutil.which("go") or Path.home() / ".hivelan/go/bin/go"
+    output = subprocess.check_output([go, "test", "-count=1", "-run", "^TestHomeFixtures$", "-v"],
+        cwd=HERE.parents[1] / "hivelan", text=True,
+        env=dict(os.environ, HIVELAN_HOME_SCENES=json.dumps(data, ensure_ascii=False)))
+    result = json.loads(next(line[10:] for line in output.splitlines() if line.startswith("HOME_JSON ")))
+    for key, d in data.items():
+        d["status"].update(result[key])
+        yield key, d
 
 
 def generate(name, data):
@@ -206,22 +226,25 @@ def check_layout(page, name, count):
 
 # 等待中的步骤不需要主按钮。反向断言可发现「等待确认」误出清理入口。
 EXPECTED = {
+    "explicit": ("派一个活", "明确选择"),
+    "records": ("重新检查", "任务记录异常"),
+    "old": ("复制升级指令", "请升级"),
     "00-start": ("添加第一台帮手电脑", "准备好另一台电脑"),
-    "01-invite": ("复制", "正在寻找"),
+    "01-invite": ("复制邀请", "等待加入"),
     "02-connect": ("在这台电脑上打开授权页", "同一个账号"),
     "03-login": ("在这台上授权", "还没登录"),
     "04-test": (None, "收到，开始干活"),
     "05-done": ("复制派活说法", "已加入蜂巢"),
     "06-upgrade": ("再试一次", "升级 HiveLAN"),
     "07-error": ("再试一次", "检查网络"),
-    "14-verify": ("重新连接工人机 B", "需要重新连接"),
+    "14-verify": ("派一个活", "可以接活"),
     "15-joining": (None, "请在 30 分钟内打开指挥电脑"),
     "17-pending": ("帮我确认", "另有 2 个待确认"),
     "19-expired": ("重新生成邀请", "邀请过期了"),
     "20-manual": ("派出去", "要做什么"),
     "21-legacy": ("清理旧配对", "旧配对无法核对"),
     "22-offline-only": ("打开帮手电脑，等待连接", "暂时不在线"),
-    "23-paused": ("恢复接活", "已暂停接活"),
+    "23-paused": ("重新检查", "请在帮手电脑上恢复接活"),
     "24-resume": ("继续设置", "还没设置完"),
     "25-refused": ("重新检查", "已暂停派活"),
     **{name: ("派一个活", "有帮手可以接活") for name in (
@@ -249,7 +272,9 @@ def check_state(page, name):
         assert "清理旧配对" not in page.locator("#right").inner_text()
     if name == "21-legacy":
         assert "30 分钟" not in page.locator("#right").inner_text()
-    if name in {"01-invite", "02-connect", "03-login", "04-test", "06-upgrade", "07-error", "15-joining"}:
+    if name == "01-invite":
+        assert "加入中" not in page.locator("#workerCount").inner_text()
+    if name in {"02-connect", "03-login", "04-test", "06-upgrade", "07-error", "15-joining"}:
         counts = page.locator("#workerCount").inner_text().replace(" ", "")
         assert "0台帮手" in counts and "1台加入中" in counts, (name, counts)
     if name in {"04-test", "06-upgrade", "07-error"}:
@@ -350,6 +375,11 @@ def overview(rows):
 
 
 if __name__ == "__main__":
+    if "--fixtures" in sys.argv:
+        print(json.dumps(dict(scenes()), ensure_ascii=False))
+        sys.exit()
+    from PIL import Image, ImageDraw, ImageFont
+    from playwright.sync_api import sync_playwright
     SHOTS.mkdir(parents=True, exist_ok=True)
     rows = []
     with sync_playwright() as pw:
@@ -357,7 +387,7 @@ if __name__ == "__main__":
         print(chrome.version)
         for name, data in scenes():
             path = generate(name, data)
-            count = max(len(data["status"]["computers"])-1, int(data["pair"]["active"]))
+            count = max(len(data["status"]["computers"])-1, int(bool(data["pair"].get("found"))))
             rows.append((name, [capture(chrome, path, w, h, count) for w, h in SIZES]))
         for scene, width, height in [("adding", 1280, 900), ("done", 390, 844)]:
             data = deepcopy(demo["SCENES"][scene])

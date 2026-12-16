@@ -188,7 +188,7 @@ func (d *Daemon) peerHandler() http.Handler {
 			writeJSON(w, 200, i)
 			return
 		}
-		writeJSON(w, 200, localInfo(d.cfg, d.jobs, d.node.Status().SelfID, &c))
+		writeJSON(w, 200, d.computerInfo(&c))
 	})
 	mux.HandleFunc("POST /peer/jobs", func(w http.ResponseWriter, r *http.Request) {
 		c := callerOf(r)
@@ -323,23 +323,31 @@ func callerOf(r *http.Request) Caller { c, _ := r.Context().Value(callerKey{}).(
 // ================= 选电脑、派活 =================
 
 type Computer struct {
-	ID           string    `json:"id"`
-	Name         string    `json:"name"`
-	Self         bool      `json:"self"`
-	Online       bool      `json:"online"`
-	Stale        bool      `json:"stale"`
-	Info         *Info     `json:"info,omitempty"`
-	Error        string    `json:"error,omitempty"`
-	LatencyMs    int64     `json:"latency_ms"`
-	Candidate    string    `json:"candidate_sid,omitempty"`
-	Member       bool      `json:"member"` // 本机能不能往它派活（指挥电脑：它是我的帮手；帮手：它是同组帮手）
-	NeedsUpgrade bool      `json:"needs_upgrade,omitempty"`
-	Bind         string    `json:"bind,omitempty"` // 指挥电脑：名单里的帮手 ok / revoked（旧配对失效，要重新加）/ unknown（暂时核对不了，不用重装）
-	Updated      time.Time `json:"updated"`
+	Capability   capability `json:"capability"`
+	ID           string     `json:"id"`
+	Name         string     `json:"name"`
+	Self         bool       `json:"self"`
+	Online       bool       `json:"online"`
+	Stale        bool       `json:"stale"`
+	Info         *Info      `json:"info,omitempty"`
+	Error        string     `json:"error,omitempty"`
+	LatencyMs    int64      `json:"latency_ms"`
+	Candidate    string     `json:"candidate_sid,omitempty"`
+	Member       bool       `json:"member"` // 本机能不能往它派活（指挥电脑：它是我的帮手；帮手：它是同组帮手）
+	NeedsUpgrade bool       `json:"needs_upgrade,omitempty"`
+	Bind         string     `json:"bind,omitempty"` // 指挥电脑：名单里的帮手 ok / revoked（旧配对失效，要重新加）/ unknown（暂时核对不了，不用重装）
+	Updated      time.Time  `json:"updated"`
 }
 
 func bindName(state int) string {
 	return [...]string{bindOK: "ok", bindRevoked: "revoked", bindUnknown: "unknown", bindVerify: "verify"}[state]
+}
+
+func (d *Daemon) computerInfo(caller *Caller) Info {
+	i := localInfo(d.cfg, d.jobs, d.node.Status().SelfID, caller)
+	ready := d.recordsReady()
+	i.RecordsReady = &ready
+	return i
 }
 
 func (d *Daemon) computers() []Computer {
@@ -347,7 +355,7 @@ func (d *Daemon) computers() []Computer {
 }
 
 func (d *Daemon) computersWith(st ConfigData, r revocations) []Computer {
-	self := localInfo(d.cfg, d.jobs, d.node.Status().SelfID, nil)
+	self := d.computerInfo(nil)
 	out := []Computer{{ID: self.ID, Name: self.Name, Self: true, Online: true, Info: &self, Updated: time.Now()}}
 	seen := map[string]bool{}
 	for _, p := range d.node.Peers() {
@@ -392,36 +400,21 @@ func pick(cs []Computer, req *DispatchRequest) (Computer, string, error) {
 	if where == "" {
 		where = "auto"
 	}
-	agents := []string{strings.ToLower(req.Agent)}
-	autoAgent := req.Agent == "" || strings.EqualFold(req.Agent, "auto")
-	if autoAgent {
-		agents = []string{"codex", "claude"} // Antigravity 尚在试用，只在明确指定时使用
-	}
 	var pool []Computer
 	switch where {
-	case "auto":
+	case "auto", "local", "self", "this":
 		for _, c := range cs {
-			if !c.Self {
-				pool = append(pool, c)
-			}
-		}
-	case "local", "self", "this":
-		for _, c := range cs {
-			if c.Self {
+			if c.Self == (where != "auto") {
 				pool = append(pool, c)
 			}
 		}
 	default:
+		// 给的是稳定编号时只按编号找，不回退到同名电脑。
+		byID := looksLikeID(req.Computer)
 		var peers []*PeerView
-		for i := range cs {
-			peers = append(peers, &PeerView{ID: cs[i].ID, Name: cs[i].Name})
-		}
-		if looksLikeID(req.Computer) { // 给的是稳定编号：只按编号找，那台不在就报错，绝不按名字找到别的电脑
-			peers = peers[:0:0]
-			for i := range cs {
-				if cs[i].ID == strings.TrimSpace(req.Computer) {
-					peers = append(peers, &PeerView{ID: cs[i].ID, Name: cs[i].Name})
-				}
+		for _, c := range cs {
+			if !byID || c.ID == strings.TrimSpace(req.Computer) {
+				peers = append(peers, &PeerView{ID: c.ID, Name: c.Name})
 			}
 		}
 		p, err := findPeerIn(peers, where)
@@ -431,72 +424,53 @@ func pick(cs []Computer, req *DispatchRequest) (Computer, string, error) {
 		for _, c := range cs {
 			if c.ID == p.ID && c.Name == p.Name {
 				pool = append(pool, c)
+				break
 			}
 		}
 	}
-	type cand struct {
-		c     Computer
-		agent string
-		score float64
-	}
-	var cands []cand
+	var best Computer
+	var selected string
 	var why []string
 	for _, c := range pool {
 		short := strings.TrimPrefix(c.Name, hostPrefix)
-		if !c.Online || c.Stale || c.Info == nil {
-			why = append(why, short+"：不在线")
-			continue
-		}
-		if c.Info.Role == "main" {
-			why = append(why, short+"：是指挥电脑，只派活、不接活")
-			continue
-		}
-		if c.Bind == "verify" {
-			why = append(why, short+"："+errBindingChanged.Error())
-			continue
-		}
-		if !c.Self && !c.Member {
-			why = append(why, short+"：和这台不在一个组里（没配对）")
-			continue
-		}
-		if !c.Self && req.RequestID != "" && c.Info.RequestGeneration == "" {
-			why = append(why, short+"：请升级这台帮手")
-			continue
-		}
-		if !c.Info.TrustsYou {
-			why = append(why, short+"：它还不认这台电脑（等几秒，名单同步后再试）")
-			continue
-		}
-		if req.Project != "" && !slices.Contains(c.Info.Projects, req.Project) {
-			why = append(why, short+"：没有登记项目 "+req.Project)
-			continue
-		}
-		check := c.Info.usable
-		if where == "auto" || autoAgent || req.AllowLocalFallback && c.Self {
-			check = c.Info.ready
-		}
-		for _, a := range agents {
-			if ok, reason := check(a); ok {
-				cands = append(cands, cand{c, a, busyScore(c.Info)})
-				break
-			} else if len(agents) == 1 || a == agents[len(agents)-1] {
-				why = append(why, short+"："+reason)
+		cap := c.capability()
+		agent := strings.ToLower(req.Agent)
+		reason := cap.Reason
+		switch {
+		case cap.Mode == "unavailable":
+		case req.Project != "" && !slices.Contains(c.Info.Projects, req.Project):
+			reason = "没有登记项目 " + req.Project
+		case agent == "" || agent == "auto":
+			if cap.Mode == "auto" {
+				agent, reason = cap.Agents[0], ""
 			}
+		default:
+			check := c.Info.usable
+			if where == "auto" || req.AllowLocalFallback && c.Self {
+				check = c.Info.ready
+			}
+			_, reason = check(agent)
+		}
+		if reason != "" {
+			why = append(why, short+"："+reason)
+			continue
+		}
+		if selected == "" || busyScore(c.Info) < busyScore(best.Info) {
+			best, selected = c, agent
 		}
 	}
-	if len(cands) == 0 {
-		if where == "auto" && req.AllowLocalFallback {
-			fallback := *req
-			fallback.Computer = "local"
-			return pick(cs, &fallback)
-		}
-		if len(pool) == 0 && where == "auto" {
-			return Computer{}, "", errors.New("还没有别的电脑：在指挥电脑的 HiveLAN 网页上点「加一台电脑」")
-		}
-		return Computer{}, "", errors.New("暂时没有能接这个活的电脑。" + strings.Join(why, "；"))
+	if selected != "" {
+		return best, selected, nil
 	}
-	sort.SliceStable(cands, func(i, j int) bool { return cands[i].score < cands[j].score })
-	return cands[0].c, cands[0].agent, nil
+	if where == "auto" && req.AllowLocalFallback {
+		fallback := *req
+		fallback.Computer = "local"
+		return pick(cs, &fallback)
+	}
+	if len(pool) == 0 && where == "auto" {
+		return Computer{}, "", errors.New("还没有别的电脑：在指挥电脑的 HiveLAN 网页上点「加一台电脑」")
+	}
+	return Computer{}, "", errors.New("暂时没有能接这个活的电脑。" + strings.Join(why, "；"))
 }
 
 type relayLogin struct {
@@ -1829,8 +1803,9 @@ func (d *Daemon) statusView() map[string]any {
 	r := readBindings()
 	computers := d.computersWith(st, r)
 	upgrades := 0
-	for _, computer := range computers {
-		if computer.NeedsUpgrade {
+	for i := range computers {
+		computers[i].Capability = computers[i].capability()
+		if computers[i].NeedsUpgrade {
 			upgrades++
 		}
 	}
@@ -1838,7 +1813,7 @@ func (d *Daemon) statusView() map[string]any {
 	net, pending := d.node.Status(), d.unconfirmed()
 	awaiting := awaitingInvite(st)
 	return map[string]any{"next_action": homeAction(st, net, computers, pending, d.recentExpiry(), bind, awaiting), "net": net, "name": d.node.name, "display": displayName(), "version": version, "build": build,
-		"install_id": d.installID, "request_generation": d.history.generation, "records_ready": d.recordsReady(), "pid": os.Getpid(), "instance": instanceID(), "maintenance_proto": maintenanceProto,
+		"install_id": d.installID, "request_generation": d.history.generation, "records_ready": *computers[0].Info.RecordsReady, "pid": os.Getpid(), "instance": instanceID(), "maintenance_proto": maintenanceProto,
 		"maintenance": d.cfg.maintaining(), "computers": computers, "mesh_upgrade": upgrades, "mesh_paused": meshPaused, "projects": projects, "paused": st.Paused,
 		"role": st.Role, "main_id": st.MainID, "bound_sid": st.BoundSID, "helpers": st.Helpers, "group": st.Group, "mesh": mesh, "unconfirmed": pending, "group_pending": d.groupPending(st, r), "pair_pending": st.PairPending,
 		"bind": bind, "unpairing": st.Unpairing != "", "invite_main_id": inviteMain, "invite_sid": inviteSID, "awaiting": awaiting}

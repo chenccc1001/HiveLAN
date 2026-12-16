@@ -25,6 +25,7 @@ type AgentInfo struct {
 }
 
 type Info struct {
+	RecordsReady      *bool  `json:"records_ready,omitempty"`
 	RequestGeneration string `json:"request_generation,omitempty"`
 
 	local       bool        // 只由本机查询设置，网络传来的内容不能指定
