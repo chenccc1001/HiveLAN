@@ -109,7 +109,7 @@ func TestJournalLegacyAndWitness(t *testing.T) {
 	}
 	var l requestLog
 	for range 2 {
-		if err := l.open(path, head, true, nil, nil); err != nil || !l.legacy || l.complete {
+		if err := l.open(path, head, true, nil, nil); err != nil || l.complete {
 			t.Fatalf("旧账不能证明完整 %v", err)
 		}
 	}

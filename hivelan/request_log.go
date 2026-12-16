@@ -17,7 +17,7 @@ import (
 // 同时回滚整个状态目录无法仅靠本机文件识别。
 type requestLog struct {
 	path, head, digest string
-	complete, legacy   bool
+	complete           bool
 	generation         string
 	sum                hash.Hash
 	file               os.FileInfo
@@ -168,7 +168,7 @@ func (l *requestLog) open(path, head string, complete bool, initial []byte, repl
 	if !ok {
 		return errHistory
 	}
-	if _, err := fmt.Sscanf(string(header), "v2 %t %t %s", &l.complete, &l.legacy, &l.generation); err != nil || len(l.generation) != 32 {
+	if _, err := fmt.Sscanf(string(header), "v2 %t %t %s", &l.complete, new(bool), &l.generation); err != nil || len(l.generation) != 32 {
 		return errHistory
 	}
 	for len(rest) > 0 {

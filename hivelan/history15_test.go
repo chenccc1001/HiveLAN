@@ -47,8 +47,8 @@ func TestHistoryInstallRestartAndReinstall(t *testing.T) {
 	old := d.installID
 	gen := d.history.generation
 	d = historyDaemon(cfg)
-	if old == "" || d.installID != old || issue["install_id"] != old || gen != d.history.generation || !d.sentTo[id].Reserved {
-		t.Fatal("重启后登记丢失")
+	if old == "" || d.installID != old || issue["install_id"] != old || gen != d.history.generation || d.sentTo[id].Reserved {
+		t.Fatal("重启应保留安装和日志身份，空白编号不能继续派活")
 	}
 	confirm := "/api/requests/" + id + "/confirm"
 	for _, install := range []string{"", "other"} {
@@ -56,10 +56,10 @@ func TestHistoryInstallRestartAndReinstall(t *testing.T) {
 			t.Fatal("跨安装作废")
 		}
 	}
-	if post(confirm, issue)["state"] != "not_sent" {
-		t.Fatal("已登记但没有投递")
+	if post(confirm, issue)["state"] != "uncertain" {
+		t.Fatal("重启后的空白编号不能证明从未派出")
 	}
-	historyState(t, historyDaemon(cfg), id, "not_sent")
+	historyState(t, historyDaemon(cfg), id, "uncertain")
 	t.Setenv("HIVELAN_HOME", t.TempDir())
 	d = historyDaemon(cfg)
 	if d.installID == old || post(confirm, issue)["state"] != "uncertain" || len(d.sentTo) != 0 {
@@ -193,6 +193,11 @@ func TestHistoryMixedVersionsAndBrokenLocalIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	info.RequestGeneration = "new"
+	old := q.RequestID
+	if _, err := d.dispatch(t.Context(), q); !errors.Is(err, errVoided) {
+		t.Fatal(err)
+	}
+	q.RequestID = issued(t, d, "cli")
 	d.dispatchClient = func(time.Duration) *http.Client {
 		return &http.Client{Transport: receiptTransport(func(r *http.Request) (*http.Response, error) {
 			if r.URL.Path == "/peer/info" {
@@ -205,6 +210,12 @@ func TestHistoryMixedVersionsAndBrokenLocalIndex(t *testing.T) {
 	}
 	if j, err := d.dispatch(t.Context(), q); err != nil || j.ComputerID != "A" {
 		t.Fatal(j, err)
+	}
+	q.RequestID = old
+	for _, daemon := range []*Daemon{d, historyDaemon(c)} {
+		if _, err := daemon.dispatch(t.Context(), q); !errors.Is(err, errVoided) {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -224,9 +235,9 @@ func TestHistoryPendingAliasRestart(t *testing.T) {
 	if d.sentTo[b].Alias != a {
 		t.Fatal("409 丢失时也要关联原编号")
 	}
-	historyState(t, d, b, "not_sent")
-	if !d.sentTo[a].Void {
-		t.Fatal("未确认原编号")
+	historyState(t, d, b, "uncertain")
+	if d.sentTo[a].Void {
+		t.Fatal("不能把失去目标的原编号作废")
 	}
 }
 
@@ -266,5 +277,5 @@ func TestHistoryOldEmptyInstall(t *testing.T) {
 	}
 	historyState(t, d, "web-"+d.history.generation+"-new", "uncertain")
 	id := issued(t, d, "web")
-	historyState(t, historyDaemon(c), id, "not_sent")
+	historyState(t, historyDaemon(c), id, "uncertain")
 }

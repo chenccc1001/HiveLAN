@@ -23,7 +23,7 @@ func TestPendingPeerRetry(t *testing.T) {
 			d.node.selfID = "M"
 			d.node.peers = map[string]*PeerView{"A": {ID: "A", Addr: "hive-a", Online: true, Info: &Info{RequestGeneration: "current", YourHelper: true, BoundSID: "s1"}}}
 			req := DispatchRequest{Computer: "A", JobRequest: JobRequest{Agent: "codex", Prompt: "任务", RequestID: "web-retry"}}
-			rec := sentRec{Generation: "current", Computer: "A", From: "M", Sum: reqSum(req), Body: bodySum(req.JobRequest), Agent: req.Agent, At: time.Now()}
+			rec := sentRec{Install: d.installID, SID: "s1", Generation: "current", Computer: "A", From: "M", Sum: reqSum(req), Body: bodySum(req.JobRequest), Agent: req.Agent, At: time.Now()}
 			if err := d.rememberSent(req.RequestID, rec); err != nil {
 				t.Fatal(err)
 			}
@@ -32,7 +32,7 @@ func TestPendingPeerRetry(t *testing.T) {
 			transport := receiptTransport(func(r *http.Request) (*http.Response, error) {
 				call := r.Method + " " + r.URL.Path
 				if call == "GET /peer/info" {
-					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"id":"A","your_helper":true,"bound_sid":"s1"}`))}, nil
+					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"id":"A","trusts_you":true,"request_generation":"current","your_helper":true,"bound_sid":"s1"}`))}, nil
 				}
 				calls = append(calls, call)
 				code, body := 404, `{"never_received":true}`
@@ -103,7 +103,7 @@ func TestPeerNegativeRequiresOriginalGeneration(t *testing.T) {
 			d.node.selfID = "M"
 			d.node.peers = map[string]*PeerView{"A": {ID: "A", Addr: "hive-a", Online: true}}
 			q := DispatchRequest{Computer: "A", JobRequest: JobRequest{Agent: "codex", Prompt: "任务", RequestID: "web-old"}}
-			rec := sentRec{Computer: "A", Generation: tc.saved, From: "M", Sum: reqSum(q), Body: bodySum(q.JobRequest), Agent: q.Agent}
+			rec := sentRec{Install: d.installID, SID: "s1", Computer: "A", Generation: tc.saved, From: "M", Sum: reqSum(q), Body: bodySum(q.JobRequest), Agent: q.Agent}
 			if err := d.rememberSent(q.RequestID, rec); err != nil {
 				t.Fatal(err)
 			}

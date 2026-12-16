@@ -53,7 +53,7 @@ func TestRestoredHelperCannotReceivePrompt(t *testing.T) {
 	if _, err := d.submitTo(t.Context(), i.ID, req); !errors.Is(err, errBindingChanged) {
 		t.Fatal(err)
 	}
-	rec := sentRec{Generation: "current", Computer: i.ID, From: "MAIN", Sum: reqSum(req), Body: bodySum(req.JobRequest), Agent: req.Agent, At: time.Now()}
+	rec := sentRec{Install: d.installID, SID: "s2", Generation: "current", Computer: i.ID, From: "MAIN", Sum: reqSum(req), Body: bodySum(req.JobRequest), Agent: req.Agent, At: time.Now()}
 	if err := d.rememberSent(req.RequestID, rec); err != nil {
 		t.Fatal(err)
 	}

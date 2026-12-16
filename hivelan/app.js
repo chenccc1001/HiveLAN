@@ -15,8 +15,7 @@ const api = (p, opt = {}) =>
       const e = new Error(j.error || r.statusText);
       e.status = r.status;
       e.pendingId = j.pending_request_id;
-      if (j.state === "not_sent") e.refusedId = j.request_id || "";
-      e.uncertain = !!j.uncertain || (r.status === 409 && (typeof j.error !== "string" || !j.error.trim()));
+      if (j.state === "not_sent" && !j.uncertain) e.refusedId = j.request_id || "";
       throw e;
     }
     return j;
@@ -874,15 +873,13 @@ async function submitForm() {
           notes.set(old, "已有相同的活，先确认这个编号。");
         }
       });
-    } else if (err.refusedId !== undefined && (err.status !== 409 || err.refusedId !== id || err.uncertain)) {
-      notes.set(id, "回执对不上，请先确认上次的活。");
-    } else if (!err.uncertain && err.status && err.status < 500) {
+    } else if (err.status === 409 && err.refusedId === id) {
       await finishRequest(id, "not_sent", record);
-      if (err.refusedId === id) {
-        const reason = err.message;
-        formError(reason.includes("正忙") ? "帮手正忙，等一会儿再点「派出去」" :
-          reason.includes("暂停接活中") ? "帮手已暂停接活，恢复后再点「派出去」" : reason);
-      } else formError(err.message, id);
+      const reason = err.message;
+      formError(reason.includes("正忙") ? "帮手正忙，等一会儿再点「派出去」" :
+        reason.includes("暂停接活中") ? "帮手已暂停接活，恢复后再点「派出去」" : reason);
+    } else if (err.refusedId !== undefined) {
+      notes.set(id, "回执对不上，请先确认上次的活。");
     } else notes.set(id, err.status === 409 ? "没收到完整回执，请先确认上次的活。" : err.message);
   }
 }

@@ -35,7 +35,7 @@ func TestUpgradeLocalCallerID(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := historyDaemon(cfg)
-	if !d.historyIncomplete || d.jobs.decisions.complete {
+	if !d.sentTo["other"].Imported || d.jobs.decisions.complete {
 		t.Fatal("没有模拟旧版升级")
 	}
 	got, err := d.dispatch(t.Context(), old)
@@ -86,7 +86,7 @@ func TestUpgradePeerCallerID(t *testing.T) {
 				}
 			}
 			d := historyDaemon(cfg)
-			if scenario == "legacy" && (!d.history.legacy || d.historyIncomplete) {
+			if scenario == "legacy" && (d.history.complete || d.sentTo["other"].Computer != "A") {
 				t.Fatal("未覆盖旧日志升级")
 			}
 			d.node.selfID = "M"

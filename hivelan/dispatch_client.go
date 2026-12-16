@@ -72,6 +72,9 @@ func (c *localClient) dispatch(req DispatchRequest, j *Job) error {
 		}
 		return e.withRequest(req)
 	}
+	if resp.StatusCode == http.StatusConflict {
+		return missing.withRequest(req)
+	}
 	if resp.StatusCode != http.StatusOK {
 		if msg, ok := e["error"].(string); ok && msg != "" {
 			return fmt.Errorf("%s", msg)

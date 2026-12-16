@@ -850,3 +850,17 @@ test("拒收回执编号对不上时保留待确认记录", async t => {
   assert.match(a.notice(), /回执对不上/);
   assert.equal(a.nodes.fsubmit.hidden, true);
 });
+
+test("普通 409 不能清除待确认编号或通知另一页没派出", async t => {
+  const { open, local, server } = browser(t);
+  const a = await open(), b = await open(), fetch = a.fetch;
+  a.fetch = async (url, opt) => url === "/api/dispatch"
+    ? reply({ error: "正在维护" }, 409) : fetch(url, opt);
+  a.nodes.prompt.value = "检查示例";
+  await a.click("fsubmit");
+  await b.poll();
+  assert.equal(Object.keys(JSON.parse(local.get(pending))).length, 1);
+  assert.doesNotMatch(b.notice(), /没有派出去/);
+  assert.equal(b.nodes.fsubmit.hidden, true);
+  assert.equal(server.issued, 1);
+});
