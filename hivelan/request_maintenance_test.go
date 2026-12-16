@@ -123,6 +123,16 @@ func TestUncertainDispatchClients(t *testing.T) {
 			writeJSON(w, 200, map[string]string{"request_id": in.Prefix + "-original"})
 			return
 		}
+		var q DispatchRequest
+		json.NewDecoder(r.Body).Decode(&q)
+		switch q.Prompt {
+		case "忙":
+			writeJSON(w, 409, map[string]any{"state": "not_sent", "error": "正忙", "request_id": q.RequestID})
+			return
+		case "新任务":
+			writeJSON(w, 503, map[string]any{"uncertain": true, "unknown_request_id": true, "error": errUnknownRequest.Error(), "request_id": q.RequestID})
+			return
+		}
 		writeJSON(w, 503, map[string]any{"error": "回执不明", "uncertain": true, "request_id": "original", "picked_computer": "A", "picked_agent": "codex"})
 	}))
 	defer srv.Close()
@@ -134,7 +144,7 @@ func TestUncertainDispatchClients(t *testing.T) {
 	}
 	verify := func(raw string) {
 		t.Helper()
-		var e uncertainDispatch
+		var e dispatchError
 		if json.Unmarshal([]byte(raw), &e) != nil || e["uncertain"] != true || e["request_id"] != "original" || e["computer"] != "auto" || e["picked_computer"] != "A" || !strings.Contains(fmt.Sprint(e["hint"]), "同一个 request_id") {
 			t.Fatal(raw)
 		}
@@ -161,6 +171,28 @@ func TestUncertainDispatchClients(t *testing.T) {
 	}
 	b, _ = json.Marshal(res.(map[string]any)["structuredContent"])
 	verify(string(b))
+
+	for _, tc := range []struct{ prompt, want, field string }{
+		{"忙", "这个编号没有派出，新任务直接重新运行即可", "state"},
+		{"新任务", "新任务不要带 -request-id", "retry_without_request_id_for_new_task"},
+	} {
+		args := []string{tc.prompt}
+		if tc.prompt == "新任务" {
+			args = []string{"-request-id", "ai-old-demo", tc.prompt}
+		}
+		if err := cmdDispatch(args); err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "重试时用同一个") {
+			t.Fatal(err)
+		}
+		params, _ := json.Marshal(map[string]any{"name": "hivelan_dispatch", "arguments": map[string]string{"prompt": tc.prompt, "request_id": "ai-old-demo"}})
+		res, rpcErr := mcpHandle(rpcReq{Method: "tools/call", Params: params})
+		if rpcErr != nil {
+			t.Fatal(rpcErr)
+		}
+		e, ok := res.(map[string]any)["structuredContent"].(dispatchError)
+		if !ok || e[tc.field] == nil || !strings.Contains(e.Error(), tc.want) {
+			t.Fatal(res)
+		}
+	}
 }
 
 func TestUnknownDaemonDoesNotRestart(t *testing.T) {

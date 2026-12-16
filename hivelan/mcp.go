@@ -46,7 +46,7 @@ var mcpTools = []map[string]any{
 			"repo":                 map[string]any{"type": "string", "description": "Optional git URL to clone first (the other computer must be able to access it)."},
 			"commit":               map[string]any{"type": "string", "description": "Optional commit to check out (requires repo). Use the exact commit you want tested."},
 			"project":              map[string]any{"type": "string", "description": "Optional name of a project registered on the other computer (see hivelan_computers)."},
-			"request_id":           map[string]any{"type": "string", "description": "Omit for new tasks. To retry, use the returned request_id and keep all original arguments unchanged."},
+			"request_id":           map[string]any{"type": "string", "description": "Omit for new tasks. Only for uncertain results, use the returned request_id and keep all original arguments unchanged."},
 			"allow_local_fallback": map[string]any{"type": "boolean", "description": "Only with computer='auto': run on this computer if no other computer can take it. Default false."},
 		}},
 		"annotations": map[string]any{"title": "Send a task to another computer", "readOnlyHint": false, "destructiveHint": true, "openWorldHint": true},
@@ -119,7 +119,7 @@ func mcpHandle(req rpcReq) (any, map[string]any) {
 		}
 		text, err := mcpCall(p.Name, p.Arguments)
 		if err != nil {
-			if e, ok := err.(uncertainDispatch); ok {
+			if e, ok := err.(dispatchError); ok {
 				return map[string]any{"content": []any{map[string]any{"type": "text", "text": e.Error()}}, "structuredContent": e, "isError": true}, nil
 			}
 			return map[string]any{"content": []any{map[string]any{"type": "text", "text": "Error: " + err.Error()}}, "isError": true}, nil
@@ -216,7 +216,7 @@ func mcpCall(name string, args json.RawMessage) (string, error) {
 		}
 		var j Job
 		if err := c.dispatch(req, &j); err != nil {
-			if _, ok := err.(uncertainDispatch); ok {
+			if _, ok := err.(dispatchError); ok {
 				return "", err
 			}
 			return "", fmt.Errorf("%v (request_id=%s; if you retry, reuse it)", err, req.RequestID)

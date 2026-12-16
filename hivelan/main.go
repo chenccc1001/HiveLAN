@@ -821,7 +821,7 @@ func cmdDispatch(args []string) error {
 	repo := fs.String("repo", "", "先 clone 的 git 地址")
 	commit := fs.String("commit", "", "配合 -repo：检出这个版本")
 	project := fs.String("project", "", "那台电脑登记过的项目名")
-	reqID := fs.String("request-id", "", "新任务留空自动编号，重试时填返回的 request_id 并沿用全部原参数")
+	reqID := fs.String("request-id", "", "新任务留空自动编号，仅在结果不确定时填返回的 request_id 并沿用全部原参数")
 	stdin := fs.Bool("stdin", false, "从标准输入读要做的事（长任务、带引号的内容用这个）")
 	asJSON := fs.Bool("json", false, "输出 JSON")
 	if err := fs.Parse(args); err != nil {
@@ -857,9 +857,13 @@ func cmdDispatch(args []string) error {
 	req := DispatchRequest{Computer: *computer, JobRequest: JobRequest{Agent: *agent, Prompt: prompt, Mode: mode,
 		Repo: *repo, Commit: *commit, Project: *project, RequestID: id}}
 	if err := c.dispatch(req, &j); err != nil {
-		if e, ok := err.(uncertainDispatch); ok {
+		if e, ok := err.(dispatchError); ok {
 			if *asJSON {
 				fmt.Println(e.Error())
+			} else if e["state"] == "not_sent" {
+				return fmt.Errorf("%v。%v", e["error"], e["hint"])
+			} else if e["unknown_request_id"] == true {
+				return fmt.Errorf("%v", e["error"])
 			}
 			return e
 		}
