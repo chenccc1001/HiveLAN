@@ -154,6 +154,11 @@ type statusResp struct {
 	Paused           bool            `json:"paused"`
 	Role             string          `json:"role"`
 	MainID           string          `json:"main_id"`
+	BoundSID         string          `json:"bound_sid"`
+	InviteMainID     string          `json:"invite_main_id"`
+	InviteSID        string          `json:"invite_sid"`
+	Bind             string          `json:"bind"`
+	Unpairing        bool            `json:"unpairing"`
 	Helpers          []TrustedDevice `json:"helpers"`
 	PairPending      bool            `json:"pair_pending"`
 	Awaiting         bool            `json:"awaiting"`
@@ -552,6 +557,10 @@ func cmdStatus(args []string) error {
 		if x.Self {
 			name += "（这台）"
 		}
+		if note := bindingNotice(x.Bind, x.NeedsUpgrade); note != "" {
+			fmt.Println(name, note)
+			continue
+		}
 		if x.Info == nil {
 			fmt.Printf("%s %s  %s\n", mark, name, x.Error)
 			continue
@@ -627,6 +636,9 @@ func cmdInit(args []string) error {
 	if err != nil {
 		return err
 	}
+	if cfg.Unpairing != "" {
+		return errUnpairUnsaved
+	}
 	msg := ""
 	if u := cleanRepoURL(*repo); u != "" {
 		cfg.RepoURL = u
@@ -637,6 +649,8 @@ func cmdInit(args []string) error {
 			return fmt.Errorf("%w。请回到指挥电脑复制新邀请", err)
 		}
 		switch {
+		case unpairedBefore(inv.MainID, inv.SID):
+			return errors.New("邀请已经作废或暂时核对不了，请检查撤销记录或换新邀请")
 		case cfg.Role == "main":
 			return errors.New("这台电脑是指挥电脑，不能再当帮手。要加电脑，请在这台的网页上点「加一台电脑」")
 		case cfg.Role == "helper" && cfg.MainID != "" && cfg.MainID == inv.MainID && cfg.BoundSID == inv.SID:
@@ -693,6 +707,9 @@ func runningJobs() (int, error) {
 		}
 		return 0, nil // 后台没运行：没有活
 	}
+	if s.Unpairing {
+		return 0, errUnpairUnsaved
+	}
 	for _, c := range s.Computers {
 		if c.Self && c.Info != nil {
 			return c.Info.Running, nil
@@ -712,32 +729,52 @@ func portBusyContext(ctx context.Context, port int) bool {
 	return err == nil || ctx.Err() != nil
 }
 
+func bindingNotice(bind string, upgrade bool) string {
+	switch bind {
+	case "verify", "revoked":
+		return "需要重新连接，请在指挥电脑上重新加这台帮手"
+	case "unknown":
+		return "暂时核对不了配对，已暂停授权，请检查撤销记录"
+	case "unpairing":
+		return "正在解除配对，已停止接活，请检查磁盘空间和权限，暂勿重启"
+	}
+	if upgrade {
+		return "请升级这台帮手，尚未确认它已停止互派"
+	}
+	return ""
+}
+
 func cmdUnpair() error {
 	release, err := lockSettings("unpair")
 	if err != nil {
 		return err
 	}
 	defer release()
-	if c, err := newLocalClient(); err == nil && daemonUp() {
-		if err := c.call("POST", "/api/unpair", map[string]any{}, nil); err != nil {
+	var st statusResp
+	if c, err := newLocalClient(); err == nil && c.call("GET", "/api/status", nil, &st) == nil {
+		q, path := unpairRequest{st.MainID, st.BoundSID}, "/api/unpair"
+		if st.MainID == "" {
+			q, path = unpairRequest{st.InviteMainID, st.InviteSID}, "/api/invite/cancel"
+		}
+		if q.MainID == "" || q.SID == "" {
+			return errors.New("没有可核对的配对或邀请")
+		}
+		if err := c.call("POST", path, q, nil); err != nil {
 			return err
 		}
 	} else {
-		if cfg, err := loadConfigOpt(false); err == nil && portBusy(cfg.WebPort) {
-			return errors.New("HiveLAN 后台好像还在运行但没有回应：先运行 ~/.local/bin/hivelan down，再运行 ~/.local/bin/hivelan unpair")
-		}
 		cfg, err := loadConfigOpt(false)
 		if err != nil {
 			return err
 		}
+		if portBusy(cfg.WebPort) {
+			return errors.New("HiveLAN 后台没有回应，请稍后重试")
+		}
 		if cfg.Role != "helper" {
 			return errors.New("这台不是帮手")
 		}
-		if err := recordUnpaired(cfg.MainID, cfg.BoundSID); err != nil {
-			return fmt.Errorf("没能保存解除配对记录，请检查磁盘空间和写入权限后重试：%w", err)
-		}
-		resetHelper(&cfg.ConfigData)
-		if err := cfg.Save(); err != nil {
+		d := &Daemon{cfg: cfg}
+		if err := d.unpairSelf(""); err != nil {
 			return err
 		}
 	}
@@ -945,7 +982,11 @@ func cmdDoctor() error {
 	} else if s.Paused && s.Role != "main" {
 		info("这台电脑暂停接活中（网页上可以恢复）")
 	}
-	if s.PairPending {
+	if note := bindingNotice(s.Bind, false); note != "" {
+		info(note)
+	} else if s.Awaiting {
+		info("已收到新邀请，请回指挥电脑网页等待配对完成。")
+	} else if s.PairPending {
 		info("这台帮手还在等指挥电脑确认配对，暂时不能接活。")
 	}
 	others := 0
@@ -969,7 +1010,7 @@ func cmdDoctor() error {
 				case a.LoggedIn == "unknown":
 					info("本机 " + a.Name + " 的登录状态查不出来，第一次派活时就知道了")
 				default:
-					if s.Role != "helper" || x.Info.Paused || s.Paused || s.PairPending || s.MainID == "" || (s.Maintenance != nil && *s.Maintenance) {
+					if s.Role != "helper" || x.Info.Paused || s.Paused || s.PairPending || s.Awaiting || s.Bind != "ok" || s.MainID == "" || (s.Maintenance != nil && *s.Maintenance) {
 						ok(true, "本机 "+a.Name+" 已登录", "")
 					} else {
 						ok(true, "本机 "+a.Name+" 可以接活", "")
@@ -980,6 +1021,10 @@ func cmdDoctor() error {
 		}
 		others++
 		short := strings.TrimPrefix(x.Name, hostPrefix)
+		if note := bindingNotice(x.Bind, x.NeedsUpgrade); note != "" {
+			info(short + " " + note)
+			continue
+		}
 		if x.Online && x.Info != nil {
 			ok(true, fmt.Sprintf("能连上 %s（%d 毫秒）", short, x.LatencyMs), "")
 			if !x.Member && x.Info.Role != "main" {

@@ -291,13 +291,19 @@ func fillRole(i *Info, cfg *Config, caller *Caller) {
 	}
 	i.GrantProto = true // 先声明支持互派授权编号：配对刚完成、指挥电脑还没重新拉信息时也不会被当成老版本
 	// 已经是这台指挥电脑的帮手、又收到它的新邀请：旧配对先留着，新握手成功了才换
-	if validInvite(st.Invite) && st.Invite.MainID == caller.ID && (st.MainID == "" || st.MainID == st.Invite.MainID) {
+	if awaitingInvite(st) && st.Invite.MainID == caller.ID {
 		i.Awaiting, i.PairSID = true, st.Invite.SID
 	}
 	if st.MainID != "" && st.MainID == caller.ID {
 		i.YourHelper, i.BoundSID, i.GroupVer = true, st.BoundSID, st.GroupVer
 		i.GroupSum = groupSum(st.Group, st.Mesh, st.MeshGrant, "") // 帮手手里的名单 = 指挥电脑的名单去掉自己
 		i.MeshSeen, i.Pending, i.GrantProto, i.MeshRevoked = st.MeshSeen, st.PairPending, true, st.MeshRevoked
+		if st.MeshGrant != "" {
+			// 只有明确撤销才报告给指挥电脑，暂时读不了只暂停本机互派。
+			if m, err := revoked(); err == nil && m["grant "+st.MeshGrant] {
+				i.MeshRevoked = append(i.MeshRevoked, st.MeshGrant)
+			}
+		}
 	}
 }
 

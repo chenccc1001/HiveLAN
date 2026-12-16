@@ -71,12 +71,12 @@ type ConfigData struct {
 	Mesh     bool            `json:"mesh,omitempty"`
 	// 互相派活的授权编号：指挥电脑每次由用户打开互派时新生成一个。帮手见过被关掉的编号就记进 MeshRevoked，
 	// 以后再收到同一个编号（比如指挥电脑恢复了旧备份）一律不认——只有用户重新打开（新编号）才算数
-	MeshGrant   string    `json:"mesh_grant,omitempty"`
-	MeshRevoked []string  `json:"mesh_revoked,omitempty"`
-	MeshSeen    time.Time `json:"mesh_seen,omitempty"` // 帮手：最近一次收到指挥电脑名单的时间。互相派活的授权只在这之后 24 小时内有效
-	// 帮手：握手完成、但还没收到指挥电脑"已记下你"的确认（第一份名单）。这期间不接活，30 分钟没确认就自己解除
-	PairPending bool            `json:"pair_pending,omitempty"`
-	PairAt      time.Time       `json:"pair_at,omitempty"`   // 高级设置：帮手之间互相派活。默认关；指挥电脑决定，随名单下发
+	MeshGrant   string          `json:"mesh_grant,omitempty"`
+	MeshRevoked []string        `json:"mesh_revoked,omitempty"`
+	MeshSeen    time.Time       `json:"mesh_seen,omitempty"`    // 帮手：最近一次收到指挥电脑名单的时间。互相派活的授权只在这之后 24 小时内有效
+	Unpairing   string          `json:"unpairing,omitempty"`    // manual 同时撤销候选邀请，auto 保留有效的新邀请
+	PairPending bool            `json:"pair_pending,omitempty"` // 握手完成，等待第一份名单。30 分钟没确认就自己解除
+	PairAt      time.Time       `json:"pair_at,omitempty"`
 	GroupVer    int64           `json:"group_ver,omitempty"` // 名单版本：指挥电脑每改一次加一
 	Helpers     []TrustedDevice `json:"helpers,omitempty"`   // 指挥电脑：已配对的帮手
 	Pair        *PairRecord     `json:"pair,omitempty"`      // 指挥电脑：正在加的电脑
@@ -88,8 +88,7 @@ type ConfigData struct {
 type Config struct {
 	ConfigData
 	mu          sync.Mutex
-	maintenance bool   // 只在本次后台运行期间生效
-	unpairing   string // 帮手：用户要解除的配对（"指挥电脑 配对编号"），记录还没存上：先停止接活，后台继续重试
+	maintenance bool // 只在本次后台运行期间生效
 }
 
 func (d ConfigData) clone() (ConfigData, error) {
@@ -164,7 +163,7 @@ func saveData(d *ConfigData) error {
 	return writeFileAtomic(configPath(), append(b, '\n'), 0o600)
 }
 
-// update 是运行中改设置的唯一入口：在一份副本上修改、写盘，成功后才换上去；
+// update 是运行中改设置的常规入口（解除和撤权写盘失败时还要在锁内先暂停权限）：在一份副本上修改、写盘，成功后才换上去；
 // 失败时内存和文件都保持原样。启动后就不变的字段（名字、并发数、工作目录等）别的地方不加锁读，这里也不去碰它们。
 func (c *Config) update(fn func(c *ConfigData) error) error {
 	c.mu.Lock()
@@ -186,6 +185,7 @@ func (c *Config) update(fn func(c *ConfigData) error) error {
 	c.Role, c.MainID, c.BoundSID, c.Invite = n.Role, n.MainID, n.BoundSID, n.Invite
 	c.Group, c.GroupVer, c.Mesh, c.Helpers, c.Pair, c.Schema = n.Group, n.GroupVer, n.Mesh, n.Helpers, n.Pair, n.Schema
 	c.MeshSeen, c.PairPending, c.PairAt = n.MeshSeen, n.PairPending, n.PairAt
+	c.Unpairing = n.Unpairing
 	c.MeshGrant, c.MeshRevoked = n.MeshGrant, n.MeshRevoked
 	return nil
 }
@@ -323,8 +323,11 @@ const meshLeaseFor = 24 * time.Hour
 // meshLive（调用方持有锁）：开了互相派活、并且最近收到过指挥电脑的名单。
 // 用墙上时间比较（UTC 去掉单调时钟）：Mac 合盖睡眠时单调时钟不走，用它算会让授权在睡醒后多活很久；
 // 记录的时间比现在还晚（改过系统时间）也按失效处理。
-func (c *Config) meshLive() bool {
+func (c *ConfigData) meshLive() bool {
 	if !c.Mesh || c.MeshGrant == "" || c.MeshSeen.IsZero() {
+		return false
+	}
+	if grantRevoked(*c, c.MeshGrant) {
 		return false
 	}
 	age := time.Now().UTC().Sub(c.MeshSeen.UTC())
@@ -334,6 +337,7 @@ func (c *Config) meshLive() bool {
 // resetHelper：帮手回到"没配对"的干净状态。在线解除、离线解除、等确认超时都用这一个，不漏字段。
 // 见过的被撤销授权编号保留，防止旧消息把它们再打开。
 func resetHelper(c *ConfigData) {
+	c.Unpairing = ""
 	c.MainID, c.BoundSID, c.Group, c.GroupVer, c.Mesh, c.Invite = "", "", nil, 0, false, nil
 	c.PairPending, c.PairAt, c.MeshSeen, c.MeshGrant = false, time.Time{}, time.Time{}, ""
 }
@@ -348,7 +352,7 @@ func (c *Config) isMainOf(id string) bool {
 // bindLiveLocked（帮手，调用方持锁）：这次配对现在确定有效吗。接活、互派、收名单、登录代传都看它。
 func (c *Config) bindLiveLocked() bool {
 	return c.Role == "helper" && c.MainID != "" && c.BoundSID != "" && !c.PairPending &&
-		c.unpairing != c.MainID+" "+c.BoundSID && unpairState(c.MainID, c.BoundSID) == bindOK
+		c.Unpairing == "" && unpairState(c.MainID, c.BoundSID) == bindOK
 }
 
 func (c *Config) projectDir(name string) (string, bool) {
