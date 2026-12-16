@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -16,10 +17,13 @@ func TestMeshOffRetriedAfterMissedPush(t *testing.T) {
 		cfg := tcfg(ConfigData{Name: "m", Role: "main", Mesh: true, MeshGrant: "g1", GroupVer: 5, Projects: map[string]string{},
 			Helpers: []TrustedDevice{{ID: "HLPA", SID: "s1"}, {ID: "HLPB", SID: "s2"}}})
 		d := newDaemon(cfg, NewNode(cfg), NewJobRunner(cfg))
+		var mu sync.Mutex
 		var sent []map[string]any
 		d.fakePost = func(path string, in any) error {
 			if m, ok := in.(map[string]any); ok && path == "/peer/helpers" {
+				mu.Lock()
 				sent = append(sent, m)
+				mu.Unlock()
 			}
 			return nil
 		}

@@ -49,7 +49,7 @@ func postBinding(d *Daemon, path, body string) *httptest.ResponseRecorder {
 }
 
 const (
-	currentBinding   = `{"main_id":"MAIN","sid":"aaaaaaaa"}`
+	currentBinding   = `{"main_id":"MAIN","sid":"aaaaaaaa","invite_main_id":"MAIN","invite_sid":"bbbbbbbb"}`
 	candidateBinding = `{"main_id":"MAIN","sid":"bbbbbbbb"}`
 )
 

@@ -539,11 +539,12 @@ function cancelInviteButton() {
     ? html`<button class="link" data-act="cancelInvite" data-id="${S.invite_main_id}" data-sid="${S.invite_sid}">取消邀请</button>` : "";
 }
 function legacyUnpairButton() {
-  return html`<button class="btn sm" data-act="legacyUnpair" data-id="${S.main_id}" data-name="${nameById(S.main_id, "指挥电脑")}">清理旧配对</button>`;
+  return html`<button class="btn sm" data-act="legacyUnpair" data-owner="${S.invite_main_id}" data-invite="${S.invite_sid}" data-id="${S.main_id}" data-name="${nameById(S.main_id, "指挥电脑")}">清理旧配对</button>`;
 }
 function helperView() {
   const check = html`<button class="btn sm" data-act="checkPair">重新检查</button>`;
   if (leaving()) return html`<div class="banner">正在解除，稍等。已暂停接活，请检查磁盘空间和写入权限，保存前请勿重启。${check}</div>`;
+  if (S.main_id && S.awaiting) return html`<div class="banner">已收到新邀请，回指挥电脑等待确认。</div>`;
   if (S.main_id && !S.bound_sid) return html`<div class="banner">与「${nameById(S.main_id, "指挥电脑")}」的旧配对无法核对，已暂停接活。${legacyUnpairButton()}</div>`;
   if (S.bind === "unknown") return html`<div class="banner">暂时核对不了配对，请检查撤销记录能否读取。${check}</div>`;
   if (S.bind === "revoked" || S.bind === "verify") return html`<div class="banner">请在指挥电脑上生成新邀请，重新连接这台帮手。${check}</div>`;
@@ -658,13 +659,13 @@ function renderForm() {
   $("pauseBtn").dataset.paused = S.paused ? "1" : "";
   if (S.role === "helper") {
     $("groupTitle").textContent = "配对";
-    put($("groupList"), leaving() ? html`正在解除，稍等。` : S.main_id
+    put($("groupList"), leaving() ? html`正在解除，稍等。` : S.main_id && S.awaiting ? html`已收到新邀请，等待确认。` : S.main_id
       ? html`<div class="row"><span>指挥电脑：${nameById(S.main_id, "指挥电脑")}</span>
-          ${S.bound_sid ? html`<button class="btn ghost sm" data-act="unpair" data-id="${S.main_id}" data-sid="${S.bound_sid}">解除配对</button>` : legacyUnpairButton()}</div>`
+          ${S.bound_sid ? html`<button class="btn ghost sm" data-act="unpair" data-owner="${S.invite_main_id}" data-invite="${S.invite_sid}" data-id="${S.main_id}" data-sid="${S.bound_sid}">解除配对</button>` : legacyUnpairButton()}</div>`
       : html`还没配对。${cancelInviteButton()}`);
   } else {
     $("groupTitle").textContent = "我的帮手电脑";
-    put($("groupList"), (S.helpers || []).length ? html`${S.helpers.map((h) => html`<div class="row"><span>${nameById(h.id, h.name)}</span><button class="btn ghost sm" data-act="removeHelper" data-id="${h.id}" data-sid="${h.sid || ""}" data-name="${nameById(h.id, h.name)}">移除</button></div>`)}` : html`还没有。`);
+    put($("groupList"), (S.helpers || []).length ? html`${S.helpers.map((h) => html`<div class="row"><span>${nameById(h.id, h.name)}</span><button class="btn ghost sm" data-act="removeHelper" data-candidate="${S.computers.find(c => c.id === h.id)?.candidate_sid || ""}" data-id="${h.id}" data-sid="${h.sid || ""}" data-name="${nameById(h.id, h.name)}">移除</button></div>`)}` : html`还没有。`);
   }
   $("adv").hidden = S.role !== "main";
   $("acceptSettings").hidden = S.role === "main" || leaving(); // 指挥电脑不接活：不显示接活的设置
@@ -962,7 +963,8 @@ async function pairAction(t, d) {
     let next;
     if (start) {
       startErr = "";
-      next = await post("/api/pair/new", { sid: P.active ? sid : "" });
+      if (d.act === "reconnect" && !d.id) throw new Error("请刷新网页，核对要重新连接的电脑");
+      next = await post("/api/pair/new", { sid: P.active ? sid : "", target_id: d.act === "reconnect" ? d.id : undefined });
     } else if (d.act === "cancel") {
       await post("/api/pair/cancel", { sid: P.active ? sid : "" });
       if (current()) next = await api("/api/pair");
@@ -1023,7 +1025,7 @@ document.addEventListener("click", async (e) => {
       finally { orcaBusy = false; await loadOrca(); }
     }
     if (d.act === "cancelJob") { const r = await post(d.path + "/cancel"); if (!r.ok) toast(r.message || "没能取消"); refreshJobs(); }
-    if (d.act === "removeHelper" && confirm(`把「${d.name}」移出帮手？以后不再往它派新的活。\n\n注意：它上面正在跑的活不会自动停，移除后这里也看不到了。要停的话，先在「最近的活」里点取消，再移除。`)) { await post("/api/helpers/remove", { id: d.id, sid: d.sid || "" }); refresh(); }
+    if (d.act === "removeHelper" && confirm(`把「${d.name}」移出帮手？以后不再往它派新的活。\n\n注意：它上面正在跑的活不会自动停，移除后这里也看不到了。要停的话，先在「最近的活」里点取消，再移除。`)) { await post("/api/helpers/remove", { id: d.id, candidate_sid: d.candidate || "", sid: d.sid || "" }); refresh(); }
     if (d.act === "unpause") { await post("/api/pause", { paused: false }); await refresh(); }
     if (d.act === "paused") toast("在帮手电脑上点「恢复接活」或「更多 → 设置 → 恢复接活」");
     if (d.act === "offline") { await refresh(); toast("帮手开机联网后会自动连接"); }
@@ -1032,11 +1034,11 @@ document.addEventListener("click", async (e) => {
       if (leaving() || S.mesh_paused) toast("仍在等待，后台会自动重试");
     }
     if (d.act === "legacyUnpair" && confirm(`清理与「${d.name}」的旧配对和待用邀请？要继续接活，请让指挥电脑重新邀请这台。`)) {
-      await post("/api/unpair/legacy", { main_id: d.id, sid: "" });
+      await post("/api/unpair/legacy", { main_id: d.id, sid: "", invite_main_id: d.owner, invite_sid: d.invite });
       await refresh();
     }
     if (d.act === "unpair" && confirm("解除配对？这台会马上停止接指挥电脑的活。")) {
-      await post("/api/unpair", { main_id: d.id, sid: d.sid });
+      await post("/api/unpair", { main_id: d.id, sid: d.sid, invite_main_id: d.owner, invite_sid: d.invite });
       await refresh();
     }
     if (d.act === "cancelInvite") {

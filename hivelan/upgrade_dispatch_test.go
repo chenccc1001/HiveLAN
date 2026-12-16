@@ -95,6 +95,7 @@ func TestUpgradePeerCallerID(t *testing.T) {
 			for _, id := range []string{"A", "B"} {
 				info := readyInfo(id)
 				info.RequestGeneration = "gen-" + id
+				info.ID, info.YourHelper, info.BoundSID = id, true, sidOf(cfg.Helpers, id)
 				if id == "B" {
 					info.Paused = true
 				}
@@ -111,6 +112,10 @@ func TestUpgradePeerCallerID(t *testing.T) {
 			d.dispatchClient = func(time.Duration) *http.Client {
 				return &http.Client{Transport: receiptTransport(func(r *http.Request) (*http.Response, error) {
 					id := strings.TrimPrefix(r.URL.Host, "hive-")
+					if r.URL.Path == "/peer/info" {
+						data, _ := json.Marshal(d.node.peers[id].Info)
+						return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(data))}, nil
+					}
 					h := http.Header{}
 					h.Set(generationHeader, "gen-"+id)
 					if r.Header.Get(generationHeader) != "gen-"+id {

@@ -35,6 +35,7 @@ const usage = `HiveLAN：让你的几台电脑一起干活。
   hivelan open            打开网页
   hivelan status          看看有哪些电脑、忙不忙
   hivelan unpair          这台帮手不再听指挥电脑的（加电脑、移除电脑都在指挥电脑的网页上点）
+  hivelan reset-pairings   仅撤销记录损坏时，归档原件并清空本机全部配对
   hivelan doctor          出问题时运行它，自动检查
   hivelan down            停止，并取消开机自动运行
 
@@ -93,6 +94,14 @@ func main() {
 		err = cmdStatus(os.Args[2:])
 	case "init":
 		err = cmdInit(os.Args[2:])
+	case "reset-pairings":
+		var c *localClient
+		if c, err = newLocalClient(); err == nil {
+			err = c.call("POST", "/api/reset-pairings", nil, nil)
+			if err == nil {
+				fmt.Println("已归档损坏的撤销记录并清空本机全部配对，请在指挥电脑上重新邀请。")
+			}
+		}
 	case "unpair":
 		err = cmdUnpair()
 	case "dispatch":
@@ -771,13 +780,13 @@ func cmdUnpair() error {
 	defer release()
 	var st statusResp
 	if c, err := newLocalClient(); err == nil && c.call("GET", "/api/status", nil, &st) == nil {
-		q, path := unpairRequest{st.MainID, st.BoundSID}, "/api/unpair"
+		q, path := leaveRequest{MainID: st.MainID, SID: &st.BoundSID, InviteMainID: st.InviteMainID, InviteSID: st.InviteSID}, "/api/unpair"
 		if st.MainID == "" {
-			q, path = unpairRequest{st.InviteMainID, st.InviteSID}, "/api/invite/cancel"
+			q, path = leaveRequest{MainID: st.InviteMainID, SID: &st.InviteSID}, "/api/invite/cancel"
 		} else if st.BoundSID == "" && st.Role == "helper" {
 			path = "/api/unpair/legacy"
 		}
-		if q.MainID == "" || (q.SID == "" && path != "/api/unpair/legacy") {
+		if q.MainID == "" || (*q.SID == "" && path != "/api/unpair/legacy") {
 			return errors.New("没有可核对的配对或邀请")
 		}
 		if err := c.call("POST", path, q, nil); err != nil {
@@ -971,6 +980,10 @@ func cmdDoctor() error {
 	}
 	info := func(s string) { fmt.Println("ℹ️  " + s) }
 	if _, err := loadConfigOpt(false); err != nil { // 只读：检查不改设置
+		ok(false, "", err.Error())
+		return nil
+	}
+	if _, err := revoked(); errors.Is(err, errDamagedRevoked) {
 		ok(false, "", err.Error())
 		return nil
 	}

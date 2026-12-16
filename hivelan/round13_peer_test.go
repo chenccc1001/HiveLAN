@@ -21,7 +21,7 @@ func TestPendingPeerRetry(t *testing.T) {
 			cfg := tcfg(ConfigData{Role: "main", Helpers: []TrustedDevice{{ID: "A", SID: "s1"}}})
 			d := historyDaemon(cfg)
 			d.node.selfID = "M"
-			d.node.peers = map[string]*PeerView{"A": {ID: "A", Addr: "hive-a", Online: true}}
+			d.node.peers = map[string]*PeerView{"A": {ID: "A", Addr: "hive-a", Online: true, Info: &Info{YourHelper: true, BoundSID: "s1"}}}
 			req := DispatchRequest{Computer: "A", JobRequest: JobRequest{Agent: "codex", Prompt: "任务", RequestID: "web-retry"}}
 			rec := sentRec{Generation: "current", Computer: "A", From: "M", Sum: reqSum(req), Body: bodySum(req.JobRequest), Agent: req.Agent, At: time.Now()}
 			if err := d.rememberSent(req.RequestID, rec); err != nil {
@@ -31,6 +31,9 @@ func TestPendingPeerRetry(t *testing.T) {
 			calls := []string{}
 			transport := receiptTransport(func(r *http.Request) (*http.Response, error) {
 				call := r.Method + " " + r.URL.Path
+				if call == "GET /peer/info" {
+					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"id":"A","your_helper":true,"bound_sid":"s1"}`))}, nil
+				}
 				calls = append(calls, call)
 				code, body := 404, `{"never_received":true}`
 				switch call {
@@ -39,6 +42,9 @@ func TestPendingPeerRetry(t *testing.T) {
 						body = `{"never_received":true,"voided":true}`
 					}
 				case "POST /peer/jobs":
+					if r.Header.Get(bindingHeader) != "s1" {
+						t.Fatal("重发没带配对编号")
+					}
 					code, body = 409, `{"error":"拒绝"}`
 				case "POST /peer/requests/web-retry/void":
 					switch result {

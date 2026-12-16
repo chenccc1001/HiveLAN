@@ -33,11 +33,12 @@ func (d *Daemon) rememberMeshPeers(peers []*PeerView) {
 			continue
 		}
 		sid := sidOf(st.Helpers, p.ID)
-		if sid == "" || i.GrantProto && (!i.YourHelper || sid != i.BoundSID) {
+		if sid == "" || replacementSID(st, p.ID) != "" {
 			continue
 		}
-		if m := st.MeshPeers[p.ID]; m.SID != sid || m.Grant != i.GrantProto {
-			changes[p.ID] = meshPeer{SID: sid, Grant: i.GrantProto}
+		grant := i.GrantProto && matchesBinding(sid, i)
+		if m := st.MeshPeers[p.ID]; m.SID != sid || m.Grant != grant {
+			changes[p.ID] = meshPeer{SID: sid, Grant: grant}
 		}
 	}
 	if len(changes) == 0 {

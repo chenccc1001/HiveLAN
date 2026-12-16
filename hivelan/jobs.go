@@ -555,6 +555,14 @@ func (r *JobRunner) SubmitGeneration(req JobRequest, from Caller, info Info, gen
 	if !(info.local && info.ID == from.ID && from.ID != "") && !r.cfg.canAcceptLocked(from.ID) {
 		return Job{}, errors.New("这台电脑已不再接受你派来的活，请检查配对和互派设置")
 	}
+	if sid := from.expectedSID; sid != nil {
+		if from.ID == r.cfg.MainID && *sid == "" {
+			return Job{}, errors.New("缺少配对编号，请先升级指挥电脑")
+		}
+		if *sid != "" && (from.ID != r.cfg.MainID || *sid != r.cfg.BoundSID) {
+			return Job{}, errBindingChanged
+		}
+	}
 	if project != nil && r.cfg.Projects[req.Project] != registered {
 		return Job{}, errors.New("项目登记已变化，请重新检查")
 	}
