@@ -10,17 +10,18 @@ const KEY = sessionStorage.getItem("hivelan_k") || "";
 const api = (p, opt = {}) =>
   fetch(p, { ...opt, credentials: "same-origin", headers: { "X-HiveLAN-UI": KEY, "Content-Type": "application/json" } }).then(async (r) => {
     const j = await r.json().catch(() => ({}));
-    if (r.status === 401) { expired(); throw new Error("页面过期了：在终端运行 hivelan open 重新打开"); }
+    if (r.status === 401) { expired(); throw new Error("页面过期了：在终端运行 ~/.local/bin/hivelan open 重新打开"); }
     if (!r.ok) { const e = new Error(j.error || r.statusText); e.status = r.status; e.uncertain = !!j.uncertain; throw e; }
     return j;
   });
-const post = (p, body) => api(p, { method: "POST", body: JSON.stringify(body || {}) });
+let writeSeq = 0; // 每次改东西 +1：改之前发出的查询，回来时作废（旧状态不能盖住刚改的）
+const post = (p, body) => { writeSeq++; return api(p, { method: "POST", body: JSON.stringify(body || {}) }).finally(() => writeSeq++); };
 // 页面过期：马上清掉屏幕上的邀请、验证码等，停止刷新
 let dead = false;
 function expired() {
   if (dead) return;
   dead = true;
-  document.body.innerHTML = '<div style="max-width:520px;margin:80px auto;font:15px -apple-system,sans-serif;line-height:1.7"><h2>页面过期了</h2><p>为了安全，这个页面已经清空。在终端运行 <code>hivelan open</code> 重新打开（或对你的 AI 说"打开 HiveLAN 网页"）。</p></div>';
+  document.body.innerHTML = '<div style="max-width:520px;margin:80px auto;font:15px -apple-system,sans-serif;line-height:1.7"><h2>页面过期了</h2><p>为了安全，这个页面已经清空。在终端运行 <code>~/.local/bin/hivelan open</code> 重新打开（或对你的 AI 说"打开 HiveLAN 网页"）。</p></div>';
 }
 
 // 安全的模板：${} 里的内容自动转义；raw() 包着的是本页自己生成的 HTML
@@ -79,7 +80,8 @@ function groups() {
     helpers = cs.filter((c) => c.self || c.member);
   } else {
     main = self;
-    helpers = cs.filter((c) => !c.self && c.member);
+    const listed = (id) => (S.helpers || []).some((h) => h.id === id); // 名单里有、但暂时核对不了权限的，也还是帮手（不用重装）
+    helpers = cs.filter((c) => !c.self && (c.member || listed(c.id)));
   }
   const others = cs.filter((c) => c !== main && !helpers.includes(c));
   return { self, main, helpers, others, role };
@@ -194,7 +196,8 @@ const minsLeft = () => Math.max(0, Math.ceil((new Date(P.expires).getTime() - Da
 const waitedLong = () => P.created && Date.now() - new Date(P.created).getTime() > 90 * 1000;
 function helperCount() { return groups().helpers.length; }
 function headline() {
-  const n = helperCount();
+  const n = helperCount(), stuck = groups().helpers.filter((c) => !c.member).length;
+  if (stuck) return { q: "帮手电脑都还在", s: `有 ${stuck} 台暂时核对不了权限，先不往它派活。不用重装，也不用重新加：通常是 ~/.hivelan 的权限被改了，修好后自动恢复。` };
   return n === 0
     ? { q: "让第一台电脑替你跑 agent 吗？", s: "把闲着的电脑叫来帮忙：你在这台说一句，它在那边干活。" }
     : { q: "再叫一台电脑来帮忙？", s: `已经有 ${n} 台在帮你。加进来以后，这台就能把活分给它。` };
@@ -207,7 +210,7 @@ function stepBody(k) {
     <details class="hint"><summary style="font-size:11.5px;color:inherit;font-weight:500">那台电脑上没有 AI？</summary>
       打开「终端」，粘贴这一行回车：<div class="copy" style="margin-top:6px"><code>${P.cmd}</code><button class="btn sm ghost" data-copy="${P.cmd}">复制</button></div></details>
     <div class="wait"><div class="spin"></div><span>正在等它出现…（在同一个 Wi-Fi 会自动发现）</span></div>
-    ${waitedLong() ? html`<div class="hint">装好了但这里一直没反应（比如两台不在同一个 Wi-Fi）？在那台电脑上打开 HiveLAN 网页（或让它的 AI 运行 <code>hivelan status</code>），把里面的<b>登录链接</b>拿到这台的浏览器里打开，用同一个账号登录。</div>` : ""}
+    ${waitedLong() ? html`<div class="hint">装好了但这里一直没反应（比如两台不在同一个 Wi-Fi）？在那台电脑上打开 HiveLAN 网页（或让它的 AI 运行 <code>~/.local/bin/hivelan status</code>），把里面的<b>登录链接</b>拿到这台的浏览器里打开，用同一个账号登录。</div>` : ""}
     <div class="hint">邀请还有 ${minsLeft()} 分钟有效，只能用一次 · <button class="link" data-act="cancel">先不加了</button></div>`;
   if (k === 1) return html`
     <div class="found">✓ 发现了「${P.found.name}」</div>
@@ -242,7 +245,7 @@ function stepBody(k) {
           ${loginErr && loginErr.agent === "codex" ? html`<span class="err">${loginErr.err}</span>` : ""}</div>`;
       }
       return html`<div class="agent"><b>${AGN[a.name] || a.name}</b><span class="hint">还没登录。${AGN[a.name] || a.name} 需要在那台电脑上登录一次：在那台的终端运行 <code>${LOGIN_CMD[a.name] || a.name}</code>，按提示登录。</span></div>`;
-    })}${backToLogin && agentsOK() ? html`<div><button class="btn sm" data-act="resumeTest">登录没问题，继续试跑</button></div>` : ""}<div class="hint">至少有一个 AI 登录好就能继续（登录完这里会自动打勾，可能要等几分钟）。<button class="link" data-act="recheck">我已经登录了，重新检测</button>${recheckAt ? `（${recheckAt} 查过）` : ""} · <button class="link" data-act="cancel">以后再继续</button></div>`;
+    })}${backToLogin && agentsOK() ? html`<div><button class="btn sm" data-act="resumeTest">登录好了，再试跑一次</button></div>` : ""}<div class="hint">至少有一个 AI 登录好就能继续（登录完这里会自动打勾，可能要等几分钟）。<button class="link" data-act="recheck">我已经登录了，重新检测</button>${recheckAt ? `（${recheckAt} 查过）` : ""} · <button class="link" data-act="cancel">以后再继续</button></div>`;
   }
   if (k === 3) {
     const t = P.test, st = t ? t.status : "";
@@ -333,10 +336,10 @@ function loginView(net) {
     <div class="t big">先让这台电脑上线</div><div class="why" style="margin-top:4px">登录一个账号（谷歌 / 微软 / 苹果 / GitHub 都行），你的电脑们靠它<b>安全地互相找到</b>。以后加的每台电脑都用同一个账号。</div>
     <div class="body"><a class="btn" href="${net.auth_url}" target="_blank" rel="noopener noreferrer">去登录</a>
     <div class="hint">登录页由 Tailscale 提供，负责加密直连；HiveLAN 没有服务器，也不接管你的上网流量。</div></div></div></div></div>`;
-  if (net.state === "error") return html`<div class="err">网络出了问题：${net.error}</div><div class="hint">在终端运行 hivelan doctor 看看卡在哪。</div>`;
+  if (net.state === "error") return html`<div class="err">网络出了问题：${net.error}</div><div class="hint">对你的 AI 说「运行 ~/.local/bin/hivelan doctor，告诉我卡在哪」。</div>`;
   return html`<div class="wait"><div class="spin"></div><span>正在连接网络…${net.proxy && net.proxy !== "not_found" ? "（已自动兼容你的代理软件）" : ""}</span></div>
     ${net.proxy === "not_found" ? html`<div class="err">检测到代理软件的「假 IP」模式，但没找到能用的代理端口：试试关掉代理软件的「虚拟网卡 / 增强模式」。</div>` : ""}
-    <div class="hint" style="margin-top:8px">一直卡在这里的话，检查网络或代理软件，或在终端运行 hivelan doctor。</div>`;
+    <div class="hint" style="margin-top:8px">一直卡在这里的话，检查网络或代理软件，或对你的 AI 说「运行 ~/.local/bin/hivelan doctor，告诉我卡在哪」。</div>`;
 }
 function helperView() {
   const { main } = groups();
@@ -446,12 +449,21 @@ function renderForm() {
   if (advOpen) renderAdv();
   const ps = Object.entries(S.projects || {});
   put($("projectList"), ps.length ? html`${ps.map(([k, v]) => html`<div class="row"><span><b>${k}</b> · ${v}</span><button class="btn ghost sm" data-act="unproject" data-name="${k}">移除</button></div>`)}` : html`还没有。`);
-  $("ver").textContent = S.version;
+  $("ver").textContent = S.version + (S.build ? "（" + String(S.build).slice(0, 12) + "）" : ""); // 内测时一眼看出是不是同一个版本
 }
 // 正在派、还没确认的手动派活：本标签页只记编号和内容的摘要（不存任务原文和地址），刷新后再派同样的内容仍用同一个编号（不会派两遍）
 let pendingReq = JSON.parse(sessionStorage.getItem("hivelan_pending") || "null");
 if (pendingReq && !pendingReq.h) pendingReq = null; // 老版本存过原文：丢掉
-const savePending = () => (pendingReq ? sessionStorage.setItem("hivelan_pending", JSON.stringify(pendingReq)) : sessionStorage.removeItem("hivelan_pending"));
+if (pendingReq && pendingReq.sent) pendingReq.unsure = true; // 发出去以后网页刷新了：不知道那边收没收到，一律当"说不准"
+const savePending = () => { pendingReq ? sessionStorage.setItem("hivelan_pending", JSON.stringify(pendingReq)) : sessionStorage.removeItem("hivelan_pending"); showPend(); };
+let fBusy = false; // 派活/确认/放弃 同时只做一件
+function showPend() {
+  const u = !!(pendingReq && pendingReq.unsure);
+  $("pend").hidden = !u;
+  $("fsubmit").textContent = u ? "确认上一次派活" : "派出去";
+  if (!u) $("fdiscard").hidden = true;
+  for (const id of ["fsubmit", "fdiscard", "pendCheck"]) $(id).disabled = fBusy;
+}
 savePending();
 async function digest(s) {
   const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
@@ -470,13 +482,16 @@ $("f").addEventListener("submit", async (e) => {
     $("ferr").textContent = "上一个活还没确认派出去没有，内容却改了。先把内容改回去点「确认上一次派活」；确定要派一个新的，点「放弃确认，当新活派」。";
     $("fdiscard").hidden = false; return;
   }
+  if (fBusy) return;
   if (!pendingReq || pendingReq.h !== h) pendingReq = { h, id: "web-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) };
-  savePending();
-  const btn = e.submitter; if (btn) btn.disabled = true;
+  const wasUnsure = !!pendingReq.unsure, myId = pendingReq.id;
+  pendingReq.sent = true; // 发之前就记下"发过"：回执回来之前刷新网页，也知道要先确认，不会换编号
+  fBusy = true; savePending();
+  const mine = () => pendingReq && pendingReq.id === myId; // 回执只处理自己这个编号（期间用户可能放弃了）
   try {
-    const r = await post("/api/dispatch", { ...body, request_id: pendingReq.id });
-    if (!r || !r.id) { const e = new Error("没收到完整的回执：这个活可能已经派出去了。不要改内容，再点一次「确认上一次派活」"); e.uncertain = true; throw e; }
-    pendingReq = null; savePending(); $("fsubmit").textContent = "派出去"; $("fdiscard").hidden = true;
+    const r = await post("/api/dispatch", { ...body, request_id: myId });
+    if (!r || !r.id) { const e = new Error("没收到完整的回执：这个活可能已经派出去了。点「帮我确认」"); e.uncertain = true; throw e; }
+    if (mine()) pendingReq = null;
     if (JSON.stringify({ ...body, prompt: $("prompt").value, repo: $("repo").value.trim(), commit: $("commit").value.trim(), project: $("project").value.trim(), computer: $("computer").value, agent: $("agent").value, mode: $("review").checked ? "review" : "task" }) === sig) {
       for (const id of ["prompt", "repo", "commit", "project"]) $(id).value = ""; // 用户在等回执时又改了表单：不清掉新写的
       $("review").checked = false;
@@ -484,22 +499,38 @@ $("f").addEventListener("submit", async (e) => {
     toast("派出去了"); refreshJobs();
   } catch (err) {
     $("ferr").textContent = err.message;
-    if (err.uncertain || !err.status || err.status >= 500 || pendingReq.unsure) {
+    if (!mine()) {
+      // 用户已经放弃了这个编号：不再改
+    } else if (err.uncertain || !err.status || err.status >= 500 || wasUnsure) {
       // 说不准派出去没有（或者以前就说不准）：保留同一个编号，再点只会查/补同一个活，不会派第二个。
-      // 一旦说不准，之后任何失败（比如赶上升级维护）都不能证明第一次没执行：只有成功或用户自己放弃才清掉
-      pendingReq.unsure = true; savePending();
-      $("fsubmit").textContent = "确认上一次派活";
+      // 一旦说不准，之后任何失败（比如赶上升级维护）都不能证明第一次没执行：只有成功、查明没派出去、或用户自己放弃才清掉
+      pendingReq.unsure = true;
     } else if (err.status === 400 || err.status === 409) {
-      pendingReq = null; savePending(); $("fsubmit").textContent = "派出去"; // 第一次就被明确拒绝：没派出去，编号不用留
+      pendingReq = null; // 第一次就被明确拒绝：没派出去，编号不用留
     }
-  } finally { if (btn) btn.disabled = false; }
+  } finally { fBusy = false; savePending(); }
 });
 $("fdiscard").addEventListener("click", () => {
-  if (!confirm("放弃确认上一个活？如果它其实已经派出去了，那边会照样做完；接下来派的会是一个新活。")) return;
-  pendingReq = null; savePending(); $("fsubmit").textContent = "派出去"; $("fdiscard").hidden = true; $("ferr").textContent = "";
+  if (fBusy || !confirm("放弃确认上一个活？如果它其实已经派出去了，那边会照样做完；接下来派的会是一个新活。")) return;
+  pendingReq = null; savePending(); $("ferr").textContent = "";
 });
-if (pendingReq && pendingReq.unsure) $("fsubmit").textContent = "确认上一次派活";
+// 「帮我确认」：只凭编号问一下上一个活派出去没有，不用重新输入内容
+$("pendCheck").addEventListener("click", async () => {
+  if (fBusy || !pendingReq) return;
+  const myId = pendingReq.id;
+  fBusy = true; showPend(); $("ferr").textContent = "正在确认…";
+  try {
+    const r = await api("/api/requests/" + encodeURIComponent(myId));
+    if (!pendingReq || pendingReq.id !== myId) return;
+    if (r.state === "sent") { $("ferr").textContent = ""; pendingReq = null; toast("确认了：上一个活已经派出去了，在下面「最近的活」里"); refreshJobs(); }
+    else if (r.state === "not_sent") { $("ferr").textContent = "确认了：上一个活没有派出去。需要的话再点「派出去」。"; pendingReq = null; }
+    else if (r.state === "conflict") { $("ferr").textContent = r.error; pendingReq = null; }
+    else $("ferr").textContent = "还确认不了：" + (r.error || "过一会儿再点「帮我确认」");
+  } catch (err) { $("ferr").textContent = "还确认不了：" + err.message; }
+  finally { fBusy = false; savePending(); }
+});
 $("pauseBtn").addEventListener("click", () => post("/api/pause", { paused: !$("pauseBtn").dataset.paused }).then(refresh, (e) => toast(e.message)));
+const skillSay = () => `帮我修好 HiveLAN 的说明书：从 ${(O && O.repo) || "HiveLAN 的仓库"} 取 SKILL.md，放到 ~/.claude/skills/hivelan/ 和 ~/.agents/skills/hivelan/ 里（只放说明书，不要重装 HiveLAN）`;
 // ---------- 高级设置：每一项"一句话说明 + 一个开关/按钮"，打开后是"跟着做"清单，做完的自动打勾 ----------
 let advOpen = false, advCard = "", O = null, orcaMsg = "", meshErr = "", orcaBusy = false, orcaLoading = false;
 $("advBtn").addEventListener("click", () => { advOpen = true; $("advModal").hidden = false; renderAdv(); });
@@ -531,7 +562,7 @@ function orcaSteps() {
         <button class="btn sm" data-act="orcaProject" ${orcaBusy ? "disabled" : ""}>${orcaBusy ? "正在建…" : "建一个 HiveLAN-指挥 项目"}</button>` : ""}</div></div>`;
   const step3 = html`<div class="ast ${s3 ? "ok" : "now"}">${mark(s3, true)}<div>Orca 里的 AI 认识 HiveLAN
     ${s3 ? html`<span class="sub2">（已装好：${[sk.claude ? "Claude Code" : "", sk.codex ? "Codex / Antigravity" : ""].filter(Boolean).join("、")}。只用别的 AI 的话，对它说一下"读 HiveLAN 仓库里的 SKILL.md"）</span>`
-      : html`<div class="sub2">说明书没装上。对这台的 AI 说：<div class="copy" style="margin-top:6px"><code>帮我检查并修好 HiveLAN 的说明书（照仓库里 SKILL.md 的说明做）</code><button class="btn sm ghost" data-copy="帮我检查并修好 HiveLAN 的说明书（照仓库里 SKILL.md 的说明做）">复制</button></div>装好后这里自动打勾。</div>`}</div></div>`;
+      : html`<div class="sub2">说明书没装上。对这台的 AI 说：<div class="copy" style="margin-top:6px"><code>${skillSay()}</code><button class="btn sm ghost" data-copy="${skillSay()}">复制</button></div>装好后这里自动打勾。</div>`}</div></div>`;
   const n = [s1, s2, s3].filter(Boolean).length;
   return html`<div class="sub2" style="margin:10px 0 0 36px">已完成 ${n} / 3</div><div class="asteps">${step1}${step2}${step3}</div>
     ${orcaMsg ? html`<div class="err" style="margin-left:36px">${orcaMsg}</div>` : ""}
@@ -576,9 +607,8 @@ document.addEventListener("click", async (e) => {
     if (d.act === "start") { startErr = ""; P = await post("/api/pair/new", { sid: P.active ? P.sid : "" }); loginErr = null; renderAll(); }
     if (d.act === "cancel") { await post("/api/pair/cancel", { sid: P.active ? P.sid : "" }); P = await api("/api/pair"); rightKey = ""; renderAll(); }
     if (d.act === "resume") { P = await post("/api/pair/resume", { sid: P.sid }); backToLogin = ""; rightKey = ""; renderAll(); }
-    if (d.act === "resumeTest") { backToLogin = ""; rightKey = ""; renderAll(); }
     if (d.act === "backlogin") { backToLogin = P.sid + "/" + P.attempt; rightKey = ""; renderAll(); }
-    if (d.act === "retest" || d.act === "trytest") {
+    if (d.act === "retest" || d.act === "trytest" || d.act === "resumeTest") {
       const c = pairedComputer(), ok = c && c.info ? (c.info.agents || []).filter(ready) : [];
       const agent = d.agent || (ok[0] && ok[0].name) || "codex";
       t.disabled = true; backToLogin = ""; P = await post("/api/pair/test", { after: P.attempt || 0, agent, sid: P.sid }); renderAll();
@@ -594,7 +624,7 @@ document.addEventListener("click", async (e) => {
     if (d.act === "mesh") {
       const on = !S.mesh; meshErr = "";
       if (on && !confirm("打开后，帮手电脑上的 AI 也能把活派给别的帮手。只在你把指挥用的 AI 放在帮手电脑上时才需要。确定打开？")) return;
-      try { await post("/api/mesh", { on }); } catch (err) { meshErr = (on ? "没打开：" : "没关掉：") + err.message; }
+      try { await post("/api/mesh", { on }); } catch (err) { meshErr = on ? "没打开：" + err.message : err.message; } // 关的时候后台会说清楚哪一步没完成
       await refresh(); renderAdv();
     }
     if (d.act === "orcaProject") {
@@ -639,8 +669,12 @@ async function refresh() {
   try { await refresh1(); } finally { refreshing = false; }
 }
 async function refresh1() {
-  try { S = await api("/api/status"); } catch (e) { $("who").textContent = "连不上 HiveLAN 后台：" + e.message; return; }
-  try { P = await api("/api/pair"); } catch {}
+  const seq = writeSeq;
+  let s2, p2;
+  try { s2 = await api("/api/status"); } catch (e) { $("who").textContent = "连不上 HiveLAN 后台：" + e.message; return; }
+  try { p2 = await api("/api/pair"); } catch {}
+  if (seq !== writeSeq) return; // 查询期间改过东西：这次的结果可能是旧的，等下一轮
+  S = s2; if (p2) P = p2;
   await autoActions();
   renderAll();
 }

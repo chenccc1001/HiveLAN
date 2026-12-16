@@ -23,7 +23,7 @@ func (e uncertainDispatch) withRequest(req DispatchRequest) error {
 	if e["computer"] == nil {
 		e["computer"] = or(req.Computer, "auto")
 	}
-	e["hint"] = "用同一个 request_id 再确认，不要换编号"
+	e["hint"] = "用同一个 request_id 和完全相同的原参数再确认（computer 用原来的值，不要换成 picked_computer），不要换编号"
 	return e
 }
 

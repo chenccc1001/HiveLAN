@@ -356,7 +356,7 @@ func TestConfigRollbackOnSaveFailure(t *testing.T) {
 	cfg := tcfg(ConfigData{Name: "t", Role: "main", Projects: map[string]string{}})
 	add := func(id string) error {
 		return cfg.update(func(c *ConfigData) error {
-			c.Helpers = append(c.Helpers, TrustedDevice{ID: id})
+			c.Helpers = append(c.Helpers, TrustedDevice{ID: id, SID: "s" + id})
 			c.GroupVer++
 			return nil
 		})
@@ -634,7 +634,7 @@ func TestPairRateLimit(t *testing.T) {
 
 func TestReconcileSkipsOldVersions(t *testing.T) {
 	t.Setenv("HIVELAN_HOME", t.TempDir())
-	cfg := tcfg(ConfigData{Name: "m", Role: "main", Helpers: []TrustedDevice{{ID: "OLDH"}}, Projects: map[string]string{}})
+	cfg := tcfg(ConfigData{Name: "m", Role: "main", Helpers: []TrustedDevice{{ID: "OLDH", SID: "s1"}}, Projects: map[string]string{}})
 	d := newDaemon(cfg, NewNode(cfg), NewJobRunner(cfg))
 	d.node.peers = map[string]*PeerView{"OLDH": {ID: "OLDH", Name: "hivelan-old", Online: true, Info: &Info{Role: "helper"}}}
 	d.reconcileHelpers(context.Background(), cfg.snapshot())
@@ -649,7 +649,8 @@ func TestReconcileSkipsOldVersions(t *testing.T) {
 }
 
 func TestMainNeverAccepts(t *testing.T) {
-	cfg := tcfg(ConfigData{Role: "main", Helpers: []TrustedDevice{{ID: "H1"}}})
+	t.Setenv("HIVELAN_HOME", t.TempDir())
+	cfg := tcfg(ConfigData{Role: "main", Helpers: []TrustedDevice{{ID: "H1", SID: "s1"}}})
 	if cfg.canAcceptFrom("H1") || !cfg.canDispatchTo("H1") || cfg.canDispatchTo("H2") {
 		t.Fatal("指挥电脑只往自己的帮手派活，不接任何活")
 	}
@@ -725,11 +726,11 @@ func TestPairRecoveryNeedsCandidate(t *testing.T) {
 func TestMeshOffSendsEmptyGroup(t *testing.T) {
 	t.Setenv("HIVELAN_HOME", t.TempDir())
 	cfg := tcfg(ConfigData{Name: "m", Role: "main", Mesh: true, GroupVer: 3, Projects: map[string]string{},
-		Helpers: []TrustedDevice{{ID: "HLPA"}, {ID: "HLPB"}}})
+		Helpers: []TrustedDevice{{ID: "HLPA", SID: "s1"}, {ID: "HLPB", SID: "s2"}}})
 	d := newDaemon(cfg, NewNode(cfg), NewJobRunner(cfg))
 	var sent []map[string]any
 	d.fakePost = func(path string, in any) error { sent = append(sent, in.(map[string]any)); return nil }
-	d.node.peers = map[string]*PeerView{"HLPA": {ID: "HLPA", Online: true, Info: &Info{Role: "helper", PairProto: pairProto, YourHelper: true}}}
+	d.node.peers = map[string]*PeerView{"HLPA": {ID: "HLPA", Online: true, Info: &Info{Role: "helper", PairProto: pairProto, YourHelper: true, BoundSID: "s1"}}}
 	if err := d.setMesh(false); err != nil {
 		t.Fatal(err)
 	}

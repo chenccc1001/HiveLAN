@@ -70,9 +70,13 @@ func orcaRun(ctx context.Context, out any, args ...string) error {
 var errOrcaSlow = errors.New("Orca 没有回应（可能还在启动）：等一会儿再看")
 
 type orcaRepo struct {
-	Path     string `json:"path"`
-	HiddenAt any    `json:"hiddenAt"` // 侧边栏里隐藏了的项目不算
+	Path            string `json:"path"`
+	HiddenAt        any    `json:"hiddenAt"`        // 侧边栏里隐藏了的项目不算
+	ConnectionID    any    `json:"connectionId"`    // 连到别的电脑上的项目不算（只认在这台电脑上跑的）
+	ExecutionHostID any    `json:"executionHostId"` // 同上
 }
+
+func blank(v any) bool { s, ok := v.(string); return v == nil || (ok && (s == "" || s == "local")) }
 
 // visibleRepos：侧边栏里看得见的项目。
 func visibleRepos(ctx context.Context) ([]orcaRepo, error) {
@@ -87,9 +91,13 @@ func visibleRepos(ctx context.Context) ([]orcaRepo, error) {
 	}
 	var out []orcaRepo
 	for _, r := range *rs.Repos {
-		if r.HiddenAt == nil && r.Path != "" {
-			out = append(out, r)
+		if r.HiddenAt != nil || r.Path == "" || !blank(r.ConnectionID) || !blank(r.ExecutionHostID) {
+			continue
 		}
+		if fi, err := os.Stat(r.Path); err != nil || !fi.IsDir() { // 文件夹已经删了的也不算
+			continue
+		}
+		out = append(out, r)
 	}
 	return out, nil
 }
@@ -122,7 +130,7 @@ func skillFor() map[string]bool {
 
 // orcaView：网页上"跟着做"清单需要的状态。检测失败就如实说"查不出来"，不当作"没有"。
 func (d *Daemon) orcaView(ctx context.Context) map[string]any {
-	out := map[string]any{"cli": orcaBin() != "", "app": orcaAppInstalled(), "skills": skillFor(), "dir": orcaDir()}
+	out := map[string]any{"cli": orcaBin() != "", "app": orcaAppInstalled(), "skills": skillFor(), "dir": orcaDir(), "repo": d.repoURL()}
 	if orcaBin() == "" {
 		return out
 	}

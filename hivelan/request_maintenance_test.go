@@ -116,7 +116,7 @@ func TestUncertainDispatchClients(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HIVELAN_HOME", dir)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 503, map[string]any{"error": "回执不明", "uncertain": true, "request_id": "original", "computer": "helper-A", "computer_id": "A"})
+		writeJSON(w, 503, map[string]any{"error": "回执不明", "uncertain": true, "request_id": "original", "picked_computer": "A", "picked_agent": "codex"})
 	}))
 	defer srv.Close()
 	port := srv.Listener.Addr().(*net.TCPAddr).Port
@@ -128,7 +128,7 @@ func TestUncertainDispatchClients(t *testing.T) {
 	verify := func(raw string) {
 		t.Helper()
 		var e uncertainDispatch
-		if json.Unmarshal([]byte(raw), &e) != nil || e["uncertain"] != true || e["request_id"] != "original" || e["computer"] != "helper-A" || e["computer_id"] != "A" || e["hint"] != "用同一个 request_id 再确认，不要换编号" {
+		if json.Unmarshal([]byte(raw), &e) != nil || e["uncertain"] != true || e["request_id"] != "original" || e["computer"] != "auto" || e["picked_computer"] != "A" || !strings.Contains(fmt.Sprint(e["hint"]), "同一个 request_id") {
 			t.Fatal(raw)
 		}
 	}
