@@ -142,13 +142,17 @@ function hiveCell(c, queen, pending) {
     alert: reconnect ? "请重新加为帮手" : "请检查目录权限",
     busy: `正在干 ${running} 个活`, idle: !info && !c?.self ? "等待回应" : info?.paused ? "暂停接活" : "闲着"
   }[state];
-  const level = state === "busy" ? running / Math.max(running, Number(info.max_jobs) || 0) : 0;
+  // 与电脑卡片使用同一系统负载口径。缺少并发上限时不推算任务占比。
+  const cpu = (Number(info?.load1) || 0) / Math.max(1, Number(info?.cpus) || 1);
+  const jobs = info?.max_jobs > 0 ? running / info.max_jobs : 0;
+  const load = state === "busy" || state === "idle" ? Math.min(1, Math.max(cpu, jobs, running ? .12 : 0)) : 0;
+  // 空格和满格把波峰、波谷移出边界。
+  const line = load >= .95 ? -2 : load > 0 ? 100 - load * 100 : 102;
   const name = nameOf(c) || (queen ? "指挥电脑" : "新电脑");
-  return html`<div class="node ${queen ? "queen" : ""} ${state}" title="${name}">
-    <div class="comb">${level && !queen ? html`<div class="nectar">
-      <svg viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true" style="height:${50 + level * 50}%">
-        <path d="M0 5C36 -5 64 15 100 5V40H0Z"/>
-      </svg></div>` : ""}</div>
+  const labels = html`<span class="nm">${name}</span><span class="ns">${queen && state === "idle" ? "蜂王 · " : ""}${status}</span>`;
+  return html`<div class="node ${queen ? "queen" : ""} ${state}" title="${name}" data-pc="${c?.id}" style="--line:${line}%">
+    <div class="comb"></div>
+    <div class="comb liquid" aria-hidden="true"><div class="nectar">${queen ? html`<i class="bee"></i>${labels}` : ""}</div></div>
     <svg class="rim" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
       <polygon points="50,0 100,25 100,75 50,100 0,75 0,25" vector-effect="non-scaling-stroke"/>
     </svg>
@@ -161,7 +165,7 @@ function hiveCell(c, queen, pending) {
         <use href="${state === "offline" ? "#sleep" : "#awake"}"/>`}
       ${state === "alert" ? html`<use href="#attention"/>` : ""}
     </svg>
-    <span class="nm">${name}</span><span class="ns">${queen && state === "idle" ? "蜂王 · " : ""}${status}</span>
+    ${labels}
   </div>`;
 }
 
@@ -215,7 +219,21 @@ function renderTopo() {
     return html`<div class="slot" style="left:${(x + xMax + .5) * width}px;top:${(y - top + .5) * height}px;width:${width * scale}px;height:${height * scale}px">${node}</div>`;
   })}`;
   if (stage._view !== cells.s) {
+    // 刷新会重建巢格，按电脑 ID 从上一次的液面继续过渡。
+    const previous = new Map();
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      for (const node of stage.querySelectorAll(".node[data-pc]")) {
+        if (node.dataset.pc) previous.set(node.dataset.pc, getComputedStyle(node.querySelector(".nectar")).clipPath);
+      }
+    }
     put(stage, cells);
+    for (const node of stage.querySelectorAll(".node[data-pc]")) {
+      const from = previous.get(node.dataset.pc);
+      if (!from) continue;
+      const nectar = node.querySelector(".nectar");
+      const to = getComputedStyle(nectar).clipPath;
+      if (from !== to) nectar.animate([{ clipPath: from }, { clipPath: to }], { duration: 550, easing: "ease-in-out" });
+    }
     stage._view = cells.s;
   }
   if (recenter) box.scrollLeft = (box.scrollWidth - box.clientWidth) / 2;

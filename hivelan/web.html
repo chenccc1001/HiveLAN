@@ -84,8 +84,17 @@
   }
   .comb,.rim { position:absolute; inset:0; width:100%; height:100%; z-index:-1 }
   .comb { background:var(--base); clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%) }
-  .nectar { position:absolute; inset:auto 0 0; height:30%; color:var(--fill) }
-  .nectar svg { position:absolute; bottom:0; width:100%; fill:currentColor }
+  /* 液面和蜂王的深色文字一起裁切，波浪经过字行时两侧都保持对比度。 */
+  .nectar {
+    position:absolute; inset:0; z-index:-1; background:var(--fill); color:var(--text);
+    display:flex; align-items:center; justify-content:center; flex-direction:column;
+    clip-path:polygon(0 var(--line), 12% calc(var(--line) - 1%), 25% calc(var(--line) - 1.4%),
+      38% calc(var(--line) - 1%), 50% var(--line), 62% calc(var(--line) + 1%),
+      75% calc(var(--line) + 1.4%), 88% calc(var(--line) + 1%), 100% var(--line), 100% 100%, 0 100%);
+  }
+  .liquid { background:transparent }
+  .queen .liquid { z-index:1 }
+  .queen svg.bee,.queen .rim { z-index:2 }
   .rim { overflow:visible; fill:none; stroke:var(--edge); stroke-width:1.5; stroke-linejoin:round }
   .bee { width:38%; height:31%; flex:none; stroke:var(--text); fill:var(--text); stroke-width:2; stroke-linecap:round; stroke-linejoin:round }
   .nm { max-width:94%; text-overflow:ellipsis; overflow:hidden; font-weight:600 }
