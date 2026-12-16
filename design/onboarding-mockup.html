@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HiveLAN · 加电脑流程样稿</title>
+<style>
+  body { margin: 0; background: var(--background, #fff); color: var(--foreground, #171717); font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif); }
+
+  /* ===== 样稿自己的配色（只作用在 .hv 里） ===== */
+  .hv {
+    --ink: #1d2233; --ink2: #5b6275; --ink3: #9aa1b2; --line: #e6e8f0;
+    --paper: #ffffff; --bg1: #f4f5fa; --honey: #f5a524; --honey2: #ffd27a; --honeybg: #fff6e3;
+    --vio: #5b5bd6; --vio2: #8b8bf0; --viobg: #efefff; --ok: #1fa971; --okbg: #e6f7ef;
+    position: relative; overflow: hidden; border-radius: 22px; padding: 22px;
+    color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+    background:
+      radial-gradient(600px 300px at 8% -10%, #fff1d6 0%, transparent 60%),
+      radial-gradient(700px 380px at 105% 0%, #e7e7ff 0%, transparent 60%),
+      linear-gradient(180deg, #f7f8fc, #f1f2f8);
+    border: 1px solid #e9eaf2;
+  }
+  .hv * { box-sizing: border-box; }
+  .hv button { font: inherit; cursor: pointer; }
+
+  /* 顶栏 */
+  .top { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+  .logo { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 17px; letter-spacing: .2px; }
+  .logo .mark { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
+    background: linear-gradient(135deg, var(--honey2), var(--honey)); box-shadow: 0 4px 12px rgba(245,165,36,.35); font-size: 16px; }
+  .tabs { margin-left: 10px; display: flex; gap: 4px; background: rgba(255,255,255,.7); border: 1px solid var(--line); padding: 4px; border-radius: 12px; }
+  .tabs button { border: 0; background: transparent; padding: 6px 14px; border-radius: 9px; color: var(--ink2); font-size: 13px; }
+  .tabs button.on { background: var(--paper); color: var(--ink); box-shadow: 0 1px 4px rgba(20,25,60,.10); font-weight: 600; }
+  .who { margin-left: auto; font-size: 12.5px; color: var(--ink2); display: flex; align-items: center; gap: 8px; }
+  .who .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 4px var(--okbg); }
+
+  .grid { display: grid; grid-template-columns: 250px minmax(0, 1fr) 360px; gap: 18px; align-items: start; }
+  @media (max-width: 1060px) { .grid { grid-template-columns: 1fr; } }
+
+  .panel { background: rgba(255,255,255,.82); backdrop-filter: blur(8px); border: 1px solid var(--line); border-radius: 18px; padding: 16px; box-shadow: 0 6px 24px rgba(30,35,80,.05); }
+  .ptitle { font-size: 12px; font-weight: 600; color: var(--ink3); letter-spacing: .6px; margin: 0 0 12px; }
+
+  /* 左：已连接的电脑 */
+  .fleet { display: flex; flex-direction: column; gap: 10px; }
+  .pc { border: 1px solid var(--line); border-radius: 14px; padding: 12px; background: var(--paper); transition: transform .5s, opacity .5s; }
+  .pc.enter { animation: enter .7s cubic-bezier(.2,.8,.2,1.2); }
+  @keyframes enter { from { opacity: 0; transform: translateY(16px) scale(.96); } }
+  .pc h4 { margin: 0; font-size: 14px; display: flex; align-items: center; gap: 7px; }
+  .pc .role { font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 99px; }
+  .role.main { background: var(--viobg); color: var(--vio); }
+  .role.help { background: var(--honeybg); color: #b9740a; }
+  .pc .sub { font-size: 11.5px; color: var(--ink3); margin: 3px 0 8px; }
+  .chips { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 8px; }
+  .chip { font-size: 11px; padding: 2px 8px; border-radius: 99px; background: #f2f3f8; color: var(--ink2); }
+  .chip.ok::before { content: "● "; color: var(--ok); font-size: 9px; }
+  .meter { margin-top: 6px; }
+  .meter .lbl { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink2); margin-bottom: 3px; }
+  .meter .lbl b { font-weight: 600; color: var(--ink); }
+  .bar { height: 7px; border-radius: 99px; background: #eef0f6; overflow: hidden; display: flex; }
+  .bar i { display: block; height: 100%; transition: width .9s ease; }
+  .bar .hive { background: linear-gradient(90deg, var(--honey2), var(--honey)); }
+  .bar .other { background: #c9cde0; }
+  .legend { display: flex; gap: 10px; font-size: 10.5px; color: var(--ink3); margin-top: 10px; }
+  .legend span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  .legend .l1::before { background: var(--honey); } .legend .l2::before { background: #c9cde0; }
+
+  /* 中：连线图 */
+  .topo { position: relative; height: 380px; }
+  .topo #svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .node .ico svg { display: block; }
+  .node { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 6px; transition: left .7s cubic-bezier(.2,.8,.2,1), top .7s; }
+  .node .ico { width: 74px; height: 56px; display: grid; place-items: center; border-radius: 16px; background: var(--paper); border: 1px solid var(--line); box-shadow: 0 8px 20px rgba(30,35,80,.08); }
+  .node.main .ico { width: 92px; height: 68px; border: 1.5px solid #cfd0fb; box-shadow: 0 10px 28px rgba(91,91,214,.18); }
+  .node.pending .ico { border: 1.5px dashed var(--honey); background: rgba(255,246,227,.85); box-shadow: none; animation: breathe 2s ease-in-out infinite; }
+  .node.idle .ico { border: 1.5px dashed #c9cde0; background: rgba(255,255,255,.5); box-shadow: none; color: var(--ink3); font-size: 24px; }
+  @keyframes breathe { 50% { box-shadow: 0 0 0 8px rgba(245,165,36,.12); } }
+  .node .nm { font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .node .ns { font-size: 10.5px; color: var(--ink3); margin-top: -4px; white-space: nowrap; }
+  .node.joined .ico { animation: pop .6s cubic-bezier(.2,.8,.2,1.4); }
+  @keyframes pop { 0% { transform: scale(.7); } 100% { transform: scale(1); } }
+  .flow { stroke-dasharray: 5 7; animation: flow 1s linear infinite; }
+  @keyframes flow { to { stroke-dashoffset: -12; } }
+  .topo .cap { position: absolute; left: 0; bottom: 0; font-size: 11px; color: var(--ink3); display: flex; gap: 14px; }
+  .cap span::before { content: ""; display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--vio2); margin-right: 5px; vertical-align: 3px; }
+  .cap .p2p::before { border-top: 2px dotted var(--honey); }
+
+  /* 右：步骤 */
+  .q { display: flex; align-items: flex-start; gap: 12px; }
+  .steps { display: flex; flex-direction: column; gap: 8px; }
+  .step { display: flex; gap: 12px; padding: 12px; border-radius: 14px; border: 1px solid transparent; transition: all .45s cubic-bezier(.2,.8,.2,1); }
+  .step.active { background: var(--paper); border-color: #e3e4f6; box-shadow: 0 8px 22px rgba(40,45,110,.08); }
+  .step.todo { opacity: .55; }
+  .step.done { opacity: .55; padding: 6px 12px; }
+  .step.done .why, .step.done .body { display: none; }
+  .step.done .t { text-decoration: line-through; text-decoration-color: #c9cde0; color: var(--ink2); font-weight: 500; }
+  .circ { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 2px solid #d5d8e6; background: var(--paper); display: grid; place-items: center; font-size: 13px; font-weight: 700; color: var(--ink3); transition: all .35s; padding: 0; }
+  .step.active .circ { border-color: var(--vio); color: var(--vio); box-shadow: 0 0 0 5px var(--viobg); }
+  .step.active .circ:hover { background: var(--vio); color: #fff; }
+  .step.done .circ { width: 22px; height: 22px; border-color: var(--ok); background: var(--ok); color: #fff; font-size: 11px; box-shadow: none; }
+  .step.todo .circ { cursor: default; }
+  .step .t { font-size: 14.5px; font-weight: 650; line-height: 30px; }
+  .step.done .t { line-height: 22px; font-size: 13px; }
+  .step .why { font-size: 12px; color: var(--ink2); margin-top: -2px; }
+  .step .why b { color: var(--vio); font-weight: 600; }
+  .step .where { display: inline-block; white-space: nowrap; font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 99px; margin-left: 6px; vertical-align: 2px; }
+  .where.here { background: var(--viobg); color: var(--vio); }
+  .where.there { background: var(--honeybg); color: #b9740a; }
+  .body { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; animation: fade .5s; }
+  @keyframes fade { from { opacity: 0; transform: translateY(-4px); } }
+  .copy { display: flex; align-items: center; gap: 8px; background: #f6f7fc; border: 1px solid var(--line); border-radius: 10px; padding: 8px 8px 8px 11px; font-size: 12.5px; }
+  .copy code { flex: 1; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--ink); word-break: break-all; }
+  .btn { border: 0; border-radius: 10px; padding: 8px 14px; font-size: 13px; font-weight: 600; background: var(--vio); color: #fff; box-shadow: 0 4px 12px rgba(91,91,214,.28); transition: transform .15s, box-shadow .15s; }
+  .btn:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(91,91,214,.34); }
+  .btn.ghost { background: var(--paper); color: var(--ink); border: 1px solid var(--line); box-shadow: none; }
+  .btn.sm { padding: 5px 10px; font-size: 12px; }
+  .btn.honey { background: linear-gradient(135deg, #ffb938, var(--honey)); box-shadow: 0 4px 12px rgba(245,165,36,.32); }
+  .hint { font-size: 11.5px; color: var(--ink3); line-height: 1.6; }
+  .wait { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink2); }
+  .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #e3e4f2; border-top-color: var(--vio); animation: sp .8s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .found { display: flex; align-items: center; gap: 10px; padding: 9px 11px; border-radius: 10px; background: var(--okbg); font-size: 12.5px; color: #11734c; }
+  .run { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+  .run div { display: flex; align-items: center; gap: 8px; color: var(--ink3); transition: color .3s; }
+  .run div.on { color: var(--ink); }
+  .run div.on::before { content: "✓"; color: var(--ok); font-weight: 700; width: 14px; }
+  .run div:not(.on)::before { content: "·"; width: 14px; text-align: center; }
+  .agentrow { display: flex; gap: 8px; flex-wrap: wrap; }
+  .agent { flex: 1; min-width: 130px; border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: #fafbff; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+  .agent b { font-size: 13px; }
+  .agent.ok { border-color: #bfe8d4; background: var(--okbg); }
+
+  .progress { display: flex; align-items: center; gap: 10px; margin: 2px 0 14px; }
+  .progress .track { flex: 1; height: 5px; background: #eceef5; border-radius: 99px; overflow: hidden; }
+  .progress .fill { height: 100%; background: linear-gradient(90deg, var(--vio2), var(--vio)); border-radius: 99px; transition: width .6s cubic-bezier(.2,.8,.2,1); }
+  .progress span { font-size: 11.5px; color: var(--ink2); white-space: nowrap; }
+
+  .done-card { text-align: left; display: flex; flex-direction: column; gap: 10px; animation: fade .6s; }
+  .done-card .big { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .confetti { position: absolute; pointer-events: none; inset: 0; overflow: hidden; }
+  .confetti i { position: absolute; top: -10px; width: 7px; height: 11px; border-radius: 2px; animation: fall 1.6s ease-in forwards; }
+  @keyframes fall { to { transform: translateY(560px) rotate(540deg); opacity: 0; } }
+
+  .phone-qr { width: 112px; height: 112px; border-radius: 12px; border: 1px solid var(--line); background:
+    conic-gradient(from 90deg at 25% 25%, #1d2233 25%, #fff 0) 0 0/14px 14px; opacity: .85; }
+  .toast { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%) translateY(20px); background: #1d2233; color: #fff; font-size: 12.5px; padding: 8px 14px; border-radius: 10px; opacity: 0; transition: all .3s; pointer-events: none; }
+  .toast.show { opacity: 1; transform: translateX(-50%); }
+  .note { font-size: 11.5px; color: var(--ink3); margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
+</style>
+</head>
+<body>
+<div class="hv" id="hv">
+  <div class="top">
+    <div class="logo"><div class="mark">🐝</div>HiveLAN</div>
+    <div class="tabs"><button class="on" data-tab="pc">电脑</button><button data-tab="phone">手机</button></div>
+    <div class="who"><span class="dot"></span>指挥电脑：<b>M5</b>（这台）</div>
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <p class="ptitle">我的电脑们</p>
+      <div class="fleet" id="fleet"></div>
+      <div class="legend"><span class="l1">HiveLAN 派的活</span><span class="l2">电脑自己的</span></div>
+    </div>
+
+    <div class="panel">
+      <div class="topo" id="topo"><svg id="svg"></svg>
+        <div class="cap"><span>指挥电脑派活（单向）</span><span class="p2p">帮手之间互通</span></div>
+      </div>
+    </div>
+
+    <div class="panel" id="right"></div>
+  </div>
+  <div class="note">这是交互样稿：点每一步左边的圆圈即可前进（真实版本会自动检测完成）。数字是演示数据。</div>
+  <div class="confetti" id="confetti"></div>
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const ICON = {
+  monitor: `<svg width="46" height="38" viewBox="0 0 46 38" fill="none"><rect x="2" y="2" width="42" height="27" rx="5" fill="#eef0ff" stroke="#5b5bd6" stroke-width="2"/><path d="M17 36h12M23 29v7" stroke="#5b5bd6" stroke-width="2" stroke-linecap="round"/><path d="M15 16l5 5 10-10" stroke="#5b5bd6" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" opacity=".0"/></svg>`,
+  laptop: (c) => `<svg width="44" height="32" viewBox="0 0 44 32" fill="none"><rect x="7" y="3" width="30" height="20" rx="3" fill="${c}22" stroke="${c}" stroke-width="2"/><path d="M2 27h40l-3 3H5z" fill="${c}" opacity=".9"/></svg>`,
+  server: `<svg width="40" height="38" viewBox="0 0 40 38" fill="none"><rect x="5" y="3" width="30" height="13" rx="3" fill="#f5a52422" stroke="#d98a0c" stroke-width="2"/><rect x="5" y="20" width="30" height="13" rx="3" fill="#f5a52422" stroke="#d98a0c" stroke-width="2"/><circle cx="11" cy="9.5" r="1.8" fill="#1fa971"/><circle cx="11" cy="26.5" r="1.8" fill="#1fa971"/></svg>`,
+  phone: `<svg width="28" height="40" viewBox="0 0 28 40" fill="none"><rect x="3" y="2" width="22" height="36" rx="5" fill="#eef0ff" stroke="#5b5bd6" stroke-width="2"/><path d="M11 33h6" stroke="#5b5bd6" stroke-width="2" stroke-linecap="round"/></svg>`,
+};
+
+// ===== 演示数据 =====
+const fleet = [{ id: "m5", name: "M5", role: "main", os: "macOS · 这台", cores: 10, mem: 32, agents: ["Codex", "Claude"], icon: "monitor", hive: 0, other: 22 }];
+const candidates = [
+  { id: "air", name: "旧 MacBook Air", os: "macOS · 同一个 Wi-Fi", cores: 8, mem: 16, agents: ["Codex"], icon: "laptop", hive: 34, other: 9 },
+  { id: "imac", name: "书房的 iMac", os: "macOS · 同一个 Wi-Fi", cores: 8, mem: 24, agents: ["Codex", "Claude"], icon: "laptop", hive: 12, other: 6 },
+  { id: "gpu", name: "实验室 GPU 服务器", os: "Linux · 在外地", cores: 32, mem: 128, gpu: 24, agents: ["Codex", "Claude"], icon: "server", hive: 61, other: 4 },
+];
+let next = 0;          // 下一台候选
+let stage = "intro";   // intro / steps / done
+let cur = -1;          // 当前步骤（0 是"开始吗"）
+let tab = "pc";
+const justJoined = new Set();
+
+const STEPS = [
+  { t: "在那台电脑上装好 HiveLAN", where: "there", why: "为了：让它能<b>接你派的活</b>。这是唯一一步要去那台电脑上做的。" },
+  { t: "让它加入你的网络", where: "here", why: "为了：两台电脑能<b>安全地直接找到对方</b>（加密直连，不经过任何人的服务器）。" },
+  { t: "登录它上面的 AI", where: "here", why: "为了：它用<b>自己的 Codex / Claude 额度</b>干活，不占这台的。" },
+  { t: "试跑一个小活", where: "auto", why: "为了：<b>亲眼确认</b>一切都通了。" },
+];
+const PHONE = [
+  { t: "手机上装 Orca", where: "phone", why: "为了：在手机上看到所有电脑、随时派活。手机只负责指挥，不干活。" },
+  { t: "登录和电脑一样的账号", where: "phone", why: "为了：手机能安全地连到你的电脑们。" },
+  { t: "扫码连上指挥电脑", where: "phone", why: "为了：手机发出的活，由这台指挥电脑分给帮手们。" },
+];
+let phoneCur = -1, phoneDone = false;
+
+function toast(s) { const t = $("toast"); t.textContent = s; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 1600); }
+function copy(s) { (navigator.clipboard ? navigator.clipboard.writeText(s) : Promise.reject()).catch(() => {}); toast("已复制"); }
+
+// ===== 左：电脑列表 =====
+function meter(label, pctHive, pctOther, right) {
+  return `<div class="meter"><div class="lbl"><span>${label} <b>${Math.round(pctHive + pctOther)}%</b></span><span>${right}</span></div>
+    <div class="bar"><i class="hive" style="width:${pctHive}%"></i><i class="other" style="width:${pctOther}%"></i></div></div>`;
+}
+function renderFleet() {
+  $("fleet").innerHTML = fleet.map((c) => `
+    <div class="pc ${justJoined.has(c.id) ? "enter" : ""}">
+      <h4>${c.name}<span class="role ${c.role === "main" ? "main" : "help"}">${c.role === "main" ? "指挥" : "帮手"}</span></h4>
+      <div class="sub">${c.os}</div>
+      <div class="chips">${c.agents.map((a) => `<span class="chip ok">${a}</span>`).join("")}</div>
+      ${meter("CPU", c.hive, c.other, c.cores + " 核")}
+      ${meter(c.gpu ? "内存" : "内存（含显存）", c.hive * 0.6, c.other + 18, c.mem + " GB")}
+      ${c.gpu ? meter("显存", c.hive * 0.9, 3, c.gpu + " GB") : ""}
+    </div>`).join("");
+  justJoined.clear();
+}
+
+// ===== 中：连线图 =====
+function renderTopo() {
+  const box = $("topo"), W = box.clientWidth, H = box.clientHeight;
+  box.querySelectorAll(".node").forEach((n) => n.remove());
+  const helpers = fleet.filter((c) => c.role !== "main");
+  const slots = [...helpers];
+  const pending = stage !== "intro" && cur >= 1 ? candidates[next] : null;
+  if (pending) slots.push({ ...pending, pending: true });
+  else if (next < candidates.length) slots.push({ id: "idle", idle: true });
+  const main = { x: W / 2, y: 62 };
+  const y = 250, n = slots.length, gap = Math.min(150, (W - 60) / Math.max(1, n));
+  const x0 = W / 2 - (gap * (n - 1)) / 2;
+  const pos = slots.map((s, i) => ({ s, x: x0 + i * gap, y }));
+  const node = (cls, x, y, ico, nm, ns) => {
+    const d = document.createElement("div");
+    d.className = "node " + cls; d.style.left = x + "px"; d.style.top = y + "px";
+    d.innerHTML = `<div class="ico">${ico}</div>${nm ? `<div class="nm">${nm}</div>` : ""}${ns ? `<div class="ns">${ns}</div>` : ""}`;
+    box.appendChild(d); return d;
+  };
+  node("main", main.x, main.y, ICON.monitor, "M5 · 指挥电脑", "");
+  pos.forEach(({ s, x, y }) => {
+    if (s.idle) { node("idle", x, y, "+", fleet.length > 1 ? "再加一台" : "第一台帮手", ""); return; }
+    const ico = s.icon === "server" ? ICON.server : ICON.laptop(s.pending ? "#d98a0c" : "#5b5bd6");
+    const d = node(s.pending ? "pending" : "joined", x, y, ico, s.name, s.pending ? `正在连接 · 第 ${cur} / 4 步` : s.agents.join(" · "));
+    if (!s.pending && s.fresh) { s.fresh = false; } else if (!s.pending) d.classList.remove("joined");
+  });
+  // 线
+  const busY = 160;
+  let p = "";
+  const real = pos.filter((q) => !q.s.idle);
+  if (real.length || pos.length) {
+    const xs = pos.map((q) => q.x);
+    p += `<path d="M${main.x} ${main.y + 36} V${busY}" stroke="#8b8bf0" stroke-width="2" fill="none"/>`;
+    p += `<path d="M${Math.min(...xs, main.x)} ${busY} H${Math.max(...xs, main.x)}" stroke="#8b8bf0" stroke-width="2" fill="none" opacity=".55"/>`;
+    pos.forEach(({ s, x }) => {
+      const col = s.idle ? "#c9cde0" : s.pending ? "#f5a524" : "#8b8bf0";
+      const cls = s.pending ? "flow" : s.idle ? "" : "";
+      const dash = s.idle ? `stroke-dasharray="4 6"` : "";
+      p += `<path class="${cls}" d="M${x} ${busY} V${y - 38}" stroke="${col}" stroke-width="2" ${dash} fill="none" marker-end="url(#ar${s.idle ? "g" : s.pending ? "h" : "v"})"/>`;
+    });
+    // 帮手互通
+    for (let i = 0; i < real.length - 1; i++) {
+      const a = real[i], b = real[i + 1];
+      if (a.s.pending || b.s.pending) continue;
+      p += `<path d="M${a.x + 44} ${y} H${b.x - 44}" stroke="#f5a524" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round" fill="none" marker-end="url(#arh)" marker-start="url(#arhs)"/>`;
+    }
+  }
+  $("svg").innerHTML = `<defs>
+    <marker id="arv" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8b8bf0"/></marker>
+    <marker id="arh" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#f5a524"/></marker>
+    <marker id="arhs" viewBox="0 0 10 10" refX="3" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#f5a524"/></marker>
+    <marker id="arg" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#c9cde0"/></marker>
+  </defs>${p}`;
+}
+
+// ===== 右：步骤 =====
+function headline() {
+  const helpers = fleet.length - 1;
+  if (next >= candidates.length) return { q: "你的电脑们都到齐了", s: `一共 ${helpers} 台帮手在替你干活。` };
+  return helpers === 0
+    ? { q: "让第一台电脑替你跑 agent 吗？", s: "把闲着的电脑叫来帮忙：你在这台说一句，它在那边干活。" }
+    : { q: "再叫一台电脑来帮忙？", s: `已经有 ${helpers} 台在帮你。加进来以后，它和其他帮手自动互通。` };
+}
+function whereTag(w) {
+  return w === "there" ? `<span class="where there">在那台电脑上</span>` : w === "here" ? `<span class="where here">在这台上点</span>` : w === "phone" ? `<span class="where there">在手机上</span>` : `<span class="where here">自动</span>`;
+}
+function stepBody(i) {
+  const c = candidates[next];
+  if (i === 0) return `
+    <div class="hint">在那台电脑上打开 Codex 或 Claude Code，把这句话发给它：</div>
+    <div class="copy"><code>帮我装 HiveLAN：github.com/your-name/HiveLAN</code><button class="btn sm ghost" data-copy="帮我装 HiveLAN：github.com/your-name/HiveLAN">复制</button></div>
+    <details class="hint"><summary>那台电脑上没有 AI？</summary>打开「终端」，粘贴这一行回车：<div class="copy" style="margin-top:6px"><code>curl -fsSL hivelan.dev/install | sh</code><button class="btn sm ghost" data-copy="curl -fsSL hivelan.dev/install | sh">复制</button></div></details>
+    <div class="wait"><div class="spin"></div>正在等它出现…（同一个 Wi-Fi 会自动发现）</div>`;
+  if (i === 1) return `
+    <div class="found">✓ 发现了「${c.name}」</div>
+    <button class="btn" data-act="auth">在这台电脑上打开授权页</button>
+    <div class="hint">用和这台<b>同一个账号</b>登录（谷歌 / 微软 / 苹果 / GitHub 都行），点「连接」即可。</div>`;
+  if (i === 2) return `
+    <div class="agentrow">${c.agents.map((a) => `<div class="agent" data-agent="${a}"><b>${a}</b><span class="hint">它上面已经装好</span><button class="btn sm" data-act="login">在这台上授权</button></div>`).join("")}</div>
+    <div class="hint">授权页会在这台电脑上打开；需要填验证码时，直接填在这里，我们帮你传过去。</div>`;
+  if (i === 3) return `
+    <div class="run" id="run"><div>派一个小活过去：算 2 的 100 次方</div><div>${c.name} 收到，开始干活</div><div>拿回结果：1267650600228229401496703205376</div></div>`;
+  return "";
+}
+function renderRight() {
+  if (tab === "phone") return renderPhone();
+  const h = headline();
+  const R = $("right");
+  if (next >= candidates.length && stage !== "done") {
+    R.innerHTML = `<div class="done-card"><div class="big">🎉 ${h.q}</div><div class="hint">${h.s}</div>${sayBox()}</div>`;
+    return;
+  }
+  if (stage === "done") {
+    const c = fleet[fleet.length - 1];
+    R.innerHTML = `<div class="done-card">
+      <div class="big"><span style="color:#1fa971">✓</span>「${c.name}」已经在替你干活了</div>
+      <div class="hint">以后不用打开这个页面，直接对你的 AI 说话就行：</div>
+      ${sayBox()}
+      ${next < candidates.length ? `<button class="btn honey" data-act="again">再叫一台电脑来帮忙</button>` : `<div class="hint">演示里的电脑都加完了。</div>`}
+    </div>`;
+    return;
+  }
+  const doneCount = Math.max(0, cur - 1);
+  const rows = [];
+  rows.push(`<div class="step ${stage === "intro" ? "active" : "done"}" data-i="-1">
+      <button class="circ" data-go="-1">${stage === "intro" ? "✓" : "✓"}</button>
+      <div style="flex:1"><div class="t" style="${stage === "intro" ? "font-size:17px;line-height:1.45;padding-top:2px" : ""}">${h.q}</div>
+      ${stage === "intro" ? `<div class="why" style="margin-top:4px">${h.s}</div>
+        <div class="body"><div class="hint">一共 <b style="color:#1d2233">4 步</b>，大约 3 分钟。只有第 1 步要去那台电脑上，后面都在这台点。</div>
+        <div class="hint">👈 点左边的 ✓ 开始</div></div>` : ""}</div></div>`);
+  STEPS.forEach((s, k) => {
+    const i = k + 1;
+    const st = stage === "intro" ? "todo" : i < cur ? "done" : i === cur ? "active" : "todo";
+    rows.push(`<div class="step ${st}" data-i="${i}">
+      <button class="circ" data-go="${i}">${st === "done" ? "✓" : i}</button>
+      <div style="flex:1;min-width:0"><div class="t">${s.t}${st === "done" ? "" : whereTag(s.where)}</div>
+        <div class="why">${s.why}</div>
+        ${st === "active" ? `<div class="body">${stepBody(k)}</div>` : ""}</div></div>`);
+  });
+  const pct = stage === "intro" ? 0 : (doneCount / 4) * 100;
+  R.innerHTML = `${stage === "intro" ? "" : `<div class="progress"><div class="track"><div class="fill" style="width:${pct}%"></div></div><span>第 ${Math.min(cur, 4)} / 4 步</span></div>`}
+    <div class="steps">${rows.join("")}</div>`;
+  if (cur === 4) autoRun();
+}
+function sayBox() {
+  const s = "把这个活放到帮手电脑上做";
+  return `<div class="copy"><code>“${s}”</code><button class="btn sm ghost" data-copy="${s}">复制</button></div>
+    <div class="hint">也可以说：“让 GPU 服务器跑这个训练”“请另一台的 Claude 独立检查一下我的结论”。</div>`;
+}
+function autoRun() {
+  const rows = [...document.querySelectorAll("#run div")];
+  rows.forEach((r, i) => setTimeout(() => r.classList.add("on"), 600 + i * 800));
+  setTimeout(() => { if (cur === 4) advance(4); }, 600 + rows.length * 800 + 500);
+}
+
+function renderPhone() {
+  const rows = [`<div class="step ${phoneCur < 0 ? "active" : "done"}"><button class="circ" data-pgo="-1">✓</button>
+    <div style="flex:1"><div class="t" style="${phoneCur < 0 ? "font-size:17px;line-height:1.45;padding-top:2px" : ""}">在手机上指挥你的电脑们？</div>
+    ${phoneCur < 0 ? `<div class="why" style="margin-top:4px">出门在外也能派活、看进度。一共 <b>3 步</b>，都在手机上做。</div><div class="body"><div class="hint">👈 点左边的 ✓ 开始</div></div>` : ""}</div></div>`];
+  PHONE.forEach((s, k) => {
+    const st = phoneCur < 0 ? "todo" : k < phoneCur ? "done" : k === phoneCur ? "active" : "todo";
+    let body = "";
+    if (st === "active" && k === 0) body = `<div class="hint">在 App Store 搜索「Orca」安装。我们推荐用 Orca 在手机上管理所有设备。</div>`;
+    if (st === "active" && k === 1) body = `<div class="hint">打开 Orca，用和电脑<b>同一个账号</b>登录。</div>`;
+    if (st === "active" && k === 2) body = `<div style="display:flex;gap:12px;align-items:center"><div class="phone-qr"></div><div class="hint">用 Orca 扫这个码。<br>（真实版本这里是二维码）</div></div>`;
+    rows.push(`<div class="step ${st}"><button class="circ" data-pgo="${k}">${st === "done" ? "✓" : k + 1}</button>
+      <div style="flex:1"><div class="t">${s.t}${st === "done" ? "" : whereTag(s.where)}</div><div class="why">${s.why}</div>${body ? `<div class="body">${body}</div>` : ""}</div></div>`);
+  });
+  if (phoneDone) {
+    $("right").innerHTML = `<div class="done-card"><div class="big"><span style="color:#1fa971">✓</span>手机连好了</div><div class="hint">在 Orca 里对 agent 说“把这个放到帮手电脑上做”，指挥电脑会替你分配。</div></div>`;
+    return;
+  }
+  $("right").innerHTML = `${phoneCur < 0 ? "" : `<div class="progress"><div class="track"><div class="fill" style="width:${(phoneCur / 3) * 100}%"></div></div><span>第 ${phoneCur + 1} / 3 步</span></div>`}<div class="steps">${rows.join("")}</div>`;
+}
+function renderPhoneTopo() {
+  const box = $("topo"), W = box.clientWidth;
+  box.querySelectorAll(".node").forEach((n) => n.remove());
+  const mk = (cls, x, y, ico, nm, ns) => { const d = document.createElement("div"); d.className = "node " + cls; d.style.left = x + "px"; d.style.top = y + "px"; d.innerHTML = `<div class="ico">${ico}</div><div class="nm">${nm}</div>${ns ? `<div class="ns">${ns}</div>` : ""}`; box.appendChild(d); };
+  const px = W / 2 - 150, mx = W / 2 + 40;
+  mk(phoneDone ? "joined" : "pending", px, 80, ICON.phone, "你的手机", phoneDone ? "Orca" : "只负责指挥");
+  mk("main", mx, 80, ICON.monitor, "M5 · 指挥电脑", "");
+  const helpers = fleet.filter((c) => c.role !== "main");
+  helpers.forEach((c, i) => mk("joined", mx - ((helpers.length - 1) * 110) / 2 + i * 110, 250, c.icon === "server" ? ICON.server : ICON.laptop("#5b5bd6"), c.name, ""));
+  let p = `<path class="${phoneDone ? "" : "flow"}" d="M${px + 40} 80 H${mx - 52}" stroke="${phoneDone ? "#8b8bf0" : "#f5a524"}" stroke-width="2" fill="none" marker-end="url(#a1)"/>`;
+  helpers.forEach((c, i) => { const x = mx - ((helpers.length - 1) * 110) / 2 + i * 110; p += `<path d="M${mx} 118 C${mx} 170 ${x} 160 ${x} 212" stroke="#8b8bf0" stroke-width="2" fill="none" marker-end="url(#a1)"/>`; });
+  $("svg").innerHTML = `<defs><marker id="a1" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8b8bf0"/></marker></defs>${p}`;
+}
+
+// ===== 前进 =====
+function advance(i) {
+  if (stage === "intro" && i === -1) { stage = "steps"; cur = 1; return render(); }
+  if (stage !== "steps" || i !== cur) return;
+  if (cur < 4) { cur++; return render(); }
+  // 全部完成：新电脑加入左侧列表
+  const c = { ...candidates[next], role: "help", fresh: true };
+  fleet.push(c); justJoined.add(c.id); next++;
+  stage = "done"; cur = -1;
+  confetti(); render();
+}
+function confetti() {
+  const box = $("confetti"), cols = ["#f5a524", "#5b5bd6", "#1fa971", "#ffd27a", "#8b8bf0"];
+  for (let i = 0; i < 46; i++) {
+    const e = document.createElement("i");
+    e.style.left = Math.random() * 100 + "%"; e.style.background = cols[i % cols.length];
+    e.style.animationDelay = Math.random() * 0.4 + "s"; e.style.transform = `rotate(${Math.random() * 180}deg)`;
+    box.appendChild(e); setTimeout(() => e.remove(), 2200);
+  }
+}
+function render() {
+  renderFleet();
+  if (tab === "phone") renderPhoneTopo(); else renderTopo();
+  renderRight();
+}
+
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("button"); if (!t) return;
+  if (t.dataset.tab) { tab = t.dataset.tab; document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b === t)); return render(); }
+  if (t.dataset.copy) return copy(t.dataset.copy);
+  if (t.dataset.go !== undefined) return advance(+t.dataset.go);
+  if (t.dataset.pgo !== undefined) {
+    const k = +t.dataset.pgo;
+    if (k === phoneCur) { if (phoneCur === 2) { phoneDone = true; confetti(); } else phoneCur++; render(); }
+    else if (k === -1 && phoneCur < 0) { phoneCur = 0; render(); }
+    return;
+  }
+  if (t.dataset.act === "auth") { toast("（演示）授权页会在这台电脑的浏览器里打开"); setTimeout(() => advance(2), 900); return; }
+  if (t.dataset.act === "login") {
+    const card = t.closest(".agent"); card.classList.add("ok"); t.replaceWith(Object.assign(document.createElement("span"), { textContent: "✓ 已授权", className: "hint" }));
+    if (document.querySelectorAll(".agent:not(.ok)").length === 0) setTimeout(() => advance(3), 700);
+    return;
+  }
+  if (t.dataset.act === "again") { stage = "intro"; cur = -1; return render(); }
+});
+
+// 让占用数字轻轻跳动，像真的在运行
+setInterval(() => {
+  fleet.forEach((c) => { if (c.role !== "main") c.hive = Math.max(4, Math.min(80, c.hive + (Math.random() * 10 - 5))); c.other = Math.max(3, Math.min(30, c.other + (Math.random() * 4 - 2))); });
+  if (stage !== "done" || true) {
+    document.querySelectorAll("#fleet .pc").forEach((el, i) => {
+      const c = fleet[i]; const bars = el.querySelectorAll(".bar"); const lbls = el.querySelectorAll(".lbl b");
+      const vals = [[c.hive, c.other], [c.hive * 0.6, c.other + 18], c.gpu ? [c.hive * 0.9, 3] : null];
+      bars.forEach((b, k) => { const v = vals[k]; if (!v) return; b.children[0].style.width = v[0] + "%"; b.children[1].style.width = v[1] + "%"; lbls[k].textContent = Math.round(v[0] + v[1]) + "%"; });
+    });
+  }
+}, 2000);
+
+new ResizeObserver(() => (tab === "phone" ? renderPhoneTopo() : renderTopo())).observe($("topo"));
+render();
+</script>
+</body>
+</html>

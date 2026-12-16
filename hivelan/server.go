@@ -42,6 +42,8 @@ type Daemon struct {
 	pending   map[string]Caller    // 想来派活、但还没被允许的电脑
 	dismissed map[string]bool      // 主人点过「先不」的电脑（本次运行内不再问）
 	peerJobs  map[string][]Job     // 各台电脑上"我派的活"的最后一次列表（掉线时显示）
+	pair      *PairSession         // 指挥电脑：正在进行的"加一台电脑"
+	pairFails int                  // 帮手：配对码错了几次
 	sentTo    map[string]string    // request_id → 第一次选中的电脑编号：重试时固定发往同一台，避免两台各干一遍
 }
 
@@ -65,6 +67,7 @@ func runDaemon() error {
 	log.Printf("HiveLAN %s 已启动：本机名字 %s，网页 http://127.0.0.1:%d", version, d.node.name, cfg.WebPort)
 	go func() {
 		// 网页先跑起来；连网放到后台，卡住时网页照样能打开、能看到原因
+		go d.announceLAN() // 还没登录时也要能在局域网里被指挥电脑发现
 		d.node.Start()
 		if d.node.client() == nil {
 			return
@@ -95,6 +98,7 @@ func (d *Daemon) loop() {
 				log.Printf("已登录：%s", st.Account)
 			}
 			d.node.RefreshPeers(ctx)
+			d.pairTick(ctx)
 		}
 		wasLoggedIn = st.State == "running"
 		cancel()
@@ -167,11 +171,16 @@ func (d *Daemon) peerHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /peer/info", func(w http.ResponseWriter, r *http.Request) {
 		c := callerOf(r)
-		// 新电脑第一次出现就自动问主人"允许吗"，用户不用做任何别的事。
+		// 没设角色（老用法）时：新电脑第一次出现就自动问主人"允许吗"。
+		// 指挥电脑不接活、帮手的名单由指挥电脑管，都不弹这个提示。
 		if !d.cfg.isTrusted(c.ID) {
-			d.addPending(c)
+			if role, _, _, _ := d.cfg.roleInfo(); role == "" {
+				d.addPending(c)
+			}
 			// 还没被允许：只告诉对方名字和"还没允许"，不透露机器情况和项目名
-			writeJSON(w, 200, Info{ID: d.node.Status().SelfID, Name: d.node.name, Version: version, OS: osName(), TrustsYou: false, Time: time.Now()})
+			role, mainID, code, _ := d.cfg.roleInfo()
+			writeJSON(w, 200, Info{ID: d.node.Status().SelfID, Name: d.node.name, Version: version, OS: osName(), TrustsYou: false,
+				Role: role, Awaiting: role == "helper" && mainID == "" && code != "", Time: time.Now()})
 			return
 		}
 		writeJSON(w, 200, localInfo(d.cfg, d.jobs, d.node.Status().SelfID, &c))
@@ -208,6 +217,9 @@ func (d *Daemon) peerHandler() http.Handler {
 		d.addPending(c)
 		writeJSON(w, 200, map[string]any{"ok": true, "trusted": false})
 	})
+	mux.HandleFunc("POST /peer/pair", d.peerPair)
+	mux.HandleFunc("POST /peer/helpers", d.peerHelpers)
+	mux.HandleFunc("POST /peer/agent-login", d.peerAgentLogin)
 	mux.HandleFunc("GET /peer/jobs", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, d.jobs.List(callerOf(r).ID, 30))
 	})
@@ -245,7 +257,8 @@ func (d *Daemon) peerHandler() http.Handler {
 			return
 		}
 		// /peer/info 对同账号开放（用来显示卡片和"需要允许"），其余要先被允许
-		if r.URL.Path != "/peer/info" && !d.cfg.isTrusted(c.ID) && !(r.Method == "POST" && r.URL.Path == "/peer/jobs") {
+		open := r.URL.Path == "/peer/info" || r.URL.Path == "/peer/pair" || r.URL.Path == "/peer/knock" || (r.Method == "POST" && r.URL.Path == "/peer/jobs")
+		if !open && !d.cfg.isTrusted(c.ID) {
 			writeErr(w, 403, "这台电脑还没允许你派活")
 			return
 		}
@@ -596,8 +609,91 @@ func (d *Daemon) localHandler() http.Handler {
 			projects[k] = v
 		}
 		d.cfg.mu.Unlock()
+		role, mainID, _, helpers := d.cfg.roleInfo()
 		writeJSON(w, 200, map[string]any{"net": d.node.Status(), "name": d.node.name, "version": version,
-			"computers": d.computers(), "pending": pending, "trusted": trusted, "projects": projects, "paused": d.cfg.isPaused()})
+			"computers": d.computers(), "pending": pending, "trusted": trusted, "projects": projects, "paused": d.cfg.isPaused(),
+			"role": role, "main_id": mainID, "helpers": helpers})
+	})
+	mux.HandleFunc("GET /api/pair", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, d.pairView(r.Context()))
+	})
+	mux.HandleFunc("POST /api/pair/new", func(w http.ResponseWriter, r *http.Request) {
+		if _, err := d.newPair(); err != nil {
+			writeErr(w, 409, err.Error())
+			return
+		}
+		writeJSON(w, 200, d.pairView(r.Context()))
+	})
+	mux.HandleFunc("POST /api/pair/cancel", func(w http.ResponseWriter, r *http.Request) {
+		d.mu.Lock()
+		d.pair = nil
+		d.mu.Unlock()
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("POST /api/pair/test", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Retry bool `json:"retry"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&q)
+		s := d.pairSnapshot()
+		if s == nil || s.PairedID == "" {
+			writeErr(w, 409, "还没配对好")
+			return
+		}
+		if s.TestID != "" && !q.Retry { // 网页刷新、重复点：不重复派
+			writeJSON(w, 200, d.pairView(r.Context()))
+			return
+		}
+		j, err := d.dispatch(r.Context(), DispatchRequest{Computer: s.PairedID, JobRequest: JobRequest{Agent: "auto",
+			Prompt: "用 python 计算 2 的 100 次方，只回复这个数字。", RequestID: "pairtest-" + normCode(s.Code) + "-" + randHex(3)}})
+		if err != nil {
+			writeErr(w, 409, err.Error())
+			return
+		}
+		d.mu.Lock()
+		if d.pair != nil && d.pair.Code == s.Code {
+			d.pair.TestID = j.ID
+		}
+		d.mu.Unlock()
+		writeJSON(w, 200, d.pairView(r.Context()))
+	})
+	mux.HandleFunc("POST /api/pair/agent-login", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Agent string `json:"agent"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&q)
+		s := d.pairSnapshot()
+		if s == nil || s.PairedID == "" {
+			writeErr(w, 409, "还没配对好")
+			return
+		}
+		p, err := d.node.FindPeer(s.PairedID)
+		if err != nil {
+			writeErr(w, 404, err.Error())
+			return
+		}
+		body, _ := json.Marshal(q)
+		req, _ := http.NewRequestWithContext(r.Context(), "POST", "http://"+p.Addr+"/peer/agent-login", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-HiveLAN-Peer", "1")
+		resp, err := d.node.PeerClient(30 * time.Second).Do(req)
+		if err != nil {
+			writeErr(w, 502, "连不上 "+p.Name+"："+shortErr(err))
+			return
+		}
+		var out struct {
+			URL  string `json:"url"`
+			Code string `json:"code"`
+		}
+		if err := readJSON(resp, &out); err != nil {
+			writeErr(w, 409, err.Error())
+			return
+		}
+		if !strings.HasPrefix(out.URL, "https://") {
+			writeErr(w, 502, "那台电脑给的登录网址不对")
+			return
+		}
+		writeJSON(w, 200, out)
 	})
 	mux.HandleFunc("GET /api/jobs", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, d.allJobs(r.Context()))
@@ -768,6 +864,34 @@ func (d *Daemon) localHandler() http.Handler {
 		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+// pairView：网页"加一台电脑"需要的全部状态，网页据此自动打勾。
+func (d *Daemon) pairView(ctx context.Context) map[string]any {
+	out := map[string]any{"active": false}
+	s := d.pairSnapshot()
+	if s == nil {
+		return out
+	}
+	say, cmd := d.installSentence(s.Code)
+	out["active"], out["code"], out["say"], out["cmd"], out["expires"] = true, s.Code, say, cmd, s.Expires
+	if s.Found != nil {
+		out["found"] = s.Found
+	}
+	if s.PairedID != "" {
+		out["paired"] = map[string]string{"id": s.PairedID, "name": s.PairedName}
+		for _, c := range d.computers() {
+			if c.ID == s.PairedID {
+				out["computer"] = c
+			}
+		}
+	}
+	if s.TestID != "" {
+		if j, err := d.job(ctx, s.PairedID, s.TestID); err == nil {
+			out["test"] = map[string]any{"status": j.Status, "result": j.Result, "error": j.Error, "agent": j.Req.Agent}
+		}
+	}
+	return out
 }
 
 func (d *Daemon) setProject(name, dir string, remove bool) error {

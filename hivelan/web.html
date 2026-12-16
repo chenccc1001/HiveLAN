@@ -3,115 +3,223 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>HiveLAN · 我的电脑们</title>
+<title>HiveLAN</title>
 <style>
-  :root { --bg:#f6f7f9; --card:#fff; --text:#1d2129; --sub:#6b7280; --line:#e5e7eb; --ok:#16a34a; --warn:#d97706; --bad:#dc2626; --acc:#2563eb; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#16181d; --card:#1f2229; --text:#e8eaed; --sub:#9aa0a6; --line:#2f333b; --acc:#60a5fa; } }
+  :root { --ink: #1d2233; --ink2: #5b6275; --ink3: #9aa1b2; --line: #e6e8f0; --paper: #fff;
+    --honey: #f5a524; --honey2: #ffd27a; --honeybg: #fff6e3; --vio: #5b5bd6; --vio2: #8b8bf0; --viobg: #efefff;
+    --ok: #1fa971; --okbg: #e6f7ef; --bad: #d64545; --badbg: #fdeeee; }
   * { box-sizing: border-box; }
-  body { margin:0; font:15px/1.6 -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; background:var(--bg); color:var(--text); }
-  main { max-width: 980px; margin: 0 auto; padding: 24px 16px 60px; }
-  h1 { font-size: 22px; margin: 0 0 4px; }
-  .sub { color: var(--sub); font-size: 13px; }
-  .banner { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--acc); border-radius: 10px; padding: 14px 18px; margin: 14px 0; }
-  .banner.warn { border-left-color: var(--warn); } .banner.bad { border-left-color: var(--bad); } .banner.ok { border-left-color: var(--ok); }
-  .banner h2 { margin: 0 0 6px; font-size: 17px; }
-  .banner p { margin: 4px 0; }
-  .btn { display:inline-block; background: var(--acc); color:#fff; border:0; border-radius: 8px; padding: 7px 14px; font-size: 14px; cursor:pointer; text-decoration:none; }
-  .btn.ghost { background: transparent; color: var(--acc); border: 1px solid var(--line); padding: 3px 10px; font-size: 13px; }
-  .btn.small { padding: 3px 10px; font-size: 13px; }
-  .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-top: 12px; }
-  .card { background: var(--card); border:1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
-  .card h3 { margin:0; font-size: 16px; display:flex; align-items:center; gap:8px; }
-  .dot { width:10px; height:10px; border-radius:50%; background: var(--sub); flex:none; }
-  .dot.ok { background: var(--ok); } .dot.busy { background: var(--warn); } .dot.off { background: var(--bad); }
-  .tag { font-size: 12px; color: var(--sub); border:1px solid var(--line); border-radius: 6px; padding: 0 6px; font-weight: normal; }
-  .row { display:flex; justify-content:space-between; gap: 8px; font-size: 13px; color: var(--sub); margin-top: 6px; }
-  .bar { height:6px; background: var(--line); border-radius: 3px; overflow:hidden; margin-top: 3px; }
-  .bar > i { display:block; height:100%; background: var(--ok); }
-  .agents { margin-top: 8px; display:flex; flex-wrap:wrap; gap:6px; font-size: 13px; }
-  .agents span { border-radius: 6px; padding: 1px 8px; background: var(--bg); }
-  .note { margin-top: 8px; font-size: 13px; color: var(--warn); }
-  section { margin-top: 28px; }
-  section > h2 { font-size: 17px; margin: 0; }
-  form { background: var(--card); border:1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-top: 12px; display:grid; gap: 10px; }
-  textarea, select, input { width:100%; font: inherit; color: inherit; background: var(--bg); border:1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
+  html { background: #f1f2f8; }
+  body { margin: 0; color: var(--ink); font: 14px/1.55 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+    background: radial-gradient(700px 340px at 5% -8%, #fff1d6 0%, transparent 60%), radial-gradient(800px 420px at 105% -5%, #e7e7ff 0%, transparent 60%), linear-gradient(180deg, #f7f8fc, #f1f2f8);
+    background-attachment: fixed; min-height: 100%; }
+  button { font: inherit; cursor: pointer; }
+  a { color: var(--vio); }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 22px 24px 40px; }
+
+  .top { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; flex-wrap: wrap; }
+  .logo { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 17px; }
+  .logo .mark { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: linear-gradient(135deg, var(--honey2), var(--honey)); box-shadow: 0 4px 12px rgba(245,165,36,.35); font-size: 16px; }
+  .tabs { margin-left: 10px; display: flex; gap: 4px; background: rgba(255,255,255,.7); border: 1px solid var(--line); padding: 4px; border-radius: 12px; }
+  .tabs button { border: 0; background: transparent; padding: 6px 14px; border-radius: 9px; color: var(--ink2); font-size: 13px; }
+  .tabs button.on { background: var(--paper); color: var(--ink); box-shadow: 0 1px 4px rgba(20,25,60,.10); font-weight: 600; }
+  .who { margin-left: auto; font-size: 12.5px; color: var(--ink2); display: flex; align-items: center; gap: 8px; }
+  .who .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink3); }
+  .who .dot.on { background: var(--ok); box-shadow: 0 0 0 4px var(--okbg); }
+
+  .grid { display: grid; grid-template-columns: 260px minmax(0, 1fr) 370px; gap: 18px; align-items: start; }
+  @media (max-width: 1080px) { .grid { grid-template-columns: 1fr; } }
+  .panel { background: rgba(255,255,255,.84); backdrop-filter: blur(8px); border: 1px solid var(--line); border-radius: 18px; padding: 16px; box-shadow: 0 6px 24px rgba(30,35,80,.05); }
+  .ptitle { font-size: 12px; font-weight: 600; color: var(--ink3); letter-spacing: .6px; margin: 0 0 12px; }
+
+  /* 左：电脑们 */
+  .fleet { display: flex; flex-direction: column; gap: 10px; }
+  .pc { border: 1px solid var(--line); border-radius: 14px; padding: 12px; background: var(--paper); }
+  .pc.enter { animation: enter .7s cubic-bezier(.2,.8,.2,1.2); }
+  .pc.off { opacity: .55; }
+  @keyframes enter { from { opacity: 0; transform: translateY(16px) scale(.96); } }
+  .pc h4 { margin: 0; font-size: 14px; display: flex; align-items: center; gap: 7px; }
+  .role { font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 99px; }
+  .role.main { background: var(--viobg); color: var(--vio); }
+  .role.help { background: var(--honeybg); color: #b9740a; }
+  .role.none { background: #f2f3f8; color: var(--ink3); }
+  .pc .sub { font-size: 11.5px; color: var(--ink3); margin: 3px 0 8px; }
+  .chips { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 8px; }
+  .chip { font-size: 11px; padding: 2px 8px; border-radius: 99px; background: #f2f3f8; color: var(--ink3); }
+  .chip.ok { color: var(--ink2); }
+  .chip.ok::before { content: "● "; color: var(--ok); font-size: 9px; }
+  .meter { margin-top: 6px; }
+  .meter .lbl { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink2); margin-bottom: 3px; }
+  .meter .lbl b { font-weight: 600; color: var(--ink); }
+  .bar { height: 7px; border-radius: 99px; background: #eef0f6; overflow: hidden; display: flex; }
+  .bar i { display: block; height: 100%; transition: width .9s ease; }
+  .bar .hive { background: linear-gradient(90deg, var(--honey2), var(--honey)); }
+  .bar .other { background: #c9cde0; }
+  .legend { display: flex; gap: 10px; font-size: 10.5px; color: var(--ink3); margin-top: 10px; }
+  .legend span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  .legend .l1::before { background: var(--honey); } .legend .l2::before { background: #c9cde0; }
+
+  /* 中：连线图 */
+  .topo { position: relative; height: 380px; }
+  .topo #svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .node { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .node .ico { width: 74px; height: 56px; display: grid; place-items: center; border-radius: 16px; background: var(--paper); border: 1px solid var(--line); box-shadow: 0 8px 20px rgba(30,35,80,.08); }
+  .node .ico svg { display: block; }
+  .node.main .ico { width: 92px; height: 68px; border: 1.5px solid #cfd0fb; box-shadow: 0 10px 28px rgba(91,91,214,.18); }
+  .node.pending .ico { border: 1.5px dashed var(--honey); background: rgba(255,246,227,.85); box-shadow: none; animation: breathe 2s ease-in-out infinite; }
+  .node.idle .ico { border: 1.5px dashed #c9cde0; background: rgba(255,255,255,.5); box-shadow: none; color: var(--ink3); font-size: 24px; }
+  .node.offline .ico { opacity: .45; }
+  .node.me .ico { outline: 3px solid var(--viobg); }
+  @keyframes breathe { 50% { box-shadow: 0 0 0 8px rgba(245,165,36,.12); } }
+  .node .nm { font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .node .ns { font-size: 10.5px; color: var(--ink3); margin-top: -4px; white-space: nowrap; }
+  .flow { stroke-dasharray: 5 7; animation: flow 1s linear infinite; }
+  @keyframes flow { to { stroke-dashoffset: -12; } }
+  .cap { position: absolute; left: 0; bottom: 0; font-size: 11px; color: var(--ink3); display: flex; gap: 14px; }
+  .cap span::before { content: ""; display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--vio2); margin-right: 5px; vertical-align: 3px; }
+  .cap .p2p::before { border-top: 2px dotted var(--honey); }
+
+  /* 右：步骤 */
+  .steps { display: flex; flex-direction: column; gap: 8px; }
+  .step { display: flex; gap: 12px; padding: 12px; border-radius: 14px; border: 1px solid transparent; transition: all .45s cubic-bezier(.2,.8,.2,1); }
+  .step.active { background: var(--paper); border-color: #e3e4f6; box-shadow: 0 8px 22px rgba(40,45,110,.08); }
+  .step.todo { opacity: .55; }
+  .step.done { opacity: .55; padding: 6px 12px; }
+  .step.done .why, .step.done .body { display: none; }
+  .step.done .t { text-decoration: line-through; text-decoration-color: #c9cde0; color: var(--ink2); font-weight: 500; line-height: 22px; font-size: 13px; }
+  .circ { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 2px solid #d5d8e6; background: var(--paper); display: grid; place-items: center; font-size: 13px; font-weight: 700; color: var(--ink3); padding: 0; cursor: default; }
+  .step.active .circ { border-color: var(--vio); color: var(--vio); box-shadow: 0 0 0 5px var(--viobg); }
+  .circ.go { cursor: pointer; }
+  .circ.go:hover { background: var(--vio); color: #fff; }
+  .step.done .circ { width: 22px; height: 22px; border-color: var(--ok); background: var(--ok); color: #fff; font-size: 11px; box-shadow: none; }
+  .step .t { font-size: 14.5px; font-weight: 650; line-height: 30px; }
+  .step .t.big { font-size: 17px; line-height: 1.45; padding-top: 2px; }
+  .step .why { font-size: 12px; color: var(--ink2); margin-top: -2px; }
+  .step .why b { color: var(--vio); font-weight: 600; }
+  .where { display: inline-block; white-space: nowrap; font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 99px; margin-left: 6px; vertical-align: 2px; }
+  .where.here { background: var(--viobg); color: var(--vio); }
+  .where.there { background: var(--honeybg); color: #b9740a; }
+  .body { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; animation: fade .5s; }
+  @keyframes fade { from { opacity: 0; transform: translateY(-4px); } }
+  .copy { display: flex; align-items: center; gap: 8px; background: #f6f7fc; border: 1px solid var(--line); border-radius: 10px; padding: 8px 8px 8px 11px; }
+  .copy code { flex: 1; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; word-break: break-all; }
+  .btn { display: inline-block; text-decoration: none; text-align: center; border: 0; border-radius: 10px; padding: 8px 14px; font-size: 13px; font-weight: 600; background: var(--vio); color: #fff; box-shadow: 0 4px 12px rgba(91,91,214,.28); transition: transform .15s, box-shadow .15s; }
+  .btn:hover { transform: translateY(-1px); }
+  .btn:disabled { opacity: .5; transform: none; }
+  .btn.ghost { background: var(--paper); color: var(--ink); border: 1px solid var(--line); box-shadow: none; }
+  .btn.sm { padding: 5px 10px; font-size: 12px; }
+  .btn.honey { background: linear-gradient(135deg, #ffb938, var(--honey)); box-shadow: 0 4px 12px rgba(245,165,36,.32); }
+  .link { background: none; border: 0; color: var(--ink3); font-size: 12px; padding: 0; text-decoration: underline; }
+  .hint { font-size: 11.5px; color: var(--ink3); line-height: 1.6; }
+  .hint b { color: var(--ink); }
+  .err { font-size: 12px; color: var(--bad); }
+  .wait { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink2); }
+  .spin { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid #e3e4f2; border-top-color: var(--vio); animation: sp .8s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .found { padding: 9px 11px; border-radius: 10px; background: var(--okbg); font-size: 12.5px; color: #11734c; }
+  .run { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+  .run div { display: flex; align-items: center; gap: 8px; color: var(--ink3); }
+  .run div.on { color: var(--ink); }
+  .run div.on::before { content: "✓"; color: var(--ok); font-weight: 700; width: 14px; }
+  .run div:not(.on)::before { content: "·"; width: 14px; text-align: center; }
+  .agent { border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: #fafbff; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+  .agent.ok { border-color: #bfe8d4; background: var(--okbg); }
+  .bigcode { font: 600 20px ui-monospace, Menlo, monospace; letter-spacing: 2px; }
+  .progress { display: flex; align-items: center; gap: 10px; margin: 2px 0 14px; }
+  .progress .track { flex: 1; height: 5px; background: #eceef5; border-radius: 99px; overflow: hidden; }
+  .progress .fill { height: 100%; background: linear-gradient(90deg, var(--vio2), var(--vio)); border-radius: 99px; transition: width .6s cubic-bezier(.2,.8,.2,1); }
+  .progress span { font-size: 11.5px; color: var(--ink2); white-space: nowrap; }
+  .done-card { display: flex; flex-direction: column; gap: 10px; animation: fade .6s; }
+  .done-card .big { font-size: 16px; font-weight: 700; }
+  .confetti { position: fixed; pointer-events: none; inset: 0; overflow: hidden; z-index: 9; }
+  .confetti i { position: absolute; top: -10px; width: 7px; height: 11px; border-radius: 2px; animation: fall 1.8s ease-in forwards; }
+  @keyframes fall { to { transform: translateY(100vh) rotate(540deg); opacity: 0; } }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); background: #1d2233; color: #fff; font-size: 12.5px; padding: 8px 14px; border-radius: 10px; opacity: 0; transition: all .3s; pointer-events: none; z-index: 10; }
+  .toast.show { opacity: 1; transform: translateX(-50%); }
+
+  /* 下：活、手动派活、设置 */
+  .lower { display: grid; grid-template-columns: minmax(0, 1fr) 370px; gap: 18px; margin-top: 18px; align-items: start; }
+  @media (max-width: 1080px) { .lower { grid-template-columns: 1fr; } }
+  .job { border-top: 1px solid var(--line); padding: 10px 0; }
+  .job:first-child { border-top: 0; padding-top: 0; }
+  .job .head { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--ink3); flex-wrap: wrap; }
+  .job .head .st { margin-left: auto; font-weight: 600; }
+  .st-done { color: var(--ok); } .st-failed, .st-canceled { color: var(--bad); } .st-running, .st-queued, .st-canceling { color: #b9740a; }
+  .job .prompt { margin-top: 3px; white-space: pre-wrap; max-height: 3.2em; overflow: hidden; }
+  .job .res { font-size: 12px; color: var(--ink2); margin-top: 3px; white-space: pre-wrap; max-height: 4.8em; overflow: hidden; -webkit-mask-image: linear-gradient(180deg, #000 60%, transparent); }
+  .job pre { background: #f6f7fc; border: 1px solid var(--line); border-radius: 10px; padding: 10px; white-space: pre-wrap; word-break: break-word; font-size: 11.5px; max-height: 320px; overflow: auto; }
+  details > summary { cursor: pointer; color: var(--vio); font-size: 13px; font-weight: 600; }
+  details.fold { margin-top: 14px; }
+  label { display: block; font-size: 12px; color: var(--ink2); margin-top: 8px; }
+  input, select, textarea { width: 100%; font: inherit; font-size: 13px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fafbff; color: var(--ink); margin-top: 4px; }
   textarea { min-height: 80px; resize: vertical; }
-  .two { display:grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .job { background: var(--card); border:1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-top: 8px; }
-  .job .head { display:flex; justify-content:space-between; gap:8px; font-size: 13px; color: var(--sub); flex-wrap: wrap; }
-  .job .prompt { margin: 4px 0; white-space: pre-wrap; }
-  .st-running, .st-queued, .st-canceling { color: var(--warn); } .st-done { color: var(--ok); } .st-failed, .st-canceled { color: var(--bad); }
-  pre { white-space: pre-wrap; word-break: break-word; background: var(--bg); border-radius: 8px; padding: 10px; font-size: 12.5px; max-height: 360px; overflow:auto; margin: 6px 0 0; }
-  details summary { cursor:pointer; color: var(--acc); font-size: 13px; }
-  .err { color: var(--bad); font-size: 13px; }
-  .settings .row { align-items: center; }
-  footer { margin-top: 40px; color: var(--sub); font-size: 12px; }
-  [hidden] { display: none !important; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12.5px; padding: 4px 0; }
+  .banner { border-radius: 14px; padding: 12px 14px; margin-bottom: 14px; background: var(--honeybg); border: 1px solid #f6dfa9; font-size: 13px; }
+  footer { margin-top: 22px; font-size: 11.5px; color: var(--ink3); text-align: center; }
 </style>
 </head>
 <body>
-<main>
-  <h1>🐝 我的电脑们</h1>
-  <div class="sub" id="who">正在连接…</div>
-
-  <div id="netBanner" class="banner" hidden>
-    <h2 id="netTitle"></h2>
-    <p id="netText"></p>
-    <p><a class="btn" id="loginBtn" target="_blank" rel="noopener noreferrer" hidden>去登录</a></p>
-    <p class="sub" id="netSub"></p>
+<div class="wrap">
+  <div class="top">
+    <div class="logo"><div class="mark">🐝</div>HiveLAN</div>
+    <div class="tabs"><button class="on" data-tab="pc">电脑</button><button data-tab="phone">手机</button></div>
+    <div class="who"><span class="dot" id="whoDot"></span><span id="who">正在连接…</span></div>
   </div>
-
   <div id="pendingBox"></div>
 
-  <div class="banner" id="alone" hidden>
-    <h2>再加一台电脑</h2>
-    <p>在另一台电脑上也安装 HiveLAN，登录<b>同一个账号</b>。几秒钟后它会出现在下面。</p>
-    <p class="sub">然后在<b>那台电脑</b>的 HiveLAN 网页上，点「允许」这台电脑派活。</p>
+  <div class="grid">
+    <div class="panel">
+      <p class="ptitle">我的电脑们</p>
+      <div class="fleet" id="fleet"></div>
+      <div class="legend"><span class="l1">HiveLAN 派的活</span><span class="l2">电脑自己的</span></div>
+    </div>
+    <div class="panel">
+      <div class="topo" id="topo"><svg id="svg"></svg>
+        <div class="cap"><span>指挥电脑派活（单向）</span><span class="p2p">帮手之间互通</span></div>
+      </div>
+    </div>
+    <div class="panel" id="right"></div>
   </div>
 
-  <div class="grid" id="computers"></div>
-
-  <section>
-    <h2>派一个活</h2>
-    <div class="sub">平常直接跟 Claude Code / Codex 说"放到别的电脑上做"就行。这里可以手动试一试。</div>
-    <form id="f">
-      <textarea id="prompt" required></textarea>
-      <div class="two">
-        <label>派给哪台<select id="computer"></select></label>
-        <label>用哪个 agent<select id="agent"><option value="auto">自动</option><option value="codex">codex</option><option value="claude">claude</option></select></label>
-      </div>
-      <label><input type="checkbox" id="review" style="width:auto"> 独立评审（对方只读、只看你给的问题和材料，不知道你的看法）</label>
-      <details id="adv"><summary>高级：在某个代码仓库或项目里做</summary>
-        <div class="two" style="margin-top:8px">
-          <label>git 仓库地址<input id="repo" placeholder="https://github.com/…"></label>
-          <label>版本（可选）<input id="commit" placeholder="提交编号，例如 1a2b3c4"></label>
-        </div>
-        <label style="display:block;margin-top:8px">或者：那台电脑登记过的项目名<input id="project" placeholder="在那台电脑的网页上登记"></label>
-      </details>
-      <div><button class="btn" type="submit">派出去</button> <span class="sub">会用那台电脑上 agent 的额度。</span> <span class="err" id="ferr"></span></div>
-    </form>
-  </section>
-
-  <section>
-    <h2>最近的活</h2>
-    <div id="jobs"><div class="sub">还没有活。</div></div>
-  </section>
-
-  <section class="settings">
-    <h2>这台电脑的设置</h2>
-    <div class="card" style="margin-top:12px">
-      <div class="row"><span>暂停接活（别的电脑暂时不能派活过来）</span><button class="btn ghost" id="pauseBtn"></button></div>
-      <div class="row" style="margin-top:12px"><b>允许来派活的电脑</b><span></span></div>
-      <div id="trustedList" class="sub">还没有。</div>
-      <div class="row" style="margin-top:12px"><b>登记的项目</b><span class="sub">别的电脑只能在这些文件夹里干活（不登记就只能在新建的空文件夹里）</span></div>
-      <div id="projectList" class="sub">还没有。</div>
-      <div class="two" style="margin-top:8px"><input id="pname" placeholder="项目名，例如 my-app"><input id="pdir" placeholder="这台电脑上的文件夹，例如 ~/code/my-app"></div>
-      <div style="margin-top:8px"><button class="btn small" id="paddBtn">登记</button> <span class="err" id="perr"></span></div>
+  <div class="lower" id="lower">
+    <div class="panel">
+      <p class="ptitle">最近的活</p>
+      <div id="jobs"><div class="hint">还没有活。连好电脑后，直接对你的 Codex / Claude 说"把这个放到帮手电脑上做"。</div></div>
     </div>
-  </section>
-
-  <footer>HiveLAN <span id="ver"></span> · 只有登录同一个账号、并且被你允许的电脑才能派活过来 · 本页只在这台电脑上能打开</footer>
-</main>
+    <div class="panel">
+      <p class="ptitle">更多</p>
+      <details class="fold" id="manual" open>
+        <summary>手动派一个活</summary>
+        <form id="f">
+          <textarea id="prompt" required placeholder="要做什么？写完整：目标、材料、怎么算做完。"></textarea>
+          <label>派给哪台<select id="computer"></select></label>
+          <label>用哪个 AI<select id="agent"><option value="auto">自动</option><option value="codex">Codex</option><option value="claude">Claude</option></select></label>
+          <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="review" style="width:auto;margin:0"> 独立评审（对方只读，只看你给的问题和材料）</label>
+          <details style="margin-top:6px"><summary style="font-weight:500;font-size:12px">在某个代码仓库或项目里做</summary>
+            <label>git 仓库地址<input id="repo" placeholder="https://github.com/…"></label>
+            <label>版本（可选）<input id="commit" placeholder="提交编号"></label>
+            <label>或者：那台电脑登记过的项目名<input id="project"></label>
+          </details>
+          <div style="margin-top:10px;display:flex;gap:8px;align-items:center"><button class="btn" type="submit">派出去</button><span class="err" id="ferr"></span></div>
+        </form>
+      </details>
+      <details class="fold">
+        <summary>设置</summary>
+        <div class="row"><span>暂停接活（别的电脑暂时不能派活过来）</span><button class="btn ghost sm" id="pauseBtn"></button></div>
+        <p class="ptitle" style="margin-top:12px">允许来这台派活的电脑</p>
+        <div id="trustedList" class="hint">还没有。</div>
+        <p class="ptitle" style="margin-top:12px">登记的项目（别的电脑可以在这些文件夹里干活）</p>
+        <div id="projectList" class="hint">还没有。</div>
+        <input id="pname" placeholder="项目名，例如 my-app">
+        <input id="pdir" placeholder="这台电脑上的文件夹，例如 ~/code/my-app">
+        <div style="margin-top:8px"><button class="btn sm" id="paddBtn" type="button">登记</button> <span class="err" id="perr"></span></div>
+      </details>
+    </div>
+  </div>
+  <footer>HiveLAN <span id="ver"></span> · 只有你自己的电脑能连进来 · 本页只在这台电脑上能打开</footer>
+</div>
+<div class="confetti" id="confetti"></div>
+<div class="toast" id="toast"></div>
 <script src="/app.js"></script>
 </body>
 </html>

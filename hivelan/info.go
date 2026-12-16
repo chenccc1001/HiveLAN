@@ -37,7 +37,11 @@ type Info struct {
 	Running     int         `json:"running"`
 	MaxJobs     int         `json:"max_jobs"`
 	Paused      bool        `json:"paused"`
-	TrustsYou   bool        `json:"trusts_you"` // 这台电脑是否允许"问的那台"来派活
+	TrustsYou   bool        `json:"trusts_you"`              // 这台电脑是否允许"问的那台"来派活
+	Role        string      `json:"role,omitempty"`          // main / helper
+	Awaiting    bool        `json:"awaiting_pair,omitempty"` // 帮手装好了，在等指挥电脑来配对
+	HiveCPU     float64     `json:"hive_cpu"`                // HiveLAN 派的活占整机 CPU 的百分比
+	HiveMemGB   float64     `json:"hive_mem_gb"`             // HiveLAN 派的活占用的内存
 	UptimeHours float64     `json:"uptime_hours"`
 	Time        time.Time   `json:"time"`
 }
@@ -229,6 +233,10 @@ func localInfo(cfg *Config, jobs *JobRunner, selfID string, caller *Caller) Info
 		Paused: cfg.isPaused(), UptimeHours: round1(uptimeHours()), Time: time.Now(),
 	}
 	i.TrustsYou = caller == nil || cfg.isTrusted(caller.ID)
+	role, mainID, code, _ := cfg.roleInfo()
+	i.Role, i.Awaiting = role, role == "helper" && mainID == "" && code != ""
+	cpu, memMB := jobs.Usage()
+	i.HiveCPU, i.HiveMemGB = round1(cpu/float64(max(1, i.CPUs))), round1(memMB/1024)
 	return i
 }
 

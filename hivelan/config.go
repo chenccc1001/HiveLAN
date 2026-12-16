@@ -32,6 +32,12 @@ type Config struct {
 	Paused   bool              `json:"paused"`   // 暂停接活
 	MTU      int               `json:"mtu"`      // 内嵌网络的包大小。默认 1200：有些 5G / 运营商网络大包会丢，小一点更稳
 
+	Role     string          `json:"role,omitempty"`      // main（指挥电脑）/ helper（帮手）/ 空（还没决定）
+	MainID   string          `json:"main_id,omitempty"`   // 帮手：自己的指挥电脑的稳定编号
+	PairCode string          `json:"pair_code,omitempty"` // 帮手：安装时拿到、还没用掉的配对码
+	Helpers  []TrustedDevice `json:"helpers,omitempty"`   // 指挥电脑：已配对的帮手
+	RepoURL  string          `json:"repo_url,omitempty"`  // 安装来源（用来生成"帮我装"那句话）
+
 	mu sync.Mutex `json:"-"`
 }
 
@@ -85,12 +91,15 @@ func (c *Config) update(fn func(c *Config) error) error {
 		oldProjects[k] = v
 	}
 	oldPaused := c.Paused
+	oldRole, oldMain, oldCode := c.Role, c.MainID, c.PairCode
+	oldHelpers := append([]TrustedDevice(nil), c.Helpers...)
 	err := fn(c)
 	if err == nil {
 		err = c.Save()
 	}
 	if err != nil {
 		c.Trusted, c.Projects, c.Paused = oldTrusted, oldProjects, oldPaused
+		c.Role, c.MainID, c.PairCode, c.Helpers = oldRole, oldMain, oldCode, oldHelpers
 	}
 	return err
 }
@@ -207,4 +216,11 @@ func randHex(n int) string {
 func newLocalToken() (string, error) {
 	t := randHex(24)
 	return t, writeFileAtomic(filepath.Join(stateDir(), "token"), []byte(t+"\n"), 0o600)
+}
+
+// snapshot 在锁里读出几个常用字段。
+func (c *Config) roleInfo() (role, mainID, pairCode string, helpers []TrustedDevice) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.Role, c.MainID, c.PairCode, append([]TrustedDevice(nil), c.Helpers...)
 }

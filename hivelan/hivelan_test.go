@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -375,5 +376,65 @@ func TestJobAgentCannotChangeSettings(t *testing.T) {
 	}
 	if cfg.isTrusted("X") {
 		t.Fatal("不应被加进允许名单")
+	}
+}
+
+func TestPairCodeAndLANCrypto(t *testing.T) {
+	c := newPairCode()
+	if len(c) != 9 || c[4] != '-' || !sameCode(strings.ToLower(c), strings.ReplaceAll(c, "-", " ")) {
+		t.Fatalf("配对码格式或比较不对：%s", c)
+	}
+	if sameCode(c, newPairCode()) || sameCode("", "") {
+		t.Fatal("不同配对码不应相等，空码不应匹配")
+	}
+	u := "https://login.tailscale.com/a/abc123"
+	pkt, err := sealAuthURL(c, "air", u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kc := &keyCache{m: map[string][]byte{}}
+	name, got, err := openAuthURL(c, pkt, kc)
+	if err != nil || name != "air" || got != u {
+		t.Fatalf("用对的配对码应能解开：%v %s %s", err, name, got)
+	}
+	if _, _, err := openAuthURL(newPairCode(), pkt, kc); err == nil {
+		t.Fatal("配对码不对时不应解开")
+	}
+	evil, _ := sealAuthURL(c, "air", "https://evil.example/login")
+	if _, _, err := openAuthURL(c, evil, kc); err == nil {
+		t.Fatal("不是 Tailscale 登录网址的应拒绝")
+	}
+}
+
+func TestPeerPairAndHelpers(t *testing.T) {
+	t.Setenv("HIVELAN_HOME", t.TempDir())
+	cfg := &Config{Name: "h", Agents: []string{"codex"}, MaxJobs: 1, JobMins: 1, WorkDir: t.TempDir(), Projects: map[string]string{},
+		Role: "helper", PairCode: "ABCD-EFGH"}
+	d := &Daemon{cfg: cfg, node: NewNode(cfg), jobs: NewJobRunner(cfg), pending: map[string]Caller{}, dismissed: map[string]bool{}}
+	call := func(h http.HandlerFunc, from Caller, body string) int {
+		req := httptest.NewRequest("POST", "/", strings.NewReader(body))
+		req = req.WithContext(context.WithValue(req.Context(), callerKey{}, from))
+		w := httptest.NewRecorder()
+		h(w, req)
+		return w.Code
+	}
+	main, other := Caller{ID: "MAIN", Name: "m5"}, Caller{ID: "X", Name: "x"}
+	if call(d.peerPair, other, `{"code":"WRONG-CODE"}`) != 403 {
+		t.Fatal("配对码不对应拒绝")
+	}
+	if call(d.peerHelpers, main, `{"helpers":[]}`) != 403 {
+		t.Fatal("还没配对时，谁都不能改帮手名单")
+	}
+	if call(d.peerPair, main, `{"code":"abcd efgh"}`) != 200 || cfg.MainID != "MAIN" || !cfg.isTrusted("MAIN") || cfg.PairCode != "" {
+		t.Fatal("配对码对了应成为它的帮手并允许它")
+	}
+	if call(d.peerPair, other, `{"code":"ABCD-EFGH"}`) != 403 {
+		t.Fatal("配对码只能用一次")
+	}
+	if call(d.peerHelpers, other, `{"helpers":[{"id":"X"}]}`) != 403 {
+		t.Fatal("只有指挥电脑能改帮手名单")
+	}
+	if call(d.peerHelpers, main, `{"helpers":[{"id":"H2","name":"imac"}]}`) != 200 || !cfg.isTrusted("H2") || !cfg.isTrusted("MAIN") {
+		t.Fatal("指挥电脑发来的名单：帮手之间互相允许，仍允许指挥电脑")
 	}
 }

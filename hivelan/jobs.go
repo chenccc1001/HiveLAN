@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -60,11 +61,12 @@ type JobRunner struct {
 	mu     sync.Mutex
 	jobs   map[string]*Job
 	cancel map[string]context.CancelFunc
+	pgids  map[string]int // 正在运行的活 → 进程组编号（统计占用用）
 	slots  chan struct{}
 }
 
 func NewJobRunner(cfg *Config) *JobRunner {
-	r := &JobRunner{cfg: cfg, dir: jobsDir(), jobs: map[string]*Job{}, cancel: map[string]context.CancelFunc{}, slots: make(chan struct{}, cfg.MaxJobs)}
+	r := &JobRunner{cfg: cfg, dir: jobsDir(), jobs: map[string]*Job{}, cancel: map[string]context.CancelFunc{}, pgids: map[string]int{}, slots: make(chan struct{}, cfg.MaxJobs)}
 	r.load()
 	return r
 }
@@ -231,7 +233,7 @@ func (r *JobRunner) Cancel(id string) bool {
 
 // runPG 在独立进程组里运行命令（git 和 agent 都用它）：取消/超时先 SIGTERM、10 秒后 SIGKILL；
 // 主进程退出后再清一次整个进程组，防止子进程残留。
-func runPG(ctx context.Context, cmd *exec.Cmd) error {
+func runPG(ctx context.Context, cmd *exec.Cmd, onStart func(pgid int)) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -241,6 +243,9 @@ func runPG(ctx context.Context, cmd *exec.Cmd) error {
 		return err
 	}
 	pgid := cmd.Process.Pid
+	if onStart != nil {
+		onStart(pgid)
+	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	var werr error
@@ -257,6 +262,49 @@ func runPG(ctx context.Context, cmd *exec.Cmd) error {
 	}
 	_ = syscall.Kill(-pgid, syscall.SIGKILL)
 	return werr
+}
+
+// track 记下活的进程组，结束时（run 的 defer）清掉。
+func (r *JobRunner) track(id string) func(int) {
+	return func(pgid int) {
+		r.mu.Lock()
+		r.pgids[id] = pgid
+		r.mu.Unlock()
+	}
+}
+
+// Usage 统计 HiveLAN 派的活（整个进程组）一共占多少 CPU（%，可超过 100）和内存（MB）。
+func (r *JobRunner) Usage() (cpu, memMB float64) {
+	r.mu.Lock()
+	groups := map[int]bool{}
+	for _, g := range r.pgids {
+		groups[g] = true
+	}
+	r.mu.Unlock()
+	if len(groups) == 0 {
+		return 0, 0
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "/bin/ps", "-A", "-o", "pgid=,pcpu=,rss=").Output()
+	if err != nil {
+		return 0, 0
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		f := strings.Fields(line)
+		if len(f) != 3 {
+			continue
+		}
+		g, _ := strconv.Atoi(f[0])
+		if !groups[g] {
+			continue
+		}
+		c, _ := strconv.ParseFloat(f[1], 64)
+		m, _ := strconv.ParseFloat(f[2], 64)
+		cpu += c
+		memMB += m / 1024
+	}
+	return cpu, memMB
 }
 
 // stopReason：活是因为取消或超时停下的，就返回对应说明。
@@ -283,6 +331,7 @@ func (r *JobRunner) run(ctx context.Context, j *Job) {
 			c()
 		}
 		delete(r.cancel, j.ID)
+		delete(r.pgids, j.ID)
 		r.mu.Unlock()
 	}()
 	select {
@@ -322,7 +371,7 @@ func (r *JobRunner) run(ctx context.Context, j *Job) {
 	git := func(args ...string) error {
 		c := exec.Command("git", args...)
 		c.Dir, c.Env, c.Stdout, c.Stderr = j.WorkDir, env, logf, logf
-		return runPG(ctx, c)
+		return runPG(ctx, c, r.track(j.ID))
 	}
 	if j.WorkKind == "repo" {
 		if err := git("clone", "--", j.Req.Repo, "."); err != nil {
@@ -373,7 +422,7 @@ func (r *JobRunner) run(ctx context.Context, j *Job) {
 	defer outF.Close()
 	cmd.Dir, cmd.Env, cmd.Stdin = j.WorkDir, env, nil // Stdin=nil 即接空设备，agent 不会等输入
 	cmd.Stdout, cmd.Stderr = outF, logf
-	werr := runPG(ctx, cmd)
+	werr := runPG(ctx, cmd, r.track(j.ID))
 	if werr != nil && cmd.Process == nil { // 根本没启动起来
 		r.finish(j, -1, or(r.stopReason(ctx), "启动 "+j.Req.Agent+" 失败："+werr.Error()))
 		return

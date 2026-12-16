@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-var version = "0.3.0-dev"
+var version = "0.4.0-dev"
 
 const usage = `HiveLAN：让你的几台电脑一起干活。
 
@@ -54,6 +54,8 @@ func main() {
 		err = cmdStatus()
 	case "allow":
 		err = cmdAllow(os.Args[2:])
+	case "init":
+		err = cmdInit(os.Args[2:])
 	case "knock":
 		err = cmdKnock(os.Args[2:])
 	case "dispatch":
@@ -96,6 +98,7 @@ type statusResp struct {
 	Pending   []Caller        `json:"pending"`
 	Trusted   []TrustedDevice `json:"trusted"`
 	Paused    bool            `json:"paused"`
+	Role      string          `json:"role"`
 }
 
 func getStatus() (*statusResp, error) {
@@ -154,9 +157,6 @@ func cmdUp() error {
 		}
 	}
 	fmt.Println("HiveLAN 在运行（开机会自动运行）。")
-	fmt.Println("\n顺便让这台电脑上的 Claude Code / Codex 学会派活：")
-	_ = cmdSetupAgents()
-	fmt.Println()
 	return cmdOpen()
 }
 
@@ -204,9 +204,13 @@ func cmdStatus() error {
 	}
 	switch s.Net.State {
 	case "running":
-		fmt.Printf("已登录：%s\n\n", s.Net.Account)
+		role := map[string]string{"main": "（这台是指挥电脑）", "helper": "（这台是帮手电脑）"}[s.Role]
+		fmt.Printf("已登录：%s %s\n\n", s.Net.Account, role)
 	case "needs_login":
 		fmt.Println("还没登录：运行 hivelan open，在网页上登录。")
+		if s.Net.AuthURL != "" {
+			fmt.Println("登录链接（在任何一台电脑的浏览器里打开都行）：" + s.Net.AuthURL)
+		}
 		fmt.Println()
 	case "error":
 		fmt.Println("网络出了问题：" + s.Net.Error + "\n")
@@ -285,6 +289,39 @@ func cmdAllow(args []string) error {
 	return nil
 }
 
+// cmdInit：安装脚本用。--pair 配对码 → 这台是帮手；--repo 安装来源。
+func cmdInit(args []string) error {
+	fs := flag.NewFlagSet("init", flag.ContinueOnError)
+	pair := fs.String("pair", "", "配对码（从指挥电脑的网页上复制）")
+	repo := fs.String("repo", "", "安装来源")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	if *repo != "" {
+		cfg.RepoURL = *repo
+	}
+	if *pair != "" {
+		if len(normCode(*pair)) != 8 {
+			return errors.New("配对码不对：应该是 8 位，像 ABCD-EFGH")
+		}
+		if cfg.Role == "main" {
+			return errors.New("这台电脑是指挥电脑，不能再当帮手")
+		}
+		cfg.Role, cfg.PairCode, cfg.MainID = "helper", strings.ToUpper(*pair), ""
+	}
+	if err := cfg.Save(); err != nil {
+		return err
+	}
+	if *pair != "" {
+		fmt.Println("已记下配对码。指挥电脑会自动找到这台电脑。")
+	}
+	return nil
+}
+
 func cmdKnock(args []string) error {
 	if len(args) != 1 {
 		return errors.New("用法：hivelan knock <电脑名>")
@@ -346,7 +383,7 @@ func cmdDispatch(args []string) error {
 	if err := c.call("POST", "/api/dispatch", req, &j); err != nil {
 		return err
 	}
-	fmt.Printf("已派给 %s（%s），编号 %s\n查看结果：hivelan job %s %s -wait 30\n", j.Computer, j.Req.Agent, j.ID, j.Computer, j.ID)
+	fmt.Printf("已派给 %s（%s），编号 %s\n查看结果：hivelan job %s %s -wait 30\n", strings.TrimPrefix(j.Computer, hostPrefix), j.Req.Agent, j.ID, j.ComputerID, j.ID)
 	return nil
 }
 
