@@ -66,6 +66,8 @@ def scenes():
                 if k >= 6:
                     p["test"]["error"] = ("请先在工人机 A 上升级 HiveLAN。" if k == 6
                                           else "帮手没有回应，请检查网络。")
+        d["status"]["next_action"] = (dict(kind="done", target=c["id"], title="「工人机 A」已加入蜂巢", button="复制派活说法")
+                                      if k == 5 else dict(kind="setup", target=p.get("paired", {}).get("id", "")))
         yield f"{k:02}-{name}", d
     for i, n in enumerate((1, 2, 6, 8, 13), 8):
         yield f"{i:02}-workers-{n}", fleet(n)
@@ -78,17 +80,23 @@ def scenes():
         elif name == "verify":
             b.update(member=False, bind="verify")
             s["helpers"][1]["bind"] = "verify"
+            s["next_action"] = dict(kind="reconnect", target=b["id"], title="需要重新连接", button="重新连接工人机 B")
         elif name == "joining":
             main.update(self=False, member=False)
             b.update(self=True, member=False)
-            s.update(role="helper", main_id=main["id"], pair_pending=True,
+            s.update(role="helper", main_id=main["id"], pair_pending=True, bound_sid="demo", bind="ok",
+                     next_action=dict(kind="helper", target=main["id"]),
                      computers=[b, main], helpers=[], display="工人机 B", name=b["name"])
             d["jobs"] = []
+            legacy = deepcopy(d)
+            legacy["status"].update(pair_pending=False, bound_sid="", bind="verify")
         elif name == "long":
             for j, c in enumerate((a, b)):
                 c["info"]["display"] = s["helpers"][j]["name"] = "演示组长时间运行测试专用电脑" + chr(65+j)
         elif name == "pending":
-            s["unconfirmed"] = ["demo-request-001"]
+            s["unconfirmed"] = ["demo-request-001", "demo-request-002", "demo-request-003"]
+            s["next_action"] = dict(kind="confirm", target=s["unconfirmed"][0],
+                                    title="上个活可能已经在运行，先确认一下，避免重复派活。", button="帮我确认")
         else:
             for j in range(25):
                 job = deepcopy(demo["JOBS"][1])
@@ -100,8 +108,38 @@ def scenes():
 
     expired = fleet(0)
     expired["pair"]["expired"] = True
+    expired["status"]["next_action"] = dict(kind="expired", title="邀请过期了", button="重新生成邀请")
     yield "19-expired", expired
     yield "20-manual", fleet(1)
+    yield "21-legacy", legacy
+
+    for i, (name, kind, title, button) in enumerate((
+        ("offline-only", "offline", "「工人机 A」暂时不在线", "打开帮手电脑，等待连接"),
+        ("paused", "paused", "「工人机 A」已暂停接活，请在那台电脑上打开 HiveLAN。", "恢复接活"),
+        ("resume", "resume", "「工人机 A」还没设置完", "继续设置"),
+        ("refused", "checkPair", "「工人机 A」还没有允许这台电脑派活，已暂停派活，请检查配对。", "重新检查"),
+    ), 22):
+        d = fleet(1)
+        d["jobs"] = []
+        a = d["status"]["computers"][1]
+        a["info"].update(running=0, hive_cpu=0, hive_mem_gb=0)
+        if kind == "offline":
+            a.update(online=False, info=None, name="工人机 A")
+        elif kind == "paused":
+            a["info"]["paused"] = True
+        else:
+            d["pair"] = dict(active=True, sid="demo", paired=dict(id=a["id"], name="工人机 A"), hidden=kind == "resume")
+            if kind == "resume":
+                a["info"]["agents"] = demo["agents"]("no")
+            else:
+                a["info"]["trusts_you"] = False
+                d["pair"]["test"] = dict(status="ok", agent="codex")
+        d["status"]["next_action"] = dict(kind=kind, target=a["id"], title=title, button=button)
+        yield f"{i:02}-{name}", d
+    mixed = fleet(2)
+    mixed["jobs"] = []
+    mixed["status"]["computers"][1].update(online=False, info=None, name="工人机 A", needs_upgrade=True)
+    yield "26-mixed", mixed
 
 
 def generate(name, data):
@@ -138,7 +176,45 @@ def check_layout(page, name, count):
     assert rings == [1]*min(6, count) + [2]*max(0, count-6), (name, rings)
 
 
+# 等待中的步骤不需要主按钮。反向断言可发现「等待确认」误出清理入口。
+EXPECTED = {
+    "00-start": ("添加第一台帮手电脑", "准备好另一台电脑"),
+    "01-invite": ("复制", "正在寻找"),
+    "02-connect": ("在这台电脑上打开授权页", "同一个账号"),
+    "03-login": ("在这台上授权", "还没登录"),
+    "04-test": (None, "收到，开始干活"),
+    "05-done": ("复制派活说法", "已加入蜂巢"),
+    "06-upgrade": ("再试一次", "升级 HiveLAN"),
+    "07-error": ("再试一次", "检查网络"),
+    "14-verify": ("重新连接工人机 B", "需要重新连接"),
+    "15-joining": (None, "请在 30 分钟内打开指挥电脑"),
+    "17-pending": ("帮我确认", "另有 2 个待确认"),
+    "19-expired": ("重新生成邀请", "邀请过期了"),
+    "20-manual": ("派出去", "要做什么"),
+    "21-legacy": ("清理旧配对", "旧配对无法核对"),
+    "22-offline-only": ("打开帮手电脑，等待连接", "暂时不在线"),
+    "23-paused": ("恢复接活", "已暂停接活"),
+    "24-resume": ("继续设置", "还没设置完"),
+    "25-refused": ("重新检查", "已暂停派活"),
+    **{name: ("派一个活", "有帮手可以接活") for name in (
+        "08-workers-1", "09-workers-2", "10-workers-6", "11-workers-8", "12-workers-13",
+        "13-offline", "16-long", "18-many", "26-mixed")},
+}
+
+
 def check_state(page, name):
+    button, hint = EXPECTED[name]
+    actual = page.locator(".controls .btn:visible").all_inner_texts()
+    assert actual == ([button] if button else []), (name, actual, button)
+    assert hint in page.locator(".controls").inner_text(), (name, hint)
+    if name == "26-mixed":
+        assert "需要升级" in page.locator("#fleet").inner_text()
+    if name == "14-verify":
+        assert page.locator('[data-act="reconnect"]').get_attribute("data-id") == "DEMO0001"
+    if name == "15-joining":
+        assert "清理旧配对" not in page.locator("#right").inner_text()
+    if name == "21-legacy":
+        assert "30 分钟" not in page.locator("#right").inner_text()
     if name in {"01-invite", "02-connect", "03-login", "04-test", "06-upgrade", "07-error", "15-joining"}:
         counts = page.locator("#workerCount").inner_text().replace(" ", "")
         assert "0台帮手" in counts and "1台加入中" in counts, (name, counts)

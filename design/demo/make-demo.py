@@ -29,7 +29,9 @@ def status(computers, helpers):
     return {"net": {"state": "running", "account": "demo@example.com"}, "name": "hivelan-main0001", "display": "我的 MacBook Pro",
             "version": "0.6.0", "build": "demo", "role": "main", "main_id": "", "computers": computers,
             "helpers": [{"id": c["id"], "name": c["info"]["display"]} for c in helpers], "projects": {"my-app": "~/code/my-app"},
-            "paused": False, "mesh": False}
+            "paused": False, "mesh": False,
+            "next_action": (dict(kind="dispatch", title="有帮手可以接活", button="派一个活") if helpers else
+                            dict(kind="start", title="让另一台电脑帮你干活", button="添加第一台帮手电脑"))}
 
 JOBS = [
     {"id": "1215-101500-a1b2c3d4", "computer_id": "IMAC0001", "computer": "hivelan-imac0001", "direction": "out", "status": "running",
@@ -69,6 +71,9 @@ SCENES = {
     "advanced": dict(status=status([MAIN, IMAC, AIR_OK], [IMAC, AIR_OK]), jobs=JOBS, pair={"active": False}, open="orca",
                      orca={"cli": True, "app": True, "running": True, "projects": 0, "skill": True, "dir": "~/HiveLAN-指挥"}),
 }
+
+SCENES["adding"]["status"]["next_action"] = dict(kind="setup", target=AIR["id"])
+SCENES["done"]["status"]["next_action"] = dict(kind="done", target=AIR_OK["id"], title="「旧 MacBook Air」已加入蜂巢", button="复制派活说法")
 
 STUB = """<script>
 (() => {

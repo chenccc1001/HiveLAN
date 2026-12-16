@@ -1711,11 +1711,13 @@ func (d *Daemon) statusView() map[string]any {
 		}
 	}
 	meshPaused := bind == "ok" && !st.PairPending && !mesh && (st.Mesh || meshOutOfSync(st))
-	return map[string]any{"net": d.node.Status(), "name": d.node.name, "display": displayName(), "version": version, "build": build,
+	net, pending := d.node.Status(), d.unconfirmed()
+	awaiting := awaitingInvite(st)
+	return map[string]any{"next_action": homeAction(st, net, computers, pending, d.recentExpiry(), bind, awaiting), "net": net, "name": d.node.name, "display": displayName(), "version": version, "build": build,
 		"request_epoch": d.requestEpoch, "pid": os.Getpid(), "instance": instanceID(), "maintenance_proto": maintenanceProto,
 		"maintenance": d.cfg.maintaining(), "computers": computers, "mesh_upgrade": upgrades, "mesh_paused": meshPaused, "projects": projects, "paused": st.Paused,
-		"role": st.Role, "main_id": st.MainID, "bound_sid": st.BoundSID, "helpers": st.Helpers, "group": st.Group, "mesh": mesh, "unconfirmed": d.unconfirmed(), "group_pending": d.groupPending(st), "pair_pending": st.PairPending,
-		"bind": bind, "unpairing": st.Unpairing != "", "invite_main_id": inviteMain, "invite_sid": inviteSID, "awaiting": awaitingInvite(st)}
+		"role": st.Role, "main_id": st.MainID, "bound_sid": st.BoundSID, "helpers": st.Helpers, "group": st.Group, "mesh": mesh, "unconfirmed": pending, "group_pending": d.groupPending(st), "pair_pending": st.PairPending,
+		"bind": bind, "unpairing": st.Unpairing != "", "invite_main_id": inviteMain, "invite_sid": inviteSID, "awaiting": awaiting}
 }
 
 // pairView：网页"加一台电脑"需要的全部状态，网页据此自动打勾。
@@ -1724,10 +1726,7 @@ func (d *Daemon) pairView(ctx context.Context) map[string]any {
 	rec := d.currentPair()
 	if rec == nil {
 		st := d.cfg.snapshot()
-		d.mu.Lock()
-		recent := time.Since(d.expiredAt) < 2*time.Hour
-		d.mu.Unlock()
-		if recent || (st.Role == "main" && st.Pair != nil && st.Pair.PairedID == "") { // 邀请过期了：告诉网页，别悄悄回到首页
+		if d.recentExpiry() || (st.Role == "main" && st.Pair != nil && st.Pair.PairedID == "") { // 邀请过期了：告诉网页，别悄悄回到首页
 			out["expired"] = true
 		}
 		return out
