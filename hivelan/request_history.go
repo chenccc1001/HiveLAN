@@ -29,7 +29,6 @@ func (d *Daemon) loadReceipts() {
 		}
 	}
 	d.isolated = true
-	d.historyIncomplete = true
 	d.openReceipts(path+".new", head+".new")
 }
 
@@ -54,10 +53,7 @@ func (d *Daemon) openReceipts(path, head string) {
 		if json.Unmarshal(line, &v) != nil || v.ID == "" {
 			return errHistory
 		}
-		if v.Imported {
-			d.historyIncomplete = true
-		}
-		if v.Void && (!v.Verified || v.Generation == "" && v.Install == "") {
+		if v.Void && (!v.Verified || v.Install == "") {
 			v.LegacyVoid = true
 		}
 		d.sentTo[v.ID] = v.sentRec
@@ -86,13 +82,16 @@ func (d *Daemon) openReceipts(path, head string) {
 		d.sentTo[id] = old
 	}
 	if len(delta) > 0 {
-		d.historyIncomplete = true
 		if d.history.appendLines(delta) != nil {
 			d.history.digest = ""
 			return
 		}
 	}
 	for id, rec := range d.sentTo {
+		if rec.Reserved { // 旧版空白凭证与缺凭证一样，只查已有任务。
+			delete(d.sentTo, id)
+			continue
+		}
 		d.indexPending(id, rec)
 	}
 }
@@ -254,12 +253,11 @@ func (d *Daemon) issueRequest(prefix string) (string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	id := prefix + "-" + randHex(16)
-	if _, ok := d.sentTo[id]; ok || d.installID == "" {
+	if _, ok := d.sentTo[id]; ok || d.installID == "" || d.history.check() != nil {
 		return "", errHistory
 	}
-	if err := d.saveReceiptLocked(id, sentRec{Reserved: true, Install: d.installID, At: time.Now()}); err != nil {
-		return "", err
-	}
+	// 空白编号只在签发进程内有效。首次落盘即绑定任务和目标，或记下作废、别名。
+	d.sentTo[id] = sentRec{Reserved: true, Install: d.installID, At: time.Now()}
 	return id, nil
 }
 
@@ -312,7 +310,7 @@ func (d *Daemon) findPrevious(ctx context.Context, id string, req *DispatchReque
 		if req != nil && computerKey(req.Computer) != "auto" && req.Computer != p.ID && !strings.EqualFold(req.Computer, p.Name) {
 			continue
 		}
-		old, ok, _ := d.askPeer(ctx, p.ID, id, false, "")
+		old, ok, _ := d.askPeer(ctx, sentRec{Computer: p.ID}, id, false)
 		if !ok {
 			continue
 		}

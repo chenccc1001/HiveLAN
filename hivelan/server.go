@@ -66,9 +66,8 @@ type Daemon struct {
 	fakePost    func(path string, in any) error // 只给测试用：代替真的网络请求
 	sending     map[string]bool                 // 正在派的 request_id：同时来两次，第二次等第一次的结果
 
-	installID         string
-	historyIncomplete bool
-	isolated          bool
+	installID string
+	isolated  bool
 
 	history    requestLog        // 长期凭证及其校验摘要
 	webPending map[string]string // 网页待确认摘要 → 原编号
@@ -514,6 +513,7 @@ const generationHeader = "X-HiveLAN-Request-Generation"
 
 // sentRec：一个 request_id 第一次派出去的样子。
 type sentRec struct {
+	SID                string    `json:"sid,omitempty"` // 首次选定的配对，本机固定为 local。无绑定只查不补派。
 	Reserved           bool      `json:"reserved,omitempty"`
 	Install            string    `json:"install_id,omitempty"`
 	Alias              string    `json:"alias,omitempty"`
@@ -578,10 +578,10 @@ var jobIDRe = regexp.MustCompile(`^[0-9]{4}-[0-9]{6}-[0-9a-f]{8}$`)
 
 var errUnknownRequest = fmt.Errorf("新任务不要带 -request-id，去掉它重新运行即可。只有重试上一次结果不确定的活才沿用原编号，查不到凭证时请先核对「最近的活」%w", errMaybeSent)
 
-// 只标记首次派活明确被拒，不能从一般的 409（例如编号冲突）推断没执行。
+// 保留拒收原因。只有作废落盘成功后才向各入口返回 errVoided。
 type dispatchRefused struct{ error }
 
-func (e dispatchRefused) Unwrap() error { return e.error }
+func (dispatchRefused) Unwrap() error { return errVoided }
 
 func (d *Daemon) dispatch(ctx context.Context, req DispatchRequest) (Job, error) {
 	if req.RequestID == "" {
@@ -603,118 +603,71 @@ func (d *Daemon) dispatch(ctx context.Context, req DispatchRequest) (Job, error)
 		}
 		return Job{}, errUnknownRequest
 	}
-	if rec.Reserved && (rec.Imported || rec.Install == "") || rec.Install != "" && rec.Install != d.installID {
+	if rec.Install != "" && rec.Install != d.installID {
 		return Job{}, fmt.Errorf("编号来自其他安装，请核对「最近的活」%w", errMaybeSent)
 	}
 	retry := !rec.Reserved
 	if req.Repo != "" && (repoHasCreds(req.Repo) || !repoRe.MatchString(req.Repo)) { // 发出去之前就拦住，口令不会进任何记录
-		return Job{}, errors.New("repo 地址不对，或者里面带了账号口令：用不带口令的 https:// 或 git@ 地址")
+		err := errors.New("repo 地址不对，或者里面带了账号口令：用不带口令的 https:// 或 git@ 地址")
+		if !retry {
+			return Job{}, d.refuse(req.RequestID, rec, err)
+		}
+		return Job{}, err
 	}
 	if retry {
 		// 重试：先查原来那个活，有就直接给回去；内容不一样就拒绝；否则原样发往同一台、同一个 AI（不重新挑）
-		if rec.Conflict {
-			return Job{}, errors.New("这个 request_id 在那台电脑上对应的是另一个活：换一个新的编号再派")
-		}
-		if rec.LegacyVoid {
-			return Job{}, fmt.Errorf("旧版作废记录无法核实，请核对最近的活%w", errMaybeSent)
-		}
-		if rec.Void {
-			if rec.Computer == "local" && d.localContradiction(req.RequestID) {
-				return Job{}, fmt.Errorf("作废记录与本机记录不一致，请核对最近的活%w", errMaybeSent)
-			}
-			return Job{}, errVoided
-		}
-		if rec.Sum == "" && rec.JobID == "" { // 老版本留下的记录：确认不了内容，不能把新内容发出去
-			return Job{}, fmt.Errorf("旧编号缺少任务摘要，请在「最近的活」里核对%w", errMaybeSent)
+		if rec.Void || rec.Conflict {
+			return d.resolveReceipt(ctx, req.RequestID, rec, false)
 		}
 		alt := req
 		if computerKey(req.Computer) == "auto" { // 上一版的摘要把"没写"和 auto 当成两样：两种都认
 			alt.Computer = map[bool]string{true: "auto", false: ""}[strings.TrimSpace(req.Computer) == ""]
 		}
-		if rec.Sum != "" && rec.Sum != sum && rec.Sum != reqSumV1(req) && rec.Sum != reqSumOld(req) && rec.Sum != reqSumOld(alt) && rec.Sum != reqSumV1(alt) { // v0.6 的摘要少一项，也认
+		if rec.Sum != "" && rec.Sum != sum && (rec.SID != "" || rec.Sum != reqSumV1(req) && rec.Sum != reqSumOld(req) && rec.Sum != reqSumOld(alt) && rec.Sum != reqSumV1(alt)) { // v0.6 的摘要少一项，也认
 			return Job{}, errors.New("这个 request_id 已经用在内容或目标不同的活上了：换一个新的编号")
 		}
-		if rec.JobID != "" { // 已经派出去了：只查，不重发（查不到也不重发，免得那台丢了记录后再干一遍）
-			j, err := d.receiptJob(ctx, rec)
-			if err != nil {
-				return Job{}, fmt.Errorf("这个活已经派出去了（编号 %s），现在查不到：%v。稍后用 ~/.local/bin/hivelan job 再查%w", rec.JobID, err, errMaybeSent)
-			}
-			if rec.Computer == "local" && rec.From != "" && rec.From != j.FromID {
-				return Job{}, fmt.Errorf("任务来源对不上，请先核对原编号%w", errMaybeSent)
-			}
-			want := rec.Body
-			if want == "" { // 老记录没存内容摘要：拿这次的请求核对
-				r2 := req.JobRequest
-				r2.Agent = rec.Agent
-				want = bodySum(r2)
-			}
-			if bodySum(j.Req) != want || j.Req.RequestID != req.RequestID {
-				rec.Conflict = true
-				if e := d.rememberSent(req.RequestID, rec); e != nil {
-					d.keepSent(req.RequestID, rec)
-				}
-				return Job{}, errors.New("这个 request_id 记着的活和这次的内容不一样：换一个新的编号再派")
-			}
-			return j, nil
-		}
 		req.Agent = rec.Agent
-		j, got, err := d.checkSent(ctx, req.RequestID, rec)
-		switch {
-		case err != nil:
-			return Job{}, err
-		case got:
-			return j, nil
+		if rec.Body != "" && rec.Body != bodySum(req.JobRequest) {
+			return Job{}, fmt.Errorf("内容对不上，请核对「最近的活」%w", errMaybeSent)
+		}
+		if rec.JobID != "" && rec.Body == "" {
+			rec.Body = bodySum(req.JobRequest)
+		}
+		j, err := d.resolveReceipt(ctx, req.RequestID, rec, false)
+		if err != nil || j.ID != "" {
+			return j, err
 		}
 	} else {
 		target, agent, err := pick(d.computers(), &req)
 		if err != nil {
-			return Job{}, dispatchRefused{err}
+			return Job{}, d.refuse(req.RequestID, rec, err)
 		}
 		originalAgent := req.Agent
 		req.Agent = agent
 		rec = sentRec{
 			Install: d.installID, At: time.Now(), Sum: sum, Body: bodySum(req.JobRequest),
 			RequestedComputer: req.Computer, RequestedAgent: originalAgent, AllowLocalFallback: req.AllowLocalFallback,
-			From: d.node.Status().SelfID, Computer: target.ID, Agent: agent, Generation: target.Info.RequestGeneration,
+			SID: target.Info.BoundSID, From: d.node.Status().SelfID, Computer: target.ID, Agent: agent, Generation: target.Info.RequestGeneration,
 		}
 		if target.Self {
-			rec.Computer, rec.From = "local", "local"
+			rec.Computer, rec.From, rec.SID = "local", "local", "local"
 		} else if rec.From == "" {
-			return Job{}, errors.New("请先连接指挥电脑")
+			return Job{}, d.refuse(req.RequestID, rec, errors.New("请先连接指挥电脑"))
 		}
 		if err := d.rememberSent(req.RequestID, rec); err != nil { // 先记下来再发：断电重启后重试也不会换电脑
-			return Job{}, errors.New("记不下派活记录（磁盘满了？）：" + err.Error())
+			return Job{}, fmt.Errorf("记不下派活记录，请检查磁盘空间后确认原编号：%v%w", err, errMaybeSent)
 		}
 	}
-	if rec.Computer != "local" && (rec.From == "" || rec.From != d.node.Status().SelfID) {
-		return Job{}, fmt.Errorf("派活身份已变化，请核对「最近的活」%w", errMaybeSent)
-	}
-	j, err := d.submitGeneration(ctx, rec.Computer, req, rec.Generation)
-	if retry && errors.Is(err, errBindingChanged) {
-		return Job{}, fmt.Errorf("%v%w", err, errMaybeSent)
-	}
-	if retry && err != nil && !errors.Is(err, errMaybeSent) {
-		// 本次被拒绝不能证明上一次没有接单。仍占着这个编号，直接走查单作废协议。
-		out, _ := d.confirmKnown(ctx, req.RequestID, rec)
-		switch out["state"] {
-		case "sent":
-			return out["job"].(Job), nil
-		case "not_sent":
-			return Job{}, errVoided
-		case "conflict":
-			return Job{}, errors.New("同一编号对应另一个活，请核对最近的活")
-		default:
-			return Job{}, fmt.Errorf("这次重试被拒绝，上一次还说不准，请先确认原编号%w", errMaybeSent)
-		}
-	}
+	j, err := d.submitGeneration(ctx, rec, req)
 	if err != nil && !errors.Is(err, errMaybeSent) {
-		if strings.HasPrefix(req.RequestID, "web-") {
-			rec.Gone = true // 网页派的、被明确拒绝：没派出去，不用再提醒确认
-			if e := d.rememberSent(req.RequestID, rec); e != nil {
-				d.keepSent(req.RequestID, rec)
-			}
+		if !retry {
+			return Job{}, d.refuse(req.RequestID, rec, err)
 		}
-		return Job{}, dispatchRefused{err}
+		if errors.Is(err, errBindingChanged) {
+			return Job{}, fmt.Errorf("%v%w", err, errMaybeSent)
+		}
+		// 本次拒收不能证明上次未接单。
+		return d.resolveReceipt(ctx, req.RequestID, rec, true)
 	}
 	if err == nil {
 		rec.JobID = j.ID
@@ -733,45 +686,16 @@ func (d *Daemon) keepSent(rid string, rec sentRec) {
 	d.mu.Unlock()
 }
 
-// checkSent：上次没拿到回执的活，问那台"收到过这个编号没有"。
-// 收到过且内容一样：返回那个活；确定没收到：got=false、err=nil（调用方可以重发）；其余一律说不准或明确拒绝，不重发。
-func (d *Daemon) checkSent(ctx context.Context, rid string, rec sentRec) (Job, bool, error) {
-	if rec.Computer == "" || rec.Computer != "local" && (rec.From == "" || rec.From != d.node.Status().SelfID) {
-		// 身份换过（或者老记录没记身份）：那台按现在的身份查不到，也不能说明没收到
-		return Job{}, false, fmt.Errorf("这条派活记录核对不了身份（这台电脑的联网身份换过，或者是老版本的记录）：请在那台电脑的「最近的活」里核对，确实没有再当新活派%w", errMaybeSent)
+func (d *Daemon) refuse(id string, rec sentRec, reason error) error {
+	rec.Reserved, rec.Void = false, true
+	if err := d.rememberSent(id, rec); err != nil {
+		return fmt.Errorf("作废没有保存，请检查磁盘空间后确认原编号：%v%w", err, errMaybeSent)
 	}
-	j, got, err := d.queryReceipt(ctx, rid, rec, false)
-	switch {
-	case errors.Is(err, errVoided):
-		rec.Void = true
-		if e := d.rememberSent(rid, rec); e != nil {
-			d.keepSent(rid, rec)
-		}
-		return Job{}, false, errVoided
-	case errors.Is(err, errHistory) || err != nil && rec.Generation == "":
-		return Job{}, false, fmt.Errorf("缺少原接单记录，请在「最近的活」里核对%w", errMaybeSent)
-	case err != nil:
-		return Job{}, false, fmt.Errorf("还确认不了上次派出去没有（%v）。过一会儿用同一个 request_id 再确认%w", err, errMaybeSent)
-	case !got && rec.Body == "":
-		return Job{}, false, fmt.Errorf("这是老版本留下的记录，核对不了内容：请在那台电脑的「最近的活」里核对，确实没有再当新活派%w", errMaybeSent)
-	case !got:
-		return Job{}, false, nil
-	case rec.Body == "":
-		return Job{}, false, fmt.Errorf("那台电脑收到过这个编号，但这里的老记录核对不了内容：请在「最近的活」里看编号 %s%w", j.ID, errMaybeSent)
-	case bodySum(j.Req) != rec.Body:
-		d.markConflict(rid, rec)
-		return Job{}, false, errors.New("这个 request_id 在那台电脑上对应的是另一个活：换一个新的编号再派")
-	}
-	rec.JobID = j.ID
-	if e := d.rememberSent(rid, rec); e != nil {
-		d.keepSent(rid, rec)
-		log.Printf("记不下活的编号 %s：%v", j.ID, e)
-	}
-	return j, true, nil
+	return dispatchRefused{reason}
 }
 
 // confirmRequest（网页「帮我确认」）：只凭编号确认上一次派活，不需要再输一遍原文。
-// state：sent（派出去了，附上那个活）/ not_sent（确定没派出去：两边都记下了作废，迟到的请求也不会再被接）/
+// state：sent（派出去了，附上那个活）/ not_sent（确定没派出去且编号已作废）/
 // conflict（这个编号对应的是别的活）/ uncertain（还说不准，保留编号，过一会儿再确认）。
 func (d *Daemon) confirmRequest(ctx context.Context, rid string) (map[string]any, error) {
 	rec, ok, err := d.beginRequest(rid, "")
@@ -804,86 +728,74 @@ func (d *Daemon) confirmRequest(ctx context.Context, rid string) (map[string]any
 		out["pending_request_id"] = rec.Alias
 		return out, err
 	}
-	if rec.Reserved {
-		// 已登记但尚未绑定目标。持有同号占位，先持久作废再回答，迟到的投递会被拒绝。
-		if rec.Install == "" || rec.Imported {
-			return unsure("查不到原派活凭证，请核对「最近的活」")
-		}
-		if err := d.rememberSent(rid, sentRec{Install: d.installID, At: time.Now(), Void: true}); err != nil {
-			return unsure(err.Error())
-		}
+	j, err := d.resolveReceipt(ctx, rid, rec, true)
+	switch {
+	case errors.Is(err, errMaybeSent):
+		return unsure(strings.TrimSuffix(err.Error(), errMaybeSent.Error()))
+	case errors.Is(err, errVoided):
 		return map[string]any{"state": "not_sent"}, nil
+	case err != nil:
+		return map[string]any{"state": "conflict", "error": err.Error()}, nil
 	}
-	return d.confirmKnown(ctx, rid, rec)
+	return map[string]any{"state": "sent", "job": j}, nil
 }
 
 func unsure(msg string) (map[string]any, error) {
 	return map[string]any{"state": "uncertain", "error": msg}, nil
 }
 
-// 调用者持有编号占位，重试被拒和网页确认走同一条路径。
-func (d *Daemon) confirmKnown(ctx context.Context, rid string, rec sentRec) (map[string]any, error) {
+// 查单和重试只在未接单时不同。确认要先作废，重试才允许返回空任务继续原路提交。
+func (d *Daemon) resolveReceipt(ctx context.Context, rid string, rec sentRec, void bool) (Job, error) {
+	conflict := errors.New("这个编号对应另一个活，请核对「最近的活」")
 	switch {
 	case rec.Conflict:
-		return map[string]any{"state": "conflict", "error": "这个编号在那台电脑上对应的是另一个活：上一个活没有用这个编号派出去"}, nil
-	case rec.LegacyVoid:
-		return unsure("旧版作废记录无法核实，请核对最近的活")
+		return Job{}, conflict
+	case rec.LegacyVoid || rec.Void && (rec.Install == "" || rec.Imported || rec.Computer == "local" && d.localContradiction(rid)):
+		return Job{}, fmt.Errorf("作废记录无法核实，请核对「最近的活」%w", errMaybeSent)
 	case rec.Void:
-		if rec.Computer == "local" && d.localContradiction(rid) {
-			return unsure("作废记录与本机记录不一致，请核对最近的活")
+		return Job{}, errVoided
+	case rec.Reserved:
+		if j, got, err := d.recoverLocal(rid); got && j.FromID == "local" {
+			return j, nil
+		} else if got || err != nil {
+			return Job{}, fmt.Errorf("请核对本机「最近的活」%w", errMaybeSent)
 		}
-		return map[string]any{"state": "not_sent"}, nil
-	case rec.JobID != "":
-		j, err := d.receiptJob(ctx, rec)
-		if err != nil {
-			return unsure("已经派出去了（编号 " + rec.JobID + "），现在查不到进度：" + err.Error())
-		}
-		return d.sentOrConflict(rid, rec, j)
+		return Job{}, d.refuse(rid, rec, errVoided)
 	case rec.Computer == "" || rec.Computer != "local" && (rec.From == "" || rec.From != d.node.Status().SelfID):
-		return unsure("这条派活记录核对不了身份（这台电脑的联网身份换过，或者是老版本的记录）：请在那台电脑的「最近的活」里核对")
+		return Job{}, fmt.Errorf("派活身份已变化，请核对「最近的活」%w", errMaybeSent)
 	}
-	// 问那台：收到了就给回那个活；没收到就请它记下作废（和接单在同一把锁里），以后同编号一律不接
-	j, got, err := d.queryReceipt(ctx, rid, rec, true)
-	switch {
-	case errors.Is(err, errHistory) || err != nil && rec.Generation == "":
-		return unsure("缺少原接单记录，请在「最近的活」里核对")
-	case err != nil:
-		return unsure("还确认不了上次派出去没有（" + err.Error() + "）：过一会儿再点「帮我确认」")
-	case got:
-		return d.sentOrConflict(rid, rec, j)
-	}
-	rec.Void = true
-	if e := d.rememberSent(rid, rec); e != nil {
-		d.keepSent(rid, rec) // 那台已经记下作废：这里没存上也不会派两遍（同编号再发会被那台拒绝）
-	}
-	return map[string]any{"state": "not_sent"}, nil
-}
-
-// sentOrConflict：查到的活和这次派的是不是同一个（老记录没存内容摘要时说不准）。
-func (d *Daemon) sentOrConflict(rid string, rec sentRec, j Job) (map[string]any, error) {
-	switch {
-	case rec.Computer == "local" && rec.From != "" && rec.From != j.FromID:
-		return unsure("任务来源对不上，请先核对原编号")
-	case rec.Body == "":
-		return map[string]any{"state": "uncertain", "error": "这是老版本留下的记录（编号 " + j.ID + "），核对不了内容：请在「最近的活」里看看是不是这个活"}, nil
-	case bodySum(j.Req) != rec.Body || j.Req.RequestID != rid:
-		d.markConflict(rid, rec)
-		return map[string]any{"state": "conflict", "error": "这个编号在那台电脑上对应的是另一个活：上一个活没有用这个编号派出去"}, nil
-	}
-	if rec.JobID != j.ID {
-		rec.JobID = j.ID
-		if e := d.rememberSent(rid, rec); e != nil {
-			d.keepSent(rid, rec)
+	var j Job
+	var err error
+	if rec.JobID != "" {
+		j, err = d.receiptJob(ctx, rec)
+	} else {
+		var got bool
+		j, got, err = d.queryReceipt(ctx, rid, rec, void)
+		if errors.Is(err, errVoided) || !got && err == nil && void {
+			return Job{}, d.refuse(rid, rec, errVoided)
+		}
+		if !got && err == nil {
+			return Job{}, nil
 		}
 	}
-	return map[string]any{"state": "sent", "job": j}, nil
-}
-
-func (d *Daemon) markConflict(rid string, rec sentRec) {
-	rec.Conflict = true
+	if err != nil || rec.Body == "" || rec.From != "" && rec.From != j.FromID || j.ID == "" {
+		return Job{}, fmt.Errorf("暂时无法确认原任务 %s，请核对「最近的活」%w", rec.JobID, errMaybeSent)
+	}
+	if bodySum(j.Req) != rec.Body || j.Req.RequestID != rid {
+		rec.Conflict = true
+		err = conflict
+	} else if rec.JobID == j.ID {
+		return j, nil
+	} else {
+		rec.JobID = j.ID
+	}
 	if e := d.rememberSent(rid, rec); e != nil {
 		d.keepSent(rid, rec)
 	}
+	if err != nil {
+		return Job{}, err
+	}
+	return j, nil
 }
 
 // 放弃只移除提醒。返回已查实的终态，避免较晚到达的放弃覆盖另一页的成功。
@@ -903,7 +815,7 @@ func (d *Daemon) abandonState(rid string) (string, error) {
 		return "abandoned", nil
 	case rec.JobID != "":
 		return "sent", nil
-	case rec.Void && !d.localContradiction(rid):
+	case rec.Void && rec.Install != "" && !rec.Imported && !d.localContradiction(rid):
 		return "not_sent", nil
 	}
 	return "abandoned", nil
@@ -926,8 +838,10 @@ func (d *Daemon) abandonRequest(rid string) error {
 		return d.abandonRequest(rec.Alias)
 	}
 	if rec.Reserved {
-		rec.Reserved = false
-		rec.Void = true
+		if d.localContradiction(rid) {
+			return errHistory
+		}
+		rec.Reserved, rec.Void = false, true
 	}
 	rec.Gone = true
 	return d.rememberSent(rid, rec)
@@ -961,15 +875,18 @@ func (d *Daemon) unconfirmed() []string {
 
 // 重试和确认使用同一份证据。只有原接单代次能回答未接单，本机目标还要核对旧来源。
 func (d *Daemon) queryReceipt(ctx context.Context, rid string, rec sentRec, void bool) (Job, bool, error) {
-	var j Job
-	var got bool
-	var err error
-	if rec.Computer == "local" {
-		j, got, err = d.localAsk(rec.From, rid, void, rec.Generation)
-	} else {
-		j, got, err = d.askPeer(ctx, rec.Computer, rid, void, rec.Generation)
+	// 旧版拒收后可能仍留下未完成的凭证。没有本版记录的绑定时，只认已接单的证据。
+	if rec.Install == "" || rec.Imported || rec.Sum == "" || rec.Body == "" || rec.SID == "" {
+		rec.Generation = ""
 	}
-	if !got && (err == nil || errors.Is(err, errVoided)) && (rec.Generation == "" || rec.Imported || rec.Computer == "local" && d.localContradiction(rid)) {
+	if rec.Computer != "local" {
+		return d.askPeer(ctx, rec, rid, void)
+	}
+	if rec.SID != "local" {
+		rec.Generation = ""
+	}
+	j, got, err := d.localAsk(rec.From, rid, void, rec.Generation)
+	if !got && (err == nil || errors.Is(err, errVoided)) && d.localContradiction(rid) {
 		return Job{}, false, errHistory
 	}
 	return j, got, err
@@ -1018,16 +935,21 @@ func peerRequest(ctx context.Context, method, u string) *http.Request {
 	return req
 }
 
-func (d *Daemon) askPeer(ctx context.Context, computer, rid string, void bool, generation string) (Job, bool, error) {
-	if !d.cfg.canDispatchTo(computer) {
+func (d *Daemon) askPeer(ctx context.Context, rec sentRec, rid string, void bool) (Job, bool, error) {
+	computer, generation := rec.Computer, rec.Generation
+	sid, ok := d.cfg.dispatchBinding(computer)
+	if !ok {
 		return Job{}, false, errHistory
+	}
+	if sid != rec.SID {
+		generation = ""
 	}
 	p, err := d.node.PeerByID(computer)
 	if err != nil || p.ID != computer || !p.Online {
 		return Job{}, false, errors.New("现在找不到那台电脑")
 	}
 	method, path := "GET", "/peer/requests/"+url.PathEscape(rid)
-	if void && generation != "" && (p.Info == nil || p.Info.RequestGeneration == generation) {
+	if void && generation != "" && d.verifyTarget(ctx, p, rec) == nil {
 		method, path = "POST", path+"/void"
 	}
 	req := peerRequest(ctx, method, "http://"+p.Addr+path)
@@ -1067,33 +989,21 @@ func (d *Daemon) askPeer(ctx context.Context, computer, rid string, void bool, g
 
 // 发送正文前重新问一次，防止帮手在上轮轮询后恢复成旧版本和旧配对。
 // 网络往返不占设置锁，回来后再核实本机仍允许派给这次配对。
-func (d *Daemon) dispatchSID(ctx context.Context, p *PeerView) (string, error) {
-	sid, ok := d.cfg.dispatchBinding(p.ID)
-	if !ok {
-		return "", errors.New("那台电脑已经不在你的组里了")
-	}
-	if sid == "" {
-		return "", nil // 帮手之间互派
-	}
-	if !matchesBinding(sid, p.Info) {
-		return "", errBindingChanged
-	}
+func (d *Daemon) verifyTarget(ctx context.Context, p *PeerView, rec sentRec) error {
 	var live Info
 	if err := getJSON(ctx, d.dispatchClient(6*time.Second), "http://"+p.Addr+"/peer/info", &live); err != nil {
-		return "", errors.New("暂时核对不了帮手的配对，请等它上线后重试")
+		return errors.New("暂时核对不了帮手的配对，请等它上线后重试")
 	}
-	current, ok := d.cfg.dispatchBinding(p.ID)
-	if !ok || current != sid || !matchesBinding(sid, &live) || live.ID != p.ID {
-		return "", errBindingChanged
+	sid, ok := d.cfg.dispatchBinding(rec.Computer)
+	if !ok || sid != rec.SID || sid != "" && !matchesBinding(sid, &live) ||
+		live.ID != rec.Computer || !live.TrustsYou || live.RequestGeneration != rec.Generation || rec.From != d.node.Status().SelfID {
+		return errBindingChanged
 	}
-	return sid, nil
+	return nil
 }
 
-// submitTo：把活交给指定的电脑（"local" 是本机）。
-func (d *Daemon) submitTo(ctx context.Context, computer string, req DispatchRequest) (Job, error) {
-	return d.submitGeneration(ctx, computer, req, "")
-}
-func (d *Daemon) submitGeneration(ctx context.Context, computer string, req DispatchRequest, generation string) (Job, error) {
+func (d *Daemon) submitGeneration(ctx context.Context, rec sentRec, req DispatchRequest) (Job, error) {
+	computer, generation := rec.Computer, rec.Generation
 	if computer == "local" {
 		self := Caller{ID: "local", Name: d.node.name}
 		j, err := d.jobs.SubmitGeneration(req.JobRequest, self, localInfo(d.cfg, d.jobs, self.ID, nil), generation)
@@ -1104,14 +1014,13 @@ func (d *Daemon) submitGeneration(ctx context.Context, computer string, req Disp
 	if err != nil || p.ID != computer || !p.Online || p.Stale {
 		return Job{}, errors.New("现在找不到那台电脑，请等它上线后再试")
 	}
-	sid, err := d.dispatchSID(ctx, p)
-	if err != nil {
+	if err := d.verifyTarget(ctx, p, rec); err != nil {
 		return Job{}, err
 	}
 	body, _ := json.Marshal(req.JobRequest)
 	hreq, _ := http.NewRequestWithContext(ctx, "POST", "http://"+p.Addr+"/peer/jobs", bytes.NewReader(body))
-	if sid != "" {
-		hreq.Header.Set(bindingHeader, sid)
+	if rec.SID != "" {
+		hreq.Header.Set(bindingHeader, rec.SID)
 	}
 	hreq.Header.Set(generationHeader, generation)
 	hreq.Header.Set("Content-Type", "application/json")
@@ -1717,8 +1626,7 @@ func (d *Daemon) localHandler() http.Handler {
 			writeJSON(w, 503, out)
 			return
 		}
-		var refused dispatchRefused
-		if errors.As(err, &refused) || errors.Is(err, errVoided) {
+		if errors.Is(err, errVoided) {
 			writeJSON(w, 409, map[string]any{"error": err.Error(), "state": "not_sent", "request_id": req.RequestID})
 			return
 		}

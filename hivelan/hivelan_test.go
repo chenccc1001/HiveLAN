@@ -828,7 +828,7 @@ func TestDispatchOnlyByStableID(t *testing.T) {
 	}
 }
 
-// 试跑没派出去：要显示原因和"再试一次"，不能一直"正在派"；再试沿用同一个编号。
+// 试跑没派出去：要显示原因和"再试一次"，不能一直"正在派"；再试重新取号。
 func TestPairTestFailureIsVisible(t *testing.T) {
 	t.Setenv("HIVELAN_HOME", t.TempDir())
 	cfg := tcfg(ConfigData{Name: "m", Role: "main", Projects: map[string]string{},
@@ -844,11 +844,11 @@ func TestPairTestFailureIsVisible(t *testing.T) {
 		t.Fatalf("应显示失败原因：%v", v["test"])
 	}
 	d.startPairTest(context.Background(), "0badc0de", 1, "codex")
-	if a := cfg.snapshot().Pair.TestAttempt; a != 1 {
-		t.Fatalf("上一次没派出去，再试应沿用同一个编号，得到第 %d 次", a)
-	}
-	d.startPairTest(context.Background(), "0badc0de", 1, "claude")
 	if a := cfg.snapshot().Pair.TestAttempt; a != 2 {
+		t.Fatalf("上一次已作废，再试应取新编号，得到第 %d 次", a)
+	}
+	d.startPairTest(context.Background(), "0badc0de", 2, "claude")
+	if a := cfg.snapshot().Pair.TestAttempt; a != 3 {
 		t.Fatalf("换了 AI 应开新的一次，得到第 %d 次", a)
 	}
 }

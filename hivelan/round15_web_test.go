@@ -23,7 +23,7 @@ func TestPairConfirmOnly(t *testing.T) {
 			info.Paused, info.RequestGeneration, info.BoundSID = true, "demo", "demo"
 			d.node.peers = map[string]*PeerView{"A": {ID: "A", Name: "hive-a", Addr: "hive-a", Online: true, Info: info}}
 			req := DispatchRequest{Computer: "A", JobRequest: JobRequest{RequestID: rid, Agent: "codex", Prompt: pairPrompt}}
-			rec := sentRec{Computer: "A", From: "M", Generation: "demo", Sum: reqSum(req), Body: bodySum(req.JobRequest), Agent: "codex", At: time.Now()}
+			rec := sentRec{Install: d.installID, SID: "demo", Computer: "A", From: "M", Generation: "demo", Sum: reqSum(req), Body: bodySum(req.JobRequest), Agent: "codex", At: time.Now()}
 			if err := d.rememberSent(rid, rec); err != nil {
 				t.Fatal(err)
 			}
@@ -31,6 +31,10 @@ func TestPairConfirmOnly(t *testing.T) {
 			calls := 0
 			d.dispatchClient = func(time.Duration) *http.Client {
 				return &http.Client{Transport: receiptTransport(func(r *http.Request) (*http.Response, error) {
+					if r.URL.Path == "/peer/info" {
+						b, _ := json.Marshal(info)
+						return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(b)))}, nil
+					}
 					calls++
 					if r.Method != "POST" || r.URL.Path != "/peer/requests/"+rid+"/void" {
 						t.Fatalf("确认时不允许补派 %s %s", r.Method, r.URL.Path)
@@ -102,7 +106,7 @@ func TestWebAbandonState(t *testing.T) {
 	t.Setenv("HIVELAN_HOME", t.TempDir())
 	d := historyDaemon(tcfg(ConfigData{Role: "main"}))
 	d.token = randHex(16)
-	for state, rec := range map[string]sentRec{"sent": {JobID: "demo"}, "not_sent": {Void: true}, "abandoned": {Computer: "A"}} {
+	for state, rec := range map[string]sentRec{"sent": {JobID: "demo"}, "not_sent": {Install: d.installID, Void: true}, "abandoned": {Computer: "A"}} {
 		id := "web-" + state
 		if err := d.rememberSent(id, rec); err != nil {
 			t.Fatal(err)

@@ -2014,21 +2014,17 @@ func (d *Daemon) startPairTest(ctx context.Context, sid string, after int, agent
 			return j, nil // 上一次还在跑
 		}
 	}
-	rec := *cur
-	if rec.TestRequest == "" || rec.TestID != "" || rec.TestAgent != agent {
-		id, err := d.issueRequest("pairtest")
-		if err != nil {
-			return Job{}, err
-		}
-		rec.TestRequest = id
-		rec.TestAttempt++
+	id, err := d.issueRequest("pairtest")
+	if err != nil {
+		return Job{}, err
 	}
-	err := d.cfg.update(func(c *ConfigData) error {
+	var rec PairRecord
+	err = d.cfg.update(func(c *ConfigData) error {
 		p := c.Pair
 		if p == nil || p.PairedID != cur.PairedID || p.SID != sid || p.TestAttempt != after {
 			return errors.New("试跑进度已更新，请刷新页面")
 		}
-		p.TestRequest, p.TestAttempt = rec.TestRequest, rec.TestAttempt
+		p.TestRequest, p.TestAttempt = id, after+1
 		p.TestID, p.TestPassed, p.TestWarn, p.TestResult = "", false, "", ""
 		// 派出前先保存编号，重启后只确认这一次。
 		p.TestAgent, p.TestErr, p.TestAt, p.TestUnsure = agent, "", time.Now(), true
@@ -2044,8 +2040,8 @@ func (d *Daemon) startPairTest(ctx context.Context, sid string, after int, agent
 		_ = d.cfg.update(func(c *ConfigData) error { // 记下原因：网页显示出来，并给"再试一次"
 			if c.Pair != nil && c.Pair.SID == rec.SID && c.Pair.TestAttempt == rec.TestAttempt && c.Pair.TestID == "" {
 				c.Pair.TestErr = truncate(strings.TrimSuffix(err.Error(), errMaybeSent.Error()), 300)
-				c.Pair.TestUnsure = errors.Is(err, errMaybeSent)
-				if errors.Is(err, errVoided) {
+				c.Pair.TestUnsure = !errors.Is(err, errVoided)
+				if !c.Pair.TestUnsure {
 					c.Pair.TestRequest = ""
 				}
 			}
