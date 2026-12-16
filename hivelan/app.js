@@ -36,7 +36,8 @@ const short = (n) => String(n || "").replace(/^hivelan-/, "");
 const nameOf = (c) => (c && c.info && c.info.display) || short(c && c.name);
 const nameById = (id, fallback) => { const c = S && S.computers.find((x) => x.id === id); return c ? nameOf(c) : short(fallback); };
 const ST = { queued: "排队中", running: "进行中", canceling: "正在停止", done: "完成", failed: "失败", canceled: "已取消" };
-const AGN = { codex: "Codex", claude: "Claude" };
+const AGN = { codex: "Codex", claude: "Claude", antigravity: "Antigravity" };
+const LOGIN_CMD = { claude: "claude", antigravity: "agy" }; // 只能在那台电脑上登录的 AI：在终端运行什么
 const ready = (a) => a.installed && a.allowed && a.logged_in === "yes";
 const unsure = (a) => a.installed && a.allowed && a.logged_in === "unknown"; // 登录状态查不出来
 
@@ -169,7 +170,7 @@ function markers() {
 const STEPS = [
   { t: "在那台电脑上装好 HiveLAN", where: "there", why: html`为了：让它能<b>接你派的活</b>。一般只有这一步要去那台电脑上做。` },
   { t: "让它加入你的网络", where: "here", why: html`为了：两台电脑能<b>安全地找到对方</b>（全程加密；连不上直连时走加密中转，中转方看不到内容）。` },
-  { t: "登录它上面的 AI", where: "here", why: html`为了：它用<b>它上面登录的 Codex / Claude</b> 干活。` },
+  { t: "登录它上面的 AI", where: "here", why: html`为了：它用<b>它上面登录的 Codex / Claude / Antigravity</b> 干活。` },
   { t: "试跑一个小活", where: "auto", why: html`为了：<b>亲眼确认</b>一切都通了。` },
 ];
 const whereTag = (w) => w === "there" ? html`<span class="where there">在那台电脑上</span>` : w === "here" ? html`<span class="where here">在这台上点</span>` : html`<span class="where here">自动</span>`;
@@ -211,9 +212,14 @@ function stepBody(k) {
     <div class="hint"><button class="link" data-act="cancel">先不加了</button></div>`;
   if (k === 2) {
     const c = pairedComputer();
-    if (!pairedReady()) return html`<div class="wait"><div class="spin"></div><span>正在和「${nameById(P.paired.id, P.paired.name)}」握手…</span></div>`;
+    if (!pairedReady()) {
+      const off = c && !c.online;
+      return html`<div class="wait"><div class="spin"></div><span>${off ? html`「${nameById(P.paired.id, P.paired.name)}」现在不在线（关机或断网了），开机后会自动继续` : html`正在和「${nameById(P.paired.id, P.paired.name)}」握手…`}</span></div>
+        <div class="hint"><button class="link" data-act="recheck">重新检测</button> · <button class="link" data-act="cancel">先不加了（已经装好的不受影响，以后再继续）</button></div>`;
+    }
     const ags = (c.info.agents || []).filter((a) => a.installed);
-    if (!ags.length) return html`<div class="err">那台电脑上还没有 Codex 或 Claude Code。先在那台电脑上装一个并登录，这里会自动打勾。</div>`;
+    if (!ags.length) return html`<div class="err">那台电脑上还没有 Codex、Claude Code 或 Antigravity。先在那台电脑上装一个并登录，这里会自动打勾。</div>
+      <div class="hint"><button class="link" data-act="recheck">重新检测</button> · <button class="link" data-act="cancel">先不加了</button></div>`;
     return html`${ags.map((a) => {
       if (ready(a)) return html`<div class="agent ok"><b>${AGN[a.name]}</b><span>✓ 已经登录</span></div>`;
       if (!a.allowed) return html`<div class="agent"><b>${AGN[a.name]}</b><span class="hint">那台电脑没开放它</span></div>`;
@@ -222,12 +228,13 @@ function stepBody(k) {
         const L = P.login && P.login.agent === "codex" && P.login.url ? P.login : null;
         if (L) return html`<div class="agent"><b>Codex</b>
           <a class="btn sm" href="${L.url}" target="_blank" rel="noopener noreferrer">打开授权页</a>
-          <span class="hint">页面要你输入验证码时，填：</span><span class="bigcode">${L.code}</span><span class="hint">授权完成后自动打勾。</span></div>`;
+          <span class="hint">页面要你输入验证码时，填：</span><span class="bigcode">${L.code}</span><span class="hint">授权完成后自动打勾。</span>
+          <span class="hint">打不开或验证码过期？<button class="link" data-act="login" data-agent="codex">重新授权</button>，或者在那台电脑的终端运行 <code>codex login</code> 自己登录。</span></div>`;
         return html`<div class="agent"><b>Codex</b><span class="hint">还没登录</span><button class="btn sm" data-act="login" data-agent="codex">在这台上授权</button>
           ${loginErr && loginErr.agent === "codex" ? html`<span class="err">${loginErr.err}</span>` : ""}</div>`;
       }
-      return html`<div class="agent"><b>Claude</b><span class="hint">还没登录。Claude 需要在那台电脑上登录一次：在那台的终端运行 <code>claude</code>，按提示登录。</span></div>`;
-    })}<div class="hint">至少有一个 AI 登录好就能继续（登录完这里会自动打勾，可能要等几秒）。</div>`;
+      return html`<div class="agent"><b>${AGN[a.name] || a.name}</b><span class="hint">还没登录。${AGN[a.name] || a.name} 需要在那台电脑上登录一次：在那台的终端运行 <code>${LOGIN_CMD[a.name] || a.name}</code>，按提示登录。</span></div>`;
+    })}<div class="hint">至少有一个 AI 登录好就能继续（登录完这里会自动打勾，可能要等几分钟）。<button class="link" data-act="recheck">我已经登录了，重新检测</button> · <button class="link" data-act="cancel">先不加了</button></div>`;
   }
   if (k === 3) {
     const t = P.test, st = t ? t.status : "";
@@ -236,13 +243,21 @@ function stepBody(k) {
       <div class="${t ? "on" : ""}">派一个小活过去：算 2 的 100 次方</div>
       <div class="${st === "running" || got ? "on" : ""}">「${nameById(P.paired.id, P.paired.name)}」的 ${AGN[t?.agent] || "AI"} 收到，开始干活</div>
       <div class="${got ? "on" : ""}">拿回结果${got ? "：" + (t.result || "").slice(0, 60) : ""}</div></div>
-      ${st === "wrong" ? html`<div class="err">它回了，但答案不对。可能是 AI 没登录好或出了错。</div><button class="btn sm" data-act="retest" data-agent="${t.agent || ""}">再试一次</button>` : ""}
-      ${st === "failed" ? html`<div class="err">没跑通：${t.error || "失败"}</div><button class="btn sm" data-act="retest" data-agent="${t.agent || ""}">再试一次</button>` : ""}
+      ${st === "wrong" ? html`<div class="err">它回了，但答案不对。可能是 AI 没登录好或出了错。</div>${retryButtons(t)}` : ""}
+      ${st === "failed" ? html`<div class="err">没跑通：${t.error || "失败"}</div>${retryButtons(t)}` : ""}
       ${!t || st === "queued" ? html`<div class="wait"><div class="spin"></div><span>正在派…</span></div>` : ""}
       ${st === "unknown" ? html`<div class="wait"><div class="spin"></div><span>暂时查不到进度（${t.error || "那台电脑没回应"}），会自动再查</span></div>` : ""}
-      <div class="hint"><button class="link" data-act="cancel">先到这里</button></div>`;
+      <div class="hint"><button class="link" data-act="cancel">结束引导（帮手已经加好，不影响使用）</button></div>`;
   }
   return html``;
+}
+
+// 试跑失败后的重试：同一个 AI 再试，或换那台电脑上另一个已登录的 AI
+function retryButtons(t) {
+  const c = pairedComputer();
+  const others = c && c.info ? (c.info.agents || []).filter((a) => ready(a) && a.name !== t.agent) : [];
+  return html`<button class="btn sm" data-act="retest" data-agent="${t.agent || ""}">再试一次</button>
+    ${others.map((a) => html` <button class="btn sm ghost" data-act="retest" data-agent="${a.name}">换 ${AGN[a.name] || a.name} 试</button>`)}`;
 }
 
 function rightView() {
@@ -252,6 +267,11 @@ function rightView() {
   if (net.state !== "running") return loginView(net);
   if (P.active && P.test && P.test.status === "ok") return doneView();
   const h = headline();
+  if (!P.active && P.expired) {
+    return html`<div class="steps"><div class="step active"><span class="circ">!</span><div style="flex:1">
+      <div class="t big">邀请过期了</div><div class="why" style="margin-top:4px">之前复制的那句话已经不能用了（为了安全，邀请 30 分钟后作废）。点下面重新生成一句，再发给那台电脑的 AI。</div>
+      <div class="body"><button class="btn honey" data-act="start">重新生成邀请</button> <button class="link" data-act="cancel">先不加了</button></div></div></div></div>`;
+  }
   if (!P.active) {
     return html`<div class="steps">
       <div class="step active"><span class="circ">＋</span>
@@ -287,7 +307,7 @@ function sayBox() {
 function doneView() {
   return html`<div class="done-card">
     <div class="big"><span style="color:#1fa971">✓</span> 「${nameById(P.paired.id, P.paired.name)}」已经在替你干活了</div>
-    <div class="hint">以后不用打开这个页面，直接对你的 Codex / Claude 说话就行：</div>
+    <div class="hint">以后不用打开这个页面，直接对你的 Codex / Claude / Antigravity 说话就行：</div>
     ${sayBox()}
     <button class="btn honey" data-act="start">再叫一台电脑来帮忙</button>
     <button class="link" data-act="cancel">好了，先这样</button></div>`;
@@ -308,7 +328,7 @@ function helperView() {
   if (net.state !== "running" && S.main_id) return loginView(net); // 网络没好（出错、要重新登录、正在连）先说网络，别显示"已连上"
   if (net.state === "error") return loginView(net);
   if (S.main_id) return html`<div class="done-card"><div class="big"><span style="color:#1fa971">✓</span> 这台是帮手电脑</div>
-    <div class="hint">已经连上指挥电脑「${main ? nameOf(main) : "指挥电脑"}」。这台不用做任何事——回到指挥电脑，对 Codex / Claude 说话就行。</div>
+    <div class="hint">已经连上指挥电脑「${main ? nameOf(main) : "指挥电脑"}」。这台不用做任何事——回到指挥电脑，对 Codex / Claude / Antigravity 说话就行。</div>
     ${main && main.online === false ? html`<div class="hint">指挥电脑现在不在线，开机后会自动连上。</div>` : ""}</div>`;
   return html`<div class="steps"><div class="step active"><span class="circ">…</span><div style="flex:1">
     <div class="t big">${S.awaiting ? "装好了，等指挥电脑来配对" : "这台还没加入任何指挥电脑"}</div>
@@ -343,7 +363,7 @@ async function refreshJobs() {
   try {
     const js = (await api("/api/jobs")) || [];
     const box = $("jobs");
-    if (!js.length) { put(box, html`<div class="hint">还没有活。连好电脑后，直接对你的 Codex / Claude 说"把这个放到帮手电脑上做"。</div>`); return; }
+    if (!js.length) { put(box, html`<div class="hint">还没有活。连好电脑后，直接对你的 Codex / Claude / Antigravity 说"把这个放到帮手电脑上做"。</div>`); return; }
     put(box, html`${js.slice(0, 20).map((j) => {
       const key = (j.computer_id || "local") + "/" + j.id;
       const dir = j.direction === "out" ? `派给 ${nameById(j.computer_id, j.computer)}` : j.direction === "in" ? `${nameById(j.from_id, j.from_name)} 派来的` : "本机";
@@ -456,6 +476,7 @@ document.addEventListener("click", async (e) => {
     if (d.act === "cancelJob") { const r = await post(d.path + "/cancel"); if (!r.ok) toast(r.message || "没能取消"); refreshJobs(); }
     if (d.act === "removeHelper" && confirm(`把「${d.name}」移出帮手？它会马上停止接这里的活。`)) { await post("/api/helpers/remove", { id: d.id }); refresh(); }
     if (d.act === "unpair" && confirm("解除配对？这台会马上停止接指挥电脑的活。")) { await post("/api/unpair"); refresh(); }
+    if (d.act === "recheck") { t.disabled = true; await post("/api/recheck"); toast("正在重新检测，几秒后更新"); }
     if (d.act === "unproject") { await post("/api/projects", { name: d.name, remove: true }); refresh(); }
   } catch (err) {
     if (d.act === "start") startErr = err.message; else toast(err.message);

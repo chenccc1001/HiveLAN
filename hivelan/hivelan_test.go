@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -632,7 +633,7 @@ func TestMigrationDoesNotReviveAccess(t *testing.T) {
 		t.Fatal("升级后只认指挥电脑：旧允许名单、旧组名单都不算数")
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "config.json"))
-	if strings.Contains(string(b), "EVIL1") || strings.Contains(string(b), "ABCD-EFGH") || !strings.Contains(string(b), `"schema": 5`) {
+	if strings.Contains(string(b), "EVIL1") || strings.Contains(string(b), "ABCD-EFGH") || !strings.Contains(string(b), fmt.Sprintf(`"schema": %d`, configSchema)) {
 		t.Fatalf("升级后应把旧字段从文件里去掉：%s", b)
 	}
 	d := newDaemon(cfg, NewNode(cfg), NewJobRunner(cfg))
@@ -702,8 +703,8 @@ func TestMeshOffSendsEmptyGroup(t *testing.T) {
 	// 帮手报的版本比这里新（这里恢复了旧备份）：版本号应跳到它前面
 	d.node.peers["HLPA"].Info.GroupVer = 9
 	d.reconcileHelpers(context.Background(), cfg.snapshot())
-	if cfg.snapshot().GroupVer != 10 {
-		t.Fatalf("应跳到 10，得到 %d", cfg.snapshot().GroupVer)
+	if st := cfg.snapshot(); st.GroupVer != 10 || st.Mesh {
+		t.Fatalf("应跳到 10 并关掉互相派活，得到 %d %v", st.GroupVer, st.Mesh)
 	}
 }
 
@@ -752,6 +753,13 @@ func TestLegacySentRecordsAndRepoCreds(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "sent.json"), []byte(`{"r9":"HLPA"}`), 0o600)
 	if m := loadSentTo(); m["r9"].Computer != "HLPA" {
 		t.Fatalf("老版本的派活记录应转过来：%v", m)
+	}
+	cfg := tcfg(ConfigData{Name: "m", Role: "main", Projects: map[string]string{}, Helpers: []TrustedDevice{{ID: "HLPA"}}})
+	d := newDaemon(cfg, NewNode(cfg), NewJobRunner(cfg))
+	var posts int
+	d.fakePost = func(string, any) error { posts++; return nil }
+	if _, err := d.dispatch(context.Background(), DispatchRequest{JobRequest: JobRequest{Agent: "codex", Prompt: "新内容", RequestID: "r9"}}); err == nil || posts != 0 {
+		t.Fatal("老版本留下的记录确认不了内容，不应把新内容发出去")
 	}
 	r := JobRequest{Agent: "codex", Prompt: "x", Repo: "https://" + "me:pw" + "@github.com/a/b"}
 	if err := validate(&r); err == nil {
@@ -841,5 +849,35 @@ func TestCancelKillsNewSessionChildren(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	if pidAlive(t, filepath.Join(j.WorkDir, "child.pid")) {
 		t.Fatal("换了会话的子进程也应被停掉")
+	}
+}
+
+func TestAntigravityResultAndMigration(t *testing.T) {
+	dir := t.TempDir()
+	out := filepath.Join(dir, "x.out")
+	os.WriteFile(out, []byte(`{"event":"init","conversation_id":"c"}
+{"event":"result","result":{"status":"SUCCESS","response":"1267650600228229401496703205376\n","denied_actions":[{"action":"command","display_name":"Bash"}]}}
+`), 0o600)
+	res, e := agyResult(out)
+	if e != "" || !strings.HasPrefix(res, "1267650600228229401496703205376") || !strings.Contains(res, "Bash") {
+		t.Fatalf("应取出回答并注明被跳过的操作：%q %q", res, e)
+	}
+	os.WriteFile(out, []byte(`{"event":"result","result":{"status":"ERROR","response":"","error":"authentication required"}}`), 0o600)
+	if _, e := agyResult(out); !strings.Contains(e, "authentication required") {
+		t.Fatalf("出错应给出原因：%q", e)
+	}
+	c := tcfg(ConfigData{Schema: 5, Agents: []string{"codex", "claude"}})
+	c.migrate()
+	if !c.agentAllowed("antigravity") || c.Schema != configSchema {
+		t.Fatal("老的默认设置升级后应打开 Antigravity")
+	}
+	c2 := tcfg(ConfigData{Schema: 5, Agents: []string{"codex"}})
+	c2.migrate()
+	if c2.agentAllowed("antigravity") {
+		t.Fatal("用户自己改过的允许列表不应被动")
+	}
+	r := JobRequest{Agent: "antigravity", Prompt: "x"}
+	if err := validate(&r); err != nil {
+		t.Fatal(err)
 	}
 }

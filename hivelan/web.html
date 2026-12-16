@@ -182,7 +182,7 @@
   <div class="lower" id="lower">
     <div class="panel">
       <p class="ptitle">最近的活</p>
-      <div id="jobs"><div class="hint">还没有活。连好电脑后，直接对你的 Codex / Claude 说"把这个放到帮手电脑上做"。</div></div>
+      <div id="jobs"><div class="hint">还没有活。连好电脑后，直接对你的 Codex / Claude / Antigravity 说"把这个放到帮手电脑上做"。</div></div>
     </div>
     <div class="panel">
       <p class="ptitle">更多</p>
@@ -191,7 +191,7 @@
         <form id="f">
           <textarea id="prompt" required placeholder="要做什么？写完整：目标、材料、怎么算做完。"></textarea>
           <label>派给哪台<select id="computer"></select></label>
-          <label>用哪个 AI<select id="agent"><option value="auto">自动</option><option value="codex">Codex</option><option value="claude">Claude</option></select></label>
+          <label>用哪个 AI<select id="agent"><option value="auto">自动</option><option value="codex">Codex</option><option value="claude">Claude</option><option value="antigravity">Antigravity</option></select></label>
           <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="review" style="width:auto;margin:0"> 独立评审（对方只读，只看你给的问题和材料）</label>
           <details style="margin-top:6px"><summary style="font-weight:500;font-size:12px">在某个代码仓库或项目里做</summary>
             <label>git 仓库地址<input id="repo" placeholder="https://github.com/…"></label>

@@ -46,6 +46,7 @@ type Daemon struct {
 	sessions  map[string]webSession           // 网页会话
 	peerJobs  map[string][]Job                // 各台电脑上"我派的活"的最后一次列表（掉线时显示）
 	found     *LANFound                       // 指挥电脑：局域网里发现的、还没登录的新电脑
+	expiredAt time.Time                       // 指挥电脑：上一个邀请过期作废的时间（网页据此说明"邀请过期了"）
 	chal      map[string]pairChal             // 帮手：配对握手进行到一半的
 	pairFails map[string]int                  // 帮手：每台电脑配对校验错了几次
 	syncAt    map[string]time.Time            // 指挥电脑：上次给这台帮手推名单的时间
@@ -176,6 +177,10 @@ func (d *Daemon) peerHandler() http.Handler {
 	mux.HandleFunc("POST /peer/helpers", d.peerHelpers)
 	mux.HandleFunc("POST /peer/unpair", d.peerUnpair)
 	mux.HandleFunc("POST /peer/agent-login", d.peerAgentLogin)
+	mux.HandleFunc("POST /peer/recheck", func(w http.ResponseWriter, r *http.Request) { // 指挥电脑请这台马上重新查 AI 登录没有
+		forgetLoginStatus()
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	})
 	mux.HandleFunc("GET /peer/jobs", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, d.jobs.List(callerOf(r).ID, 30))
 	})
@@ -266,7 +271,7 @@ func pick(cs []Computer, req *DispatchRequest) (Computer, string, error) {
 	}
 	agents := []string{strings.ToLower(req.Agent)}
 	if req.Agent == "" || strings.EqualFold(req.Agent, "auto") {
-		agents = []string{"codex", "claude"}
+		agents = allAgents
 	}
 	var pool []Computer
 	switch where {
@@ -286,6 +291,14 @@ func pick(cs []Computer, req *DispatchRequest) (Computer, string, error) {
 		var peers []*PeerView
 		for i := range cs {
 			peers = append(peers, &PeerView{ID: cs[i].ID, Name: cs[i].Name})
+		}
+		if looksLikeID(req.Computer) { // 给的是稳定编号：只按编号找，那台不在就报错，绝不按名字找到别的电脑
+			peers = peers[:0:0]
+			for i := range cs {
+				if cs[i].ID == strings.TrimSpace(req.Computer) {
+					peers = append(peers, &PeerView{ID: cs[i].ID, Name: cs[i].Name})
+				}
+			}
 		}
 		p, err := findPeerIn(peers, where)
 		if err != nil {
@@ -367,6 +380,13 @@ type sentRec struct {
 	At       time.Time `json:"at"`
 }
 
+// reqSumV1：v0.6 的摘要（没有"允许本机兜底"这一项），升级后的重试也认得出。
+func reqSumV1(req DispatchRequest) string {
+	b, _ := json.Marshal([]string{strings.ToLower(strings.TrimSpace(req.Computer)), req.Agent, req.Mode, req.Repo, req.Commit, req.Project, req.Prompt})
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:12])
+}
+
 func reqSum(req DispatchRequest) string {
 	b, _ := json.Marshal([]string{strings.ToLower(strings.TrimSpace(req.Computer)), req.Agent, req.Mode, req.Repo, req.Commit, req.Project, req.Prompt,
 		fmt.Sprint(req.AllowLocalFallback)})
@@ -397,7 +417,10 @@ func (d *Daemon) dispatch(ctx context.Context, req DispatchRequest) (Job, error)
 	sum := reqSum(req)
 	if retry {
 		// 重试：先查原来那个活，有就直接给回去；内容不一样就拒绝；否则原样发往同一台、同一个 AI（不重新挑）
-		if rec.Sum != "" && rec.Sum != sum { // 老版本的记录没有摘要
+		if rec.Sum == "" && rec.JobID == "" { // 老版本留下的记录：确认不了内容，不能把新内容发出去
+			return Job{}, errors.New("这个 request_id 是老版本留下的，确认不了当时派的是什么：先在网页「最近的活」里看看原来那个活，确实没派出去再换一个新编号")
+		}
+		if rec.Sum != "" && rec.Sum != sum && rec.Sum != reqSumV1(req) { // v0.6 的摘要少一项，也认
 			return Job{}, errors.New("这个 request_id 已经用在内容或目标不同的活上了：换一个新的编号")
 		}
 		if rec.JobID != "" { // 已经派出去了：只查，不重发（查不到也不重发，免得那台丢了记录后再干一遍）
@@ -486,6 +509,9 @@ func (d *Daemon) isSelf(key string) bool {
 func (d *Daemon) resolvePeer(key string) (*PeerView, error) {
 	p, err := d.node.PeerByID(key)
 	if err != nil {
+		if looksLikeID(key) {
+			return nil, err // 给的是编号就只认编号
+		}
 		if p, err = d.node.FindPeer(key); err != nil {
 			return nil, err
 		}
@@ -938,6 +964,13 @@ func (d *Daemon) localHandler() http.Handler {
 	})
 	mux.HandleFunc("POST /api/recheck", func(w http.ResponseWriter, r *http.Request) {
 		forgetLoginStatus()
+		if rec := d.currentPair(); rec != nil && rec.PairedID != "" { // 正在加的那台：也请它马上重新查
+			if p, err := d.node.PeerByID(rec.PairedID); err == nil && p.Online {
+				ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+				_ = d.peerPost(ctx, p, "/peer/recheck", map[string]string{}, nil, 5*time.Second)
+				cancel()
+			}
+		}
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
 
@@ -996,6 +1029,13 @@ func (d *Daemon) pairView(ctx context.Context) map[string]any {
 	out := map[string]any{"active": false}
 	rec := d.currentPair()
 	if rec == nil {
+		st := d.cfg.snapshot()
+		d.mu.Lock()
+		recent := time.Since(d.expiredAt) < 2*time.Hour
+		d.mu.Unlock()
+		if recent || (st.Role == "main" && st.Pair != nil && st.Pair.PairedID == "") { // 邀请过期了：告诉网页，别悄悄回到首页
+			out["expired"] = true
+		}
 		return out
 	}
 	out["active"], out["sid"], out["expires"], out["created"] = true, rec.SID, rec.Expires, rec.Created

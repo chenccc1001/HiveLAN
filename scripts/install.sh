@@ -174,7 +174,7 @@ ls -1d "$STATE"/install-backup-* 2>/dev/null | sort -r | tail -n +4 | while read
 # ---------- 4. 让这台电脑上的 AI 以后自己会派活：放一份说明书（skill；失败不影响使用） ----------
 put_skill() { mkdir -p "$1/hivelan" && cp "$ROOT/SKILL.md" "$1/hivelan/SKILL.md" && say "已放好说明书：${1/#$HOME/~}/hivelan"; }
 if [ -d "$HOME/.claude" ]; then put_skill "$HOME/.claude/skills" || say "（Claude 的说明书没放上，不影响使用）"; fi
-if [ -d "$HOME/.codex" ] || [ -d "$HOME/.agents" ]; then
+if [ -d "$HOME/.codex" ] || [ -d "$HOME/.agents" ] || [ -d "$HOME/.gemini" ]; then # Codex 和 Antigravity 都读 ~/.agents/skills
   # 老版本还放过一份在 ~/.codex/skills：Codex 会读到两份。新的放好、核对无误后，才把旧的那份移到废纸篓
   OLDSK="$HOME/.codex/skills/hivelan"
   if ! put_skill "$HOME/.agents/skills" || ! cmp -s "$ROOT/SKILL.md" "$HOME/.agents/skills/hivelan/SKILL.md"; then

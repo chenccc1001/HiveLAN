@@ -2,7 +2,7 @@
   <img src="docs/assets/hivelan-banner.svg" alt="HiveLAN" width="900" />
 </p>
 
-<h3 align="center">让你的 Codex / Claude Code，把活派到你自己的另一台电脑上干。</h3>
+<h3 align="center">让你的 Codex / Claude Code / Antigravity，把活派到你自己的另一台电脑上干。</h3>
 
 <p align="center">
   家里的旧 MacBook、书房的 iMac、办公室的 Mac mini——<b>闲着也是闲着，让它们替你的 AI 干活。</b><br/>
@@ -16,7 +16,7 @@
 <p align="center">
   <img alt="status" src="https://img.shields.io/badge/状态-早期预览-f5a524?style=flat-square" />
   <img alt="platform" src="https://img.shields.io/badge/平台-macOS-5b5bd6?style=flat-square&logo=apple&logoColor=white" />
-  <img alt="agents" src="https://img.shields.io/badge/适用于-Claude%20Code%20%7C%20Codex-1d1f2b?style=flat-square" />
+  <img alt="agents" src="https://img.shields.io/badge/适用于-Claude%20Code%20%7C%20Codex%20%7C%20Antigravity-1d1f2b?style=flat-square" />
   <img alt="install" src="https://img.shields.io/badge/安装方式-Agent%20Skill-1fa971?style=flat-square" />
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT-8b8bf0?style=flat-square" /></a>
 </p>
@@ -43,7 +43,7 @@ Claude Code：      → 发现旧 MacBook 空闲、装着 Codex → 派过去 �
     </td>
     <td width="33%" valign="top">
       <h4>🐝 几台一起干</h4>
-      每台电脑用<b>自己的</b> Codex / Claude 额度，各干各的。你的电脑负责分活，帮手们只管干。
+      每台电脑用<b>自己的</b> Codex / Claude / Antigravity 额度，各干各的。你的电脑负责分活，帮手们只管干。
     </td>
     <td width="33%" valign="top">
       <h4>🧐 请另一个 AI 独立把关</h4>
@@ -56,9 +56,9 @@ Claude Code：      → 发现旧 MacBook 空闲、装着 Codex → 派过去 �
 
 ## 🚀 马上开始
 
-**你需要：** 两台以上的 Mac（目前只支持 macOS）；平时用的那台上装着 Codex 或 Claude Code；帮手电脑上也装一个并登录（第 3 步可以在你这台上替它授权 Codex）。
+**你需要：** 两台以上的 Mac（目前只支持 macOS）；平时用的那台上装着 Codex、Claude Code 或 Antigravity（命令行 `agy`）；帮手电脑上也装一个并登录（第 3 步可以在你这台上替它授权 Codex）。
 
-**不用下载安装包。** 在你平常用的电脑上，把下面这句话原样发给 Codex 或 Claude Code：
+**不用下载安装包。** 在你平常用的电脑上，把下面这句话原样发给 Codex、Claude Code 或 Antigravity：
 
 ```text
 帮我安装 HiveLAN：https://github.com/chenccc1001/HiveLAN
@@ -74,7 +74,7 @@ Claude Code：      → 发现旧 MacBook 空闲、装着 Codex → 派过去 �
 
 ## ➕ 加一台电脑：4 步，每一步都告诉你"在哪做、为了什么"
 
-在网页上点 ✓「让第一台电脑替你跑 agent 吗？」，跟着走就行。做完的步骤会**自动打勾、变灰**，你只需要盯着亮着的那一步。
+在网页上点「添加第一台帮手电脑」，跟着走就行。做完的步骤会**自动打勾、变灰**，你只需要盯着亮着的那一步。
 
 <p align="center">
   <img src="docs/assets/screen-adding.png" alt="加一台电脑：左边是你的电脑们和它们的占用，中间是连线图，右边是步骤" width="900" />
@@ -84,7 +84,7 @@ Claude Code：      → 发现旧 MacBook 空闲、装着 Codex → 派过去 �
 |:--:|:--:|---|---|
 | **1** | 那台电脑 | 网页给你一句话（含一次性邀请），复制给**那台电脑**的 AI，它自己装好 | 让它能接你派的活。一般只有这一步要去那台电脑（不在同一个 Wi-Fi、或 Claude 没登录时还要再去一次） |
 | **2** | 这台 | 点「在这台电脑上打开授权页」，用同一个联网账号登录 | 两台电脑安全地找到对方（同一个 Wi-Fi 会自动发现） |
-| **3** | 这台 | 那台的 AI 多半已经登录，自动打勾。Codex 没登录的，在这台上就能替它授权；Claude 要在那台电脑上登录一次 | 它用它上面登录的 AI 账号干活（两台登录同一个账号的话，额度是共用的） |
+| **3** | 这台 | 那台的 AI 多半已经登录，自动打勾。Codex 没登录的，在这台上就能替它授权；Claude、Antigravity 要在那台电脑上登录一次 | 它用它上面登录的 AI 账号干活（两台登录同一个账号的话，额度是共用的） |
 | **4** | 自动 | 派一个小活试跑（算 2 的 100 次方），核对答案对了才打勾 🎉 | 亲眼确认一切都通了 |
 
 再加一台，点「再叫一台电脑来帮忙」，还是这 4 步。左边会列出每台电脑装了哪些 AI、CPU 负载和内存，**橙色那段是 HiveLAN 派的活大约占的**（估算）。
@@ -97,7 +97,7 @@ Claude Code：      → 发现旧 MacBook 空闲、装着 Codex → 派过去 �
   <img src="docs/assets/screen-done.png" alt="加好之后：直接对你的 AI 说话" width="900" />
 </p>
 
-以后直接对你的 Codex / Claude 说话就行，比如：
+以后直接对你的 Codex / Claude / Antigravity 说话就行，比如：
 
 ```text
 把这个活放到帮手电脑上做
@@ -134,9 +134,9 @@ flowchart TB
 |---|---|
 | **谁能用我的电脑** | 只有你的联网账号下、并且用**一次性邀请**配对过的电脑。邀请 30 分钟过期、只能配一台；配对时双方用邀请里的密钥互相校验，密钥本身不在电脑之间传。**你复制的那句话里就含着这个密钥**：只发给要加的那台电脑的 AI，别贴到别处 |
 | **连接** | 用 [Tailscale](https://github.com/tailscale/tailscale) 的开源库内置在程序里，全程端到端加密；能直连就直连，连不上时走加密中转，中转方看不到内容。HiveLAN 自己**没有服务器**，也不接管你的上网流量 |
-| **活在哪里干** | 默认在 `~/HiveLAN/jobs/` 下新建的空文件夹里；或者你登记过的项目文件夹；或者从 git 仓库克隆指定版本。AI 实际能碰到什么，还取决于那台电脑上 Codex / Claude 自己的权限设置 |
-| **不会层层转派** | 通过 HiveLAN 的正常命令和接口，正在干活的 AI 会被禁止继续派活、改配对、改设置，说明书也要求它不安装、不重新配置 HiveLAN。这些是 HiveLAN 自己的限制，**不是系统级隔离**：AI 能碰到什么文件，还是看那台电脑上 Codex / Claude 的权限设置 |
-| **用谁的额度** | 用**干活那台电脑**上登录的 Codex / Claude 账号 |
+| **活在哪里干** | 默认在 `~/HiveLAN/jobs/` 下新建的空文件夹里；或者你登记过的项目文件夹；或者从 git 仓库克隆指定版本。AI 实际能碰到什么，还取决于那台电脑上这些 AI 自己的权限设置 |
+| **不会层层转派** | 通过 HiveLAN 的正常命令和接口，正在干活的 AI 会被禁止继续派活、改配对、改设置，说明书也要求它不安装、不重新配置 HiveLAN。这些是 HiveLAN 自己的限制，**不是系统级隔离**：AI 能碰到什么文件，还是看那台电脑上 AI 自己的权限设置 |
+| **用谁的额度** | 用**干活那台电脑**上登录的 Codex / Claude / Antigravity 账号 |
 | **想停就停** | 帮手网页上点「暂停接活」；或者 `hivelan down` 彻底停止并取消开机自启。暂停、移除只挡住新的活，已经在跑的活要在「最近的活」里点取消 |
 | **配对丢了回执** | 网络在配对最后一步断了，指挥电脑会尝试补上——只对已经用密钥证明过自己的那一台 |
 
@@ -206,9 +206,9 @@ flowchart TB
 | [docs/07-手动搭建方案（旧版README）.md](docs/07-手动搭建方案（旧版README）.md) | 进阶：用 Tailscale + SSH + Orca 手动搭建 |
 | [docs/06-路线图.md](docs/06-路线图.md) | 路线图 |
 
-**和其他项目的关系：** HiveLAN 用 Tailscale 的开源库（tsnet）连网，用你电脑上已有的 Claude Code / Codex 干活。它不是这些产品的官方项目，名称归各自所有者。
+**和其他项目的关系：** HiveLAN 用 Tailscale 的开源库（tsnet）连网，用你电脑上已有的 Claude Code / Codex / Antigravity 干活。它不是这些产品的官方项目，名称归各自所有者。
 
-> **状态：早期预览（v0.6.1，只支持 macOS）。** 已在两台 Mac 上实测：AI 读说明书自己安装、邀请配对、四步自动打勾、派活取回结果、移除帮手。欢迎提 Issue。
+> **状态：早期预览（v0.6.2，只支持 macOS）。** 已在两台 Mac 上实测：AI 读说明书自己安装、邀请配对、四步自动打勾、派活取回结果、移除帮手。欢迎提 Issue。
 
 ## License
 

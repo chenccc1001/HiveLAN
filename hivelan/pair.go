@@ -129,7 +129,7 @@ func (d *Daemon) newPair() (*PairRecord, error) {
 		return nil, err
 	}
 	d.mu.Lock()
-	d.found = nil
+	d.found, d.expiredAt = nil, time.Time{}
 	d.mu.Unlock()
 	d.startLAN()
 	return rec, nil
@@ -137,7 +137,7 @@ func (d *Daemon) newPair() (*PairRecord, error) {
 
 func (d *Daemon) cancelPair() error {
 	d.mu.Lock()
-	d.found = nil
+	d.found, d.expiredAt = nil, time.Time{}
 	d.mu.Unlock()
 	return d.cfg.update(func(c *ConfigData) error { c.Pair = nil; return nil })
 }
@@ -184,6 +184,9 @@ func (d *Daemon) pairTick(ctx context.Context) {
 			}
 			return nil
 		})
+		d.mu.Lock()
+		d.expiredAt = time.Now()
+		d.mu.Unlock()
 		return
 	}
 	rec := d.currentPair()
@@ -315,13 +318,15 @@ func (d *Daemon) reconcileHelpers(ctx context.Context, st ConfigData) {
 			log.Printf("%s 已经不再是这台的帮手，从名单里去掉", p.Name)
 			_ = d.removeHelper(ctx, p.ID, false)
 		case mine && p.Info.GroupVer > st.GroupVer:
-			// 帮手手里的版本比这里新（这台恢复过旧备份）：把版本号跳到它前面，再下发，帮手只收更新的版本
+			// 帮手手里的版本比这里新（这台恢复过旧备份）：旧备份里的"互相派活"可能是用户后来关掉的，
+			// 一律先关掉再把版本号跳到它前面下发；要用的话用户再手动打开
 			_ = d.cfg.update(func(c *ConfigData) error {
 				if c.GroupVer <= p.Info.GroupVer {
-					c.GroupVer = p.Info.GroupVer + 1
+					c.GroupVer, c.Mesh = p.Info.GroupVer+1, false
 				}
 				return nil
 			})
+			log.Printf("这台的帮手名单比 %s 手里的旧（恢复过备份？）：已关闭帮手互相派活，需要的话请重新打开", p.Name)
 			d.syncHelper(ctx, p, d.cfg.snapshot(), true)
 		case mine && (p.Info.GroupVer != st.GroupVer || p.Info.GroupSum != groupSum(groupFor(st), st.Mesh, p.ID)):
 			d.syncHelper(ctx, p, st, false)
@@ -594,6 +599,9 @@ func (d *Daemon) peerHelpers(w http.ResponseWriter, r *http.Request) {
 		}
 		if q.Ver < cf.GroupVer {
 			return errOldList // 晚到的旧消息不能把已经关掉的权限再打开
+		}
+		if q.Ver == cf.GroupVer && cf.GroupVer != 0 && q.Mesh && !cf.Mesh {
+			return errOldList // 同一个版本号不能把关掉的重新打开
 		}
 		var list []TrustedDevice
 		for _, h := range q.Helpers {
@@ -1001,7 +1009,7 @@ func (d *Daemon) autoTest(ctx context.Context, rec *PairRecord) {
 // startPairTest：after 是调用方看到的尝试次数——只有和现在一致、并且上一次已经结束（或还没开始）时才开始新的一次，
 // 两个网页同时点"再试"只会派一个。同一次尝试用同一个请求编号，网络重试不会让那台电脑干两遍。
 func (d *Daemon) startPairTest(ctx context.Context, after int, agent string) (Job, error) {
-	if agent != "codex" && agent != "claude" {
+	if !knownAgent(agent) {
 		return Job{}, errors.New("要指定用哪个 AI 试跑")
 	}
 	cur := d.currentPair()

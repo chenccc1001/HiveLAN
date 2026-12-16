@@ -140,8 +140,8 @@ func validate(req *JobRequest) error {
 		return errors.New("任务说明太长（超过 10 万字）")
 	case req.Mode != "task" && req.Mode != "review":
 		return errors.New("mode 只能是 task 或 review")
-	case req.Agent != "codex" && req.Agent != "claude":
-		return errors.New("agent 只能是 codex 或 claude")
+	case !knownAgent(req.Agent):
+		return errors.New("agent 只能是 codex、claude 或 antigravity")
 	case req.Repo != "" && req.Project != "":
 		return errors.New("repo 和 project 只能二选一")
 	case req.Repo != "" && !repoRe.MatchString(req.Repo):
@@ -409,6 +409,47 @@ func (r *JobRunner) Usage() (cpu, memMB float64) {
 	return cpu, memMB
 }
 
+// agyResult：从 Antigravity 的 stream-json 输出里取最后的回答；没成功就返回原因。
+func agyResult(outPath string) (string, string) {
+	b, err := os.ReadFile(outPath)
+	if err != nil {
+		return "", "读不到 Antigravity 的输出"
+	}
+	var res struct {
+		Status   string `json:"status"`
+		Response string `json:"response"`
+		Error    string `json:"error"`
+		Denied   []struct {
+			Name string `json:"display_name"`
+		} `json:"denied_actions"`
+	}
+	found := false
+	for _, line := range strings.Split(string(b), "\n") {
+		var ev struct {
+			Event  string          `json:"event"`
+			Result json.RawMessage `json:"result"`
+		}
+		if json.Unmarshal([]byte(line), &ev) == nil && ev.Event == "result" && json.Unmarshal(ev.Result, &res) == nil {
+			found = true
+		}
+	}
+	if !found {
+		return strings.TrimSpace(tailFile(outPath, 4000)), "Antigravity 没有给出结果（看日志；没登录的话在那台电脑上运行 agy 登录一次）"
+	}
+	out := strings.TrimSpace(res.Response)
+	if len(res.Denied) > 0 {
+		var names []string
+		for _, d := range res.Denied {
+			names = append(names, d.Name)
+		}
+		out += "\n\n（有些操作需要确认、被自动跳过了：" + strings.Join(names, "、") + "）"
+	}
+	if res.Status != "SUCCESS" {
+		return out, "Antigravity 出错：" + or(res.Error, res.Status)
+	}
+	return out, ""
+}
+
 // errStuck：强制结束后仍确认不了进程退出。这时不能说"已取消"。
 var errStuck = errors.New("没能确认停下：程序强制结束后仍没有退出，可能还在运行（重启这台电脑可以清掉）")
 
@@ -525,6 +566,15 @@ func (r *JobRunner) run(ctx context.Context, j *Job) {
 			perm = "plan" // 只读
 		}
 		cmd = exec.Command(findBin("claude"), "-p", "--permission-mode", perm) // 不带说明时从标准输入读
+	case "antigravity":
+		// auto + 沙箱：能改工作文件夹里的文件、在沙箱里跑命令（相当于 codex 的 workspace-write）；评审用 plan
+		args := []string{"--input-format", "stream-json", "--output-format", "stream-json", "--mode", "auto", "--sandbox"}
+		if j.Req.Mode == "review" {
+			args = []string{"--input-format", "stream-json", "--output-format", "stream-json", "--mode", "plan"}
+		}
+		cmd = exec.Command(findBin("agy"), args...)
+		line, _ := json.Marshal(map[string]any{"event": "user", "message": map[string]string{"content": prompt}})
+		prompt = string(line) + "\n" // 标准输入只能是一行一条 JSON
 	}
 	// 输出直接写文件（不用管道）：agent 退出后哪怕留下子进程占着输出，也不会卡住等待
 	outPath := filepath.Join(r.dir, j.ID+".out")
@@ -554,6 +604,10 @@ func (r *JobRunner) run(ctx context.Context, j *Job) {
 	if b, e := os.ReadFile(lastMsg); e == nil && strings.TrimSpace(string(b)) != "" {
 		result = strings.TrimSpace(string(b))
 	}
+	agyErr := ""
+	if j.Req.Agent == "antigravity" {
+		result, agyErr = agyResult(outPath)
+	}
 	if len(result) > 20000 {
 		result = "…" + result[len(result)-20000:]
 	}
@@ -564,6 +618,9 @@ func (r *JobRunner) run(ctx context.Context, j *Job) {
 	msg := r.stopReason(ctx)
 	if errors.Is(werr, errStuck) {
 		msg = errStuck.Error() // 不报"被取消"：进程可能还在
+	}
+	if msg == "" && agyErr != "" {
+		msg = agyErr
 	}
 	if msg == "" && werr != nil {
 		msg = j.Req.Agent + " 出错退出（看日志）"

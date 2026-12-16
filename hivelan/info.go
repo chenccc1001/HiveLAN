@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -139,6 +140,17 @@ func checkLogin(name, bin string) string {
 		case err == nil && strings.Contains(s, "logged in"):
 			v = "yes"
 		}
+	case "antigravity":
+		cmd := exec.CommandContext(ctx, bin, "login", "--status") // 已登录退出码 0，没登录 1
+		cmd.Env = cleanEnv()
+		err := cmd.Run()
+		var ee *exec.ExitError
+		switch {
+		case err == nil:
+			v = "yes"
+		case errors.As(err, &ee) && ee.ExitCode() == 1:
+			v = "no"
+		}
 	case "claude":
 		cmd := exec.CommandContext(ctx, bin, "auth", "status")
 		cmd.Env = cleanEnv()
@@ -169,9 +181,9 @@ func forgetLoginStatus() {
 
 func detectAgents(cfg *Config) []AgentInfo {
 	var out []AgentInfo
-	for _, name := range []string{"codex", "claude"} {
+	for _, name := range allAgents {
 		a := AgentInfo{Name: name, LoggedIn: "unknown", Allowed: cfg.agentAllowed(name)}
-		if bin := findBin(name); bin != "" {
+		if bin := findBin(agentCmd[name]); bin != "" {
 			a.Installed = true
 			a.LoggedIn = agentLoginStatus(name, bin)
 		}

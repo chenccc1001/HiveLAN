@@ -324,6 +324,12 @@ func (n *Node) FindPeer(key string) (*PeerView, error) {
 	return findPeerIn(n.Peers(), key)
 }
 
+// looksLikeID：Tailscale 的稳定编号（n…CNTRL）。用户给的是编号时只按编号找。
+func looksLikeID(s string) bool {
+	s = strings.TrimSpace(s)
+	return len(s) > 6 && strings.HasPrefix(s, "n") && strings.HasSuffix(s, "CNTRL")
+}
+
 // PeerByID 只按稳定编号找（派活、查询、取消、登录、解除都用它）：原来那台不在了就报错，绝不按名字找到别的电脑。
 func (n *Node) PeerByID(id string) (*PeerView, error) {
 	for _, p := range n.Peers() {

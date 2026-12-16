@@ -42,7 +42,7 @@ var mcpTools = []map[string]any{
 			"prompt":               map[string]any{"type": "string", "description": "Complete instructions (task mode) or the original question and materials (review mode)."},
 			"mode":                 map[string]any{"type": "string", "enum": []string{"task", "review"}, "description": "task (default) or review (independent, read-only)."},
 			"computer":             map[string]any{"type": "string", "description": "'auto' (default: least busy other computer), 'local', or a name/id from hivelan_computers."},
-			"agent":                map[string]any{"type": "string", "enum": []string{"auto", "codex", "claude"}, "description": "Default auto."},
+			"agent":                map[string]any{"type": "string", "enum": []string{"auto", "codex", "claude", "antigravity"}, "description": "Default auto."},
 			"repo":                 map[string]any{"type": "string", "description": "Optional git URL to clone first (the other computer must be able to access it)."},
 			"commit":               map[string]any{"type": "string", "description": "Optional commit to check out (requires repo). Use the exact commit you want tested."},
 			"project":              map[string]any{"type": "string", "description": "Optional name of a project registered on the other computer (see hivelan_computers)."},

@@ -1,6 +1,6 @@
 ---
 name: hivelan
-description: 把活派到用户自己的另一台电脑上，用那台电脑的 Codex / Claude 干（重活、长任务、独立评审）；也用来安装 HiveLAN、把新电脑加进来。用户说"放到别的电脑/帮手电脑上做""让另一台跑""加一台电脑""安装 HiveLAN"时使用。
+description: 把活派到用户自己的另一台电脑上，用那台电脑的 Codex / Claude / Antigravity 干（重活、长任务、独立评审）；也用来安装 HiveLAN、把新电脑加进来。用户说"放到别的电脑/帮手电脑上做""让另一台跑""加一台电脑""安装 HiveLAN"时使用。
 ---
 
 # HiveLAN：让用户自己的几台电脑一起干活
@@ -30,7 +30,7 @@ description: 把活派到用户自己的另一台电脑上，用那台电脑的 
    邀请里含一次性的密钥：只用在这条安装命令里，不要写进文件、日志或别的地方，也不要转发。
 3. 第一次编译要几分钟，耐心等完。失败时脚本会尝试恢复原来的版本，并说明恢复结果；把最后几行原话和恢复结果用大白话告诉用户。常见原因：网络（让用户打开代理软件的"系统代理"再试）、邀请过期（让用户回指挥电脑的网页，点「重新生成」，把新的那句话再发过来）。
 4. 装完运行 `~/.local/bin/hivelan status`，再告诉用户：
-   - **指挥电脑**：「装好了。在打开的网页上点 ✓，按步骤把第一台帮手电脑加进来。」
+   - **指挥电脑**：「装好了。在打开的网页上点「添加第一台帮手电脑」，按步骤把第一台帮手电脑加进来。」
    - **帮手电脑**：「装好了。回到你的指挥电脑，网页会自动往下走。」如果 status 显示"还没登录"，而且指挥电脑的网页上过了一两分钟还没出现"发现了这台电脑"（两台不在同一个 Wi-Fi 时会这样）：把 status 里的**登录链接**发给用户，让他在指挥电脑的浏览器里打开，用和指挥电脑同一个账号登录。
 
 ## 二、派活（已经装好以后）
@@ -42,7 +42,7 @@ description: 把活派到用户自己的另一台电脑上，用那台电脑的 
 ~/.local/bin/hivelan dispatch -json -request-id <新编号> -stdin <<'TASK'      # 自动挑最闲的帮手
 完整的任务说明……
 TASK
-~/.local/bin/hivelan dispatch -json -request-id <新编号> -computer <电脑编号> -agent codex -stdin <<'TASK'   # 指定电脑 / AI
+~/.local/bin/hivelan dispatch -json -request-id <新编号> -computer <电脑编号> -agent codex -stdin <<'TASK'   # 指定电脑 / AI（codex、claude、antigravity）
 ……
 TASK
 ~/.local/bin/hivelan dispatch -json -request-id <新编号> -review -stdin <<'TASK'   # 独立评审：对方只读

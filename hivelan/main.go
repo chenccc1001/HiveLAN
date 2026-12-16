@@ -17,7 +17,7 @@ import (
 )
 
 var (
-	version = "0.6.1-dev"
+	version = "0.6.2-dev"
 	build   = "dev" // 安装脚本编译时填上（源码版本 + 时间），用来确认"跑起来的就是刚装的那个"
 )
 
@@ -428,7 +428,7 @@ func cmdUnpair() error {
 func cmdDispatch(args []string) error {
 	fs := flag.NewFlagSet("dispatch", flag.ContinueOnError)
 	computer := fs.String("computer", "auto", "auto（最闲的一台帮手）/ 电脑名或编号")
-	agent := fs.String("agent", "auto", "codex / claude / auto")
+	agent := fs.String("agent", "auto", "codex / claude / antigravity / auto")
 	review := fs.Bool("review", false, "独立评审：对方只读")
 	repo := fs.String("repo", "", "先 clone 的 git 地址")
 	commit := fs.String("commit", "", "配合 -repo：检出这个版本")

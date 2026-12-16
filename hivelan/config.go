@@ -47,7 +47,7 @@ type PairRecord struct {
 // ConfigData 是写进设置文件的全部内容。
 type ConfigData struct {
 	Name     string            `json:"name"`        // 电脑在网络里的名字（自动取电脑名）
-	Agents   []string          `json:"agents"`      // 允许别的电脑使用的 agent，默认 ["codex","claude"]
+	Agents   []string          `json:"agents"`      // 允许别的电脑使用的 agent，默认 ["codex","claude","antigravity"]
 	MaxJobs  int               `json:"max_jobs"`    // 同时最多接几个活
 	JobMins  int               `json:"job_minutes"` // 单个活最长多少分钟
 	WebPort  int               `json:"web_port"`
@@ -84,7 +84,7 @@ func (d ConfigData) clone() (ConfigData, error) {
 	return n, err
 }
 
-const configSchema = 5
+const configSchema = 6
 
 func configPath() string { return filepath.Join(stateDir(), "config.json") }
 
@@ -92,7 +92,7 @@ func loadConfig() (*Config, error) { return loadConfigOpt(true) }
 
 // loadConfigOpt：create=false 时，没有设置文件也不新建、旧格式也不改写（安装前的检查用）。
 func loadConfigOpt(create bool) (*Config, error) {
-	cfg := &Config{ConfigData: ConfigData{Name: machineName(), Agents: []string{"codex", "claude"}, MaxJobs: 2, JobMins: 60, WebPort: 7788}}
+	cfg := &Config{ConfigData: ConfigData{Name: machineName(), Agents: allAgents, MaxJobs: 2, JobMins: 60, WebPort: 7788}}
 	home, _ := os.UserHomeDir()
 	cfg.WorkDir = filepath.Join(home, "HiveLAN", "jobs")
 	b, err := os.ReadFile(configPath())
@@ -174,18 +174,33 @@ func (c *Config) migrate() bool {
 	if c.Schema >= configSchema {
 		return false
 	}
-	c.Schema = configSchema
-	if c.Role == "helper" && c.MainID != "" {
-		c.Group, c.GroupVer = nil, 0
+	if c.Schema < 5 {
+		if c.Role == "helper" && c.MainID != "" {
+			c.Group, c.GroupVer = nil, 0
+		}
+		if c.Role != "main" {
+			c.Pair, c.Helpers = nil, nil
+		}
 	}
-	if c.Role != "main" {
-		c.Pair, c.Helpers = nil, nil
+	if c.Schema < 6 {
+		if len(c.Agents) == 2 && c.Agents[0] == "codex" && c.Agents[1] == "claude" { // 还是老的默认值：把新支持的 Antigravity 也打开
+			c.Agents = append([]string{}, allAgents...)
+		}
 	}
 	if c.Pair != nil && c.Pair.PairedID != "" {
 		c.Pair.Secret = "" // 老版本配好后没清掉的密钥
 	}
+	c.Schema = configSchema
 	return true
 }
+
+// 支持的 AI（自动挑选时按这个顺序）和它们的命令名。
+var (
+	allAgents = []string{"codex", "claude", "antigravity"}
+	agentCmd  = map[string]string{"codex": "codex", "claude": "claude", "antigravity": "agy"}
+)
+
+func knownAgent(name string) bool { _, ok := agentCmd[name]; return ok }
 
 func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
