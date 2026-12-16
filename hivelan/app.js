@@ -37,13 +37,17 @@ const short = (n) => String(n || "").replace(/^hivelan-/, "");
 // 给人看的名字：优先用系统设置里的电脑名（可以有中文），没有再用网络名
 const nameOf = (c) => (c && c.info && c.info.display) || short(c && c.name);
 const nameById = (id, fallback) => { const c = S && S.computers.find((x) => x.id === id); return c ? nameOf(c) : short(fallback); };
-const ST = { queued: "排队中", running: "进行中", canceling: "正在停止", done: "完成", failed: "失败", canceled: "已取消" };
+const ST = { queued: "排队中", running: "进行中", canceling: "正在停止", saving: "做完了，正在保存结果", done: "完成", failed: "失败", canceled: "已取消" };
 const AGN = { codex: "Codex", claude: "Claude", antigravity: "Antigravity" };
 const LOGIN_CMD = { claude: "claude", antigravity: "agy" }; // 只能在那台电脑上登录的 AI：在终端运行什么
 const ready = (a) => a.installed && a.allowed && a.logged_in === "yes";
 const autoOK = (a) => ready(a) && a.name !== "antigravity"; // 自动挑选只用这些（和后台同一套规则）；Antigravity 是实验支持，要明确指定
 const unsure = (a) => a.installed && a.allowed && a.logged_in === "unknown"; // 登录状态查不出来
 
+// 警告：结果还在保存（不要重派）和 AI 执行时有的操作没做，是两回事
+const warnLine = (j) => j.status === "saving"
+  ? html`<div class="hint">💾 任务已经做完，结果正在保存（自动重试）。<b>不要重新派这个活。</b></div>`
+  : html`<div class="err">⚠️ 已返回结果，但部分操作没有执行：${j.warning}</div>`;
 function toast(s) { const t = $("toast"); t.textContent = s; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 1800); }
 async function copy(s) { try { await navigator.clipboard.writeText(s); toast("已复制"); } catch { toast("复制不了，请手动选中复制"); } }
 function confetti() {
@@ -198,8 +202,8 @@ const waitedLong = () => P.created && Date.now() - new Date(P.created).getTime()
 function helperCount() { return groups().helpers.length; }
 function headline() {
   const n = helperCount(), hs = groups().helpers;
-  const stale = hs.filter((c) => c.bind === "revoked").length, stuck = hs.filter((c) => !c.member && c.bind !== "revoked").length;
-  if (stale) return { q: "有帮手要重新连接", s: `有 ${stale} 台的旧配对已经失效（恢复过旧设置？）。点下面「再加一台帮手电脑」，把它重新加一次就好。` };
+  const stale = hs.filter((c) => c.bind === "revoked" || c.bind === "verify").length, stuck = hs.filter((c) => !c.member && c.bind !== "revoked" && c.bind !== "verify").length;
+  if (stale) return { q: "有帮手要重新连接", s: `有 ${stale} 台要重新连接一次（旧配对失效了，或者是升级前重新加过、这版核对不了）。它先不接活，也不会被删掉：点下面「再加一台帮手电脑」，把它重新加一次就好。` };
   if (stuck) return { q: "帮手电脑都还在", s: `有 ${stuck} 台暂时核对不了权限，先不往它派活。不用重装，也不用重新加：通常是 ~/.hivelan 的权限被改了，修好后自动恢复。` };
   return n === 0
     ? { q: "让第一台电脑替你跑 agent 吗？", s: "把闲着的电脑叫来帮忙：你在这台说一句，它在那边干活。" }
@@ -257,7 +261,7 @@ function stepBody(k) {
       <div class="${t ? "on" : ""}">派一个小活过去：算 2 的 100 次方</div>
       <div class="${st === "running" || got ? "on" : ""}">「${nameById(P.paired.id, P.paired.name)}」的 ${AGN[t?.agent] || "AI"} 收到，开始干活</div>
       <div class="${got ? "on" : ""}">拿回结果${got ? "：" + (t.result || "").slice(0, 60) : ""}</div></div>
-      ${t && t.warning ? html`<div class="err">⚠️ 已返回结果，但部分操作没有执行：${t.warning}</div>` : ""}
+      ${t && t.warning ? warnLine(t) : ""}
       ${st === "wrong" ? html`<div class="err">它回了，但答案不对。可能是 AI 没登录好或出了错。</div>${retryButtons(t)}` : ""}
       ${st === "failed" ? html`<div class="err">没跑通：${t.error || "失败"}</div>${retryButtons(t)}` : ""}
       ${(st === "failed" || st === "wrong") && !t.unsure ? html`<div class="hint"><button class="link" data-act="backlogin">回到上一步，检查 AI 登录</button></div>` : ""}
@@ -405,7 +409,7 @@ async function loadJobs() {
         ${j.stale ? html`<div class="hint">那台电脑现在连不上，状态可能已经变了</div>` : ""}
         <div class="prompt">${j.request.prompt}</div>
         ${j.result ? html`<div class="res">${j.result}</div>` : ""}
-        ${j.warning ? html`<div class="err">⚠️ 已返回结果，但部分操作没有执行：${j.warning}</div>` : ""}
+        ${j.warning ? warnLine(j) : ""}
         <details data-key="${key}" data-path="${jobPath(j)}" ${openJobs.has(key) ? "open" : ""}><summary style="font-size:12px;font-weight:500">详情</summary><div class="jd"></div></details></div>`;
     })}`);
     box.querySelectorAll("details[data-key]").forEach((d) => {
@@ -418,7 +422,7 @@ async function loadDetail(d) {
   const out = d.querySelector(".jd");
   try {
     const j = await api(d.dataset.path);
-    put(out, html`${j.warning ? html`<div class="err">⚠️ 已返回结果，但部分操作没有执行：${j.warning}</div>` : ""}${j.result ? html`<b>结果</b><pre>${j.result}</pre>` : ""}${j.changes ? html`<b>改动的文件（在那台电脑上）</b><pre>${j.changes}</pre>` : ""}
+    put(out, html`${j.warning ? warnLine(j) : ""}${j.result ? html`<b>结果</b><pre>${j.result}</pre>` : ""}${j.changes ? html`<b>改动的文件（在那台电脑上）</b><pre>${j.changes}</pre>` : ""}
       <b>日志（最后几十行）</b><pre>${j.log_tail || "（空）"}</pre><div class="hint">工作文件夹：${j.work_dir}${j.head ? " · 版本 " + j.head.slice(0, 10) : ""}</div>`);
   } catch (e) { put(out, html`<div class="err">${e.message}</div>`); }
 }
@@ -455,85 +459,84 @@ function renderForm() {
   $("ver").textContent = S.version + (S.build ? "（" + String(S.build).slice(0, 12) + "）" : ""); // 内测时一眼看出是不是同一个版本
 }
 // 正在派、还没确认的手动派活：本标签页只记编号和内容的摘要（不存任务原文和地址），刷新后再派同样的内容仍用同一个编号（不会派两遍）
-// 存在 localStorage（关掉网页、让 AI 重新打开也还在）；sessionStorage 里上一版留下的也接过来
-let pendingReq = JSON.parse(localStorage.getItem("hivelan_pending") || sessionStorage.getItem("hivelan_pending") || "null");
-sessionStorage.removeItem("hivelan_pending");
-if (pendingReq && (!pendingReq.h || !pendingReq.id)) pendingReq = null; // 老版本存过原文：丢掉
-if (pendingReq) pendingReq.unsure = true; // 网页重新打开时还留着的：不知道那边收没收到，一律先确认（包括上一版留下的）
-const savePending = () => { pendingReq ? localStorage.setItem("hivelan_pending", JSON.stringify(pendingReq)) : localStorage.removeItem("hivelan_pending"); showPend(); };
-let fBusy = false; // 派活/确认/放弃 同时只做一件
+// 待确认的手动派活：后台记着网页派过、还没确认的编号（S.unconfirmed：多开网页、关掉再开都一样）；
+// 浏览器只多记"刚要发、后台可能还没收到"的编号，按编号分开存，每个网页只删自己确认过的那个
+const PK = "hivelan_pending2";
+function pendAll() { try { const m = JSON.parse(localStorage.getItem(PK) || "{}"); return m && typeof m === "object" && !Array.isArray(m) ? m : {}; } catch { return {}; } }
+function pendPut(id, v) { const m = pendAll(); if (v) m[id] = v; else delete m[id]; try { localStorage.setItem(PK, JSON.stringify(m)); return true; } catch { return false; } }
+try { // 上一版的记录接过来，一律先确认
+  for (const st of [localStorage, sessionStorage]) { const o = JSON.parse(st.getItem("hivelan_pending") || "null"); if (o && o.id && o.h) pendPut(o.id, { h: o.h }); st.removeItem("hivelan_pending"); }
+} catch {}
+let fBusy = false, pendNote = "";
+const pendIds = () => [...new Set([...Object.keys(pendAll()), ...((S && S.unconfirmed) || [])])];
 function showPend() {
-  const u = !!(pendingReq && pendingReq.unsure);
-  $("pend").hidden = !u;
-  $("fsubmit").hidden = u; // 说不准时只有一个主按钮「帮我确认」
+  const ids = pendIds();
+  $("pend").hidden = !ids.length && !pendNote;
+  $("fsubmit").hidden = !!ids.length; // 有没确认的：只有一个主按钮「帮我确认」
+  $("pendCheck").hidden = $("fdiscard").hidden = !ids.length;
+  $("pendMsg").textContent = pendNote || (ids.length > 1 ? `有 ${ids.length} 个活还没确认派出去没有，可能已经在那台电脑上运行。` : "上一个活还没确认，可能已经在那台电脑上运行。");
   for (const id of ["fsubmit", "fdiscard", "pendCheck"]) $(id).disabled = fBusy;
 }
-savePending();
+window.addEventListener("storage", showPend); // 别的网页改了：马上跟着变
 async function digest(s) {
   const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
   return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 const credRe = /^(https?|ssh):\/\/[^\/@\s]*:[^\/@\s]*@|^https?:\/\/[^\/@\s]+@/i;
-$("f").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  if (fBusy) return;
-  if (pendingReq && pendingReq.unsure) { $("pendCheck").click(); return; } // 上一个还说不准：先确认，不派新的
-  fBusy = true; showPend(); // 第一个 await 之前就锁住
-  try { await submitForm(); } finally { fBusy = false; savePending(); }
-});
 const formNow = () => ({ computer: $("computer").value, agent: $("agent").value, prompt: $("prompt").value,
   mode: $("review").checked ? "review" : "task", repo: $("repo").value.trim(), commit: $("commit").value.trim(), project: $("project").value.trim() });
 function clearForm() { for (const id of ["prompt", "repo", "commit", "project"]) $(id).value = ""; $("review").checked = false; }
+$("f").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (fBusy) return;
+  if (pendIds().length) { $("pendCheck").click(); return; } // 上一个还没确认：先确认，不派新的
+  fBusy = true; pendNote = ""; showPend(); // 第一个 await 之前就锁住
+  try { await submitForm(); } finally { fBusy = false; showPend(); }
+});
 async function submitForm() {
   $("ferr").textContent = "";
-  const body = { computer: $("computer").value, agent: $("agent").value, prompt: $("prompt").value,
-    mode: $("review").checked ? "review" : "task", repo: $("repo").value.trim(), commit: $("commit").value.trim(), project: $("project").value.trim() };
+  const body = formNow();
   if (credRe.test(body.repo)) { $("ferr").textContent = "仓库地址里带了账号或口令：去掉它们，用 https://github.com/… 这样的地址"; return; }
   const sig = JSON.stringify(body), h = await digest(sig);
-  if (!pendingReq || pendingReq.h !== h) pendingReq = { h, id: "web-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) };
-  const wasUnsure = !!pendingReq.unsure, myId = pendingReq.id;
-  pendingReq.sent = true; // 发之前就记下"发过"：回执回来之前刷新网页，也知道要先确认，不会换编号
-  localStorage.setItem("hivelan_pending", JSON.stringify(pendingReq));
-  const mine = () => pendingReq && pendingReq.id === myId; // 回执只处理自己这个编号（期间用户可能放弃了）
+  const id = "web-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  if (!pendPut(id, { h })) { $("ferr").textContent = "浏览器存不下待确认记录（存储满了或被关掉了）：先让你的 AI 派活，网页手动派活暂时不能用"; return; }
   try {
-    const r = await post("/api/dispatch", { ...body, request_id: myId });
+    const r = await post("/api/dispatch", { ...body, request_id: id });
     if (!r || !r.id) { const e = new Error("没收到完整的回执：这个活可能已经派出去了。点「帮我确认」"); e.uncertain = true; throw e; }
-    if (mine()) pendingReq = null;
+    pendPut(id, null);
     if (JSON.stringify(formNow()) === sig) clearForm(); // 用户在等回执时又改了表单：不清掉新写的
     toast("派出去了"); refreshJobs();
   } catch (err) {
     $("ferr").textContent = err.message;
-    if (!mine()) {
-      // 用户已经放弃了这个编号：不再改
-    } else if (err.uncertain || !err.status || err.status >= 500 || wasUnsure) {
-      // 说不准派出去没有（或者以前就说不准）：保留同一个编号，再点只会查/补同一个活，不会派第二个。
-      // 一旦说不准，之后任何失败（比如赶上升级维护）都不能证明第一次没执行：只有成功、查明没派出去、或用户自己放弃才清掉
-      pendingReq.unsure = true;
-    } else if (err.status === 400 || err.status === 409) {
-      pendingReq = null; // 第一次就被明确拒绝：没派出去，编号不用留
-    }
+    if (!err.uncertain && err.status && err.status < 500) pendPut(id, null); // 明确拒绝：没派出去
   }
 }
-$("fdiscard").addEventListener("click", () => {
-  if (fBusy || !confirm("不等上一个活的确认了？如果它其实已经派出去了，那边会照样做完；接下来派的会是一个新活。")) return;
-  pendingReq = null; savePending(); $("ferr").textContent = ""; $("pendMsg").textContent = "上一个活还没确认，可能已经在那台电脑上运行。";
+$("fdiscard").addEventListener("click", async () => {
+  const id = pendIds()[0];
+  if (fBusy || !id || !confirm("不等这个活的确认了？如果它其实已经派出去了，那边会照样做完；之后派的会是新活。")) return;
+  fBusy = true; showPend();
+  try { await post("/api/requests/" + encodeURIComponent(id) + "/abandon"); pendPut(id, null); pendNote = ""; }
+  catch (err) { pendNote = "没放弃成功：" + err.message; }
+  finally { fBusy = false; await refresh(); showPend(); }
 });
 // 「帮我确认」：只凭编号问一下上一个活派出去没有，不用重新输入内容
 $("pendCheck").addEventListener("click", async () => {
-  if (fBusy || !pendingReq) return;
-  const myId = pendingReq.id, h = pendingReq.h, say = (t) => { $("pendMsg").textContent = t; };
-  fBusy = true; showPend(); say("正在确认…");
+  const id = pendIds()[0];
+  if (fBusy || !id) return;
+  const mine = pendAll()[id];
+  fBusy = true; pendNote = "正在确认…"; showPend();
   try {
-    const r = await post("/api/requests/" + encodeURIComponent(myId) + "/confirm");
-    if (!pendingReq || pendingReq.id !== myId) return;
+    const r = await post("/api/requests/" + encodeURIComponent(id) + "/confirm");
     if (r.state === "sent") {
-      pendingReq = null; say("上一个活还没确认，可能已经在那台电脑上运行。"); toast("确认了：上一个活已经派出去了，在下面「最近的活」里"); refreshJobs();
-      if ((await digest(JSON.stringify(formNow()))) === h) clearForm(); // 表单还是那个活：清掉，免得再点一次又派
-    } else if (r.state === "not_sent") { pendingReq = null; $("ferr").textContent = "确认了：上一个活没有派出去。需要的话再点「派出去」。"; }
-    else say((r.state === "conflict" ? "" : "还确认不了：") + (r.error || "过一会儿再点「帮我确认」"));
-  } catch (err) { say("还确认不了：" + err.message); }
-  finally { fBusy = false; savePending(); }
+      pendPut(id, null); pendNote = ""; toast("确认了：这个活已经派出去了，在下面「最近的活」里"); refreshJobs();
+      if (mine && mine.h) { const snap = JSON.stringify(formNow()); if ((await digest(snap)) === mine.h && JSON.stringify(formNow()) === snap) clearForm(); }
+    } else if (r.state === "not_sent") { pendPut(id, null); pendNote = ""; toast("确认了：这个活没有派出去"); $("ferr").textContent = "确认了：上一个活没有派出去。需要的话再派一次。"; }
+    else if (r.state === "conflict") pendNote = r.error + "（点「不等了」继续）";
+    else pendNote = "还确认不了：" + (r.error || "过一会儿再点「帮我确认」");
+  } catch (err) { pendNote = "还确认不了：" + err.message; }
+  finally { fBusy = false; await refresh(); showPend(); }
 });
+showPend();
 $("pauseBtn").addEventListener("click", () => post("/api/pause", { paused: !$("pauseBtn").dataset.paused }).then(refresh, (e) => toast(e.message)));
 const skillSay = () => `帮我修好 HiveLAN 的说明书：从 ${(O && O.repo) || "HiveLAN 的仓库"} 取 SKILL.md，放到 ~/.claude/skills/hivelan/ 和 ~/.agents/skills/hivelan/ 里（只放说明书，不要重装 HiveLAN）`;
 // ---------- 高级设置：每一项"一句话说明 + 一个开关/按钮"，打开后是"跟着做"清单，做完的自动打勾 ----------
@@ -595,7 +598,7 @@ function renderAdv() {
       html`<button class="sw ${S.mesh ? "on" : ""}" data-act="mesh" title="${S.mesh ? "关掉" : "打开"}"></button>`,
       html``)}
     ${meshErr ? html`<div class="err" style="margin:6px 0 0 4px">${meshErr}</div>` : ""}
-    ${S.mesh || S.group_pending ? html`<div class="sub2" style="margin:6px 0 0 4px">${S.group_pending ? `还有 ${S.group_pending} 台帮手没同步这个设置（不在线的上线后自动同步）。` : "已同步到所有帮手。"}${S.mesh ? " 开着时，每台帮手每天要能联系上这台一次，否则它们之间自动停止互派。" : ""}</div>` : ""}`);
+    ${S.mesh || S.group_pending ? html`<div class="sub2" style="margin:6px 0 0 4px">${S.group_pending ? (S.mesh ? `还有 ${S.group_pending} 台帮手没同步这个设置（不在线的上线后自动同步）。` : `还有 ${S.group_pending} 台帮手还没收到"关掉"（它们之间可能仍能互派，最多 24 小时）；上线后自动补发。`) : "已同步到所有帮手。"}${S.mesh ? " 开着时，每台帮手每天要能联系上这台一次，否则它们之间自动停止互派。" : ""}</div>` : ""}`);
 }
 $("paddBtn").addEventListener("click", async () => {
   $("perr").textContent = "";
@@ -640,7 +643,7 @@ document.addEventListener("click", async (e) => {
     }
     if (d.act === "cancelJob") { const r = await post(d.path + "/cancel"); if (!r.ok) toast(r.message || "没能取消"); refreshJobs(); }
     if (d.act === "removeHelper" && confirm(`把「${d.name}」移出帮手？以后不再往它派新的活。\n\n注意：它上面正在跑的活不会自动停，移除后这里也看不到了。要停的话，先在「最近的活」里点取消，再移除。`)) { await post("/api/helpers/remove", { id: d.id, sid: d.sid || "" }); refresh(); }
-    if (d.act === "unpair" && confirm("解除配对？这台会马上停止接指挥电脑的活。")) { await post("/api/unpair"); refresh(); }
+    if (d.act === "unpair" && confirm("解除配对？这台会马上停止接指挥电脑的活。")) { await post("/api/unpair", { main_id: S.main_id || "", sid: S.bound_sid || "" }); refresh(); }
     if (d.act === "recheck") {
       t.disabled = true;
       try { await post("/api/recheck", { id: d.id || "" }); recheckAt = new Date().toLocaleTimeString(); toast("已请它重新检测，几秒后更新"); }
@@ -681,7 +684,7 @@ async function refresh1() {
   if (seq !== writeSeq) return; // 查询期间改过东西：这次的结果可能是旧的，等下一轮
   S = s2; if (p2) P = p2;
   await autoActions();
-  renderAll();
+  renderAll(); showPend();
 }
 new ResizeObserver(() => S && renderTopo()).observe($("topo"));
 refresh(); refreshJobs();

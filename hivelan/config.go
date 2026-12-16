@@ -88,7 +88,8 @@ type ConfigData struct {
 type Config struct {
 	ConfigData
 	mu          sync.Mutex
-	maintenance bool // 只在本次后台运行期间生效
+	maintenance bool   // 只在本次后台运行期间生效
+	unpairing   string // 帮手：用户要解除的配对（"指挥电脑 配对编号"），记录还没存上：先停止接活，后台继续重试
 }
 
 func (d ConfigData) clone() (ConfigData, error) {
@@ -297,8 +298,8 @@ func (c *Config) canAcceptFrom(id string) bool {
 
 // 接活占位时一直持有设置锁，解除配对和接单就有了明确的先后顺序。
 func (c *Config) canAcceptLocked(id string) bool {
-	if id == "" || c.Role != "helper" || c.MainID == "" || c.BoundSID == "" || c.PairPending || unpairedBefore(c.MainID, c.BoundSID) {
-		return false // 解除过的配对（恢复了更早的设置）不再接活
+	if id == "" || !c.bindLiveLocked() {
+		return false // 解除过的配对（恢复了更早的设置）、说不准的、还在等确认的：都不接活
 	}
 	return id == c.MainID || (c.meshLive() && inList(c.Group, id))
 }
@@ -312,7 +313,7 @@ func (c *Config) canDispatchTo(id string) bool {
 		return false
 	case c.Role == "main":
 		return inList(c.Helpers, id) && !helperRevoked(id, sidOfList(c.Helpers, id))
-	case c.Role == "helper" && c.MainID != "" && !c.PairPending:
+	case c.bindLiveLocked():
 		return c.meshLive() && inList(c.Group, id)
 	}
 	return false
@@ -343,7 +344,13 @@ func resetHelper(c *ConfigData) {
 func (c *Config) isMainOf(id string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return id != "" && c.Role == "helper" && c.MainID == id && !c.PairPending
+	return id != "" && c.MainID == id && c.bindLiveLocked()
+}
+
+// bindLiveLocked（帮手，调用方持锁）：这次配对现在确定有效吗。接活、互派、收名单、登录代传都看它。
+func (c *Config) bindLiveLocked() bool {
+	return c.Role == "helper" && c.MainID != "" && c.BoundSID != "" && !c.PairPending &&
+		c.unpairing != c.MainID+" "+c.BoundSID && unpairState(c.MainID, c.BoundSID) == bindOK
 }
 
 func (c *Config) projectDir(name string) (string, bool) {

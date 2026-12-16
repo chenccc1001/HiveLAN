@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -74,26 +75,31 @@ func TestLegacyWildcardBlocksOlderSID(t *testing.T) {
 	}
 }
 
-// round11 P0-3：那台现在查不到，但请求刚发出去不久（可能还在路上）：不能说"没派出去"。
-func TestConfirmNotSentOnlyAfterLate(t *testing.T) {
+// round11/12 P0-3：查不到时先请对方记下作废，确认过才说"没派出去"；那台连不上就说不准；冲突是终态。
+func TestConfirmNeverGuesses(t *testing.T) {
 	t.Setenv("HIVELAN_HOME", t.TempDir())
 	cfg := tcfg(ConfigData{Name: "m", Role: "main", Projects: map[string]string{}, Helpers: []TrustedDevice{{ID: "HLPA", SID: "s1"}}})
 	d := newDaemon(cfg, NewNode(cfg), NewJobRunner(cfg))
-	rec := sentRec{Computer: "HLPA", Agent: "codex", Sum: "x", Body: "y", At: time.Now(), Tried: time.Now(), From: d.node.Status().SelfID}
+	rec := sentRec{Computer: "HLPA", Agent: "codex", Sum: "x", Body: "y", At: time.Now().Add(-time.Hour), From: d.node.Status().SelfID}
 	d.keepSent("R", rec)
-	// 这里查不到那台（不在线）：说不准
 	if out, _ := d.confirmRequest(context.Background(), "R"); out["state"] != "uncertain" {
-		t.Fatalf("应说不准：%v", out)
+		t.Fatalf("那台不在线：应说不准：%v", out)
 	}
 	rec.Conflict = true
 	d.keepSent("R", rec)
 	if out, _ := d.confirmRequest(context.Background(), "R"); out["state"] != "conflict" {
 		t.Fatalf("冲突是终态：%v", out)
 	}
-	// 老记录（没有身份）：不能说没派出去
 	d.keepSent("R2", sentRec{Computer: "HLPA", Agent: "codex", Sum: "x", At: time.Now().Add(-time.Hour)})
 	if out, _ := d.confirmRequest(context.Background(), "R2"); out["state"] != "uncertain" {
-		t.Fatalf("老记录应说不准：%v", out)
+		t.Fatalf("老记录（没有身份）应说不准：%v", out)
+	}
+	// 这里没有记录：记下作废再说没派出去；迟到的同编号请求被拒绝
+	if out, _ := d.confirmRequest(context.Background(), "web-late"); out["state"] != "not_sent" {
+		t.Fatalf("没有记录：%v", out)
+	}
+	if _, err := d.dispatch(context.Background(), DispatchRequest{Computer: "HLPA", JobRequest: JobRequest{Agent: "codex", Prompt: "p", RequestID: "web-late"}}); err == nil || !strings.Contains(err.Error(), "作废") {
+		t.Fatalf("确认过没派出去的编号，迟到的请求要拒绝：%v", err)
 	}
 }
 

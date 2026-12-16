@@ -87,6 +87,11 @@ func requestKey(from, id string) string { return from + "\x00" + id }
 // 正常接单仍用旧版的任务编号。只有启动 AI 之前的短暂预留带前缀。
 const reservedPrefix = "reserved:"
 
+// voidMark：派活方确认过"这个编号没收到、以后也不收"。迟到的同编号请求一律拒绝。
+const voidMark = "void"
+
+var errVoided = errors.New("这个编号已经确认作废（当时没收到），不会再接：换一个新的编号再派")
+
 func (r *JobRunner) saveIndex() error {
 	b, err := json.Marshal(r.requests)
 	if err != nil {
@@ -117,6 +122,12 @@ func (r *JobRunner) load() {
 	indexed := map[string]string{}
 	changed := false
 	for k, value := range r.requests {
+		if value == voidMark {
+			if owner, rid, ok := strings.Cut(k, "\x00"); !ok || owner == "" || !reqIDRe.MatchString(rid) {
+				r.indexErr = errors.New("任务编号表有冲突")
+			}
+			continue
+		}
 		id, reserved := strings.CutPrefix(value, reservedPrefix)
 		owner, rid, ok := strings.Cut(k, "\x00")
 		if !ok || owner == "" || !reqIDRe.MatchString(rid) || !reqIDRe.MatchString(id) || indexed[id] != "" {
@@ -307,6 +318,9 @@ func (r *JobRunner) lookupLocked(owner, rid string) (Job, bool, error) {
 	if !ok {
 		return Job{}, false, nil
 	}
+	if id == voidMark {
+		return Job{}, false, errVoided
+	}
 	j := r.jobs[id]
 	var saved Job
 	b, err = os.ReadFile(filepath.Join(r.dir, id+".json"))
@@ -315,6 +329,33 @@ func (r *JobRunner) lookupLocked(owner, rid string) (Job, bool, error) {
 		return Job{}, false, errors.New("这个活的记录坏了，不会重复做")
 	}
 	return *j, true, nil
+}
+
+// VoidRequest：派活方问"没收到的话，以后也别收了"。和接单在同一把锁里：
+// 已经接了就返回那个活（got=true）；没接就记下作废（以后同编号的迟到请求一律拒绝），返回 got=false。
+func (r *JobRunner) VoidRequest(owner, rid string) (Job, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.cfg.mu.Lock()
+	maint := r.cfg.maintenance
+	r.cfg.mu.Unlock()
+	if maint {
+		return Job{}, false, errMaintenance
+	}
+	j, got, err := r.lookupLocked(owner, rid)
+	switch {
+	case errors.Is(err, errVoided):
+		return Job{}, false, nil
+	case err != nil || got:
+		return j, got, err
+	}
+	key := requestKey(owner, rid)
+	r.requests[key] = voidMark
+	if err := r.saveIndex(); err != nil {
+		delete(r.requests, key)
+		return Job{}, false, errors.New("记不下作废（磁盘满了？）：" + err.Error())
+	}
+	return Job{}, false, nil
 }
 
 // 预留时持锁，任务文件写好才算接单。落盘失败且尚未启动 AI 时可以撤回预留。

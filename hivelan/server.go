@@ -53,6 +53,8 @@ type Daemon struct {
 	expiredAt   time.Time                       // 指挥电脑：上一个邀请过期作废的时间（网页据此说明"邀请过期了"）
 	testMu      sync.Mutex                      // 试跑一次只处理一个请求
 	meshBlocked atomic.Bool                     // 用户关了互派（或发现旧授权）：这次运行里不再下发"开着"，存没存上都一样
+	bindMu      sync.Mutex                      // 加帮手（握手完成）和移除帮手：一次只做一件，记录和设置的先后不会交错
+	meshMu      sync.Mutex                      // 开关互派、自动关闭、重试保存：一次只做一件
 	closeVer    atomic.Int64                    // 关闭名单用的版本号（比这里和已知帮手的都高）：设置存不上时也能让帮手收下
 	chal        map[string]pairChal             // 帮手：配对握手进行到一半的
 	pairFails   map[string]int                  // 帮手：每台电脑配对校验错了几次
@@ -205,6 +207,17 @@ func (d *Daemon) peerHandler() http.Handler {
 		writeJSON(w, 200, d.jobs.List(callerOf(r).ID, 30))
 	})
 	mux.HandleFunc("GET /peer/requests/{rid}", d.requestHandler)
+	mux.HandleFunc("POST /peer/requests/{rid}/void", func(w http.ResponseWriter, r *http.Request) {
+		j, got, err := d.jobs.VoidRequest(callerOf(r).ID, r.PathValue("rid"))
+		switch {
+		case err != nil:
+			writeJSON(w, 503, map[string]any{"uncertain": true, "error": err.Error()})
+		case got:
+			writeJSON(w, 200, j)
+		default:
+			writeJSON(w, 200, map[string]bool{"voided": true})
+		}
+	})
 	mux.HandleFunc("GET /peer/jobs/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if j, ok := d.jobs.Get(r.PathValue("id"), callerOf(r).ID, true); ok {
 			writeJSON(w, 200, j)
@@ -259,6 +272,8 @@ func (d *Daemon) peerHandler() http.Handler {
 func (d *Daemon) requestHandler(w http.ResponseWriter, r *http.Request) {
 	j, ok, err := d.jobs.LookupRequest(callerOf(r).ID, r.PathValue("rid"))
 	switch {
+	case errors.Is(err, errVoided):
+		writeJSON(w, 404, map[string]bool{"never_received": true, "voided": true})
 	case err != nil:
 		writeJSON(w, 503, map[string]any{"uncertain": true, "error": err.Error()})
 	case !ok:
@@ -296,7 +311,7 @@ func (d *Daemon) computers() []Computer {
 		c := Computer{ID: p.ID, Name: p.Name, Online: p.Online, Stale: p.Stale, Info: p.Info, Error: p.Error,
 			LatencyMs: p.LatencyMs, Member: d.cfg.canDispatchTo(p.ID), Updated: p.Updated}
 		if st.Role == "main" && inList(st.Helpers, p.ID) {
-			c.Bind = [...]string{bindOK: "ok", bindRevoked: "revoked", bindUnknown: "unknown"}[helperState(p.ID, sidOf(st.Helpers, p.ID))]
+			c.Bind = [...]string{bindOK: "ok", bindRevoked: "revoked", bindUnknown: "unknown", bindVerify: "verify"}[helperState(p.ID, sidOf(st.Helpers, p.ID))]
 		}
 		out = append(out, c)
 	}
@@ -432,11 +447,9 @@ type sentRec struct {
 	From     string    `json:"from,omitempty"`     // 派出时本机的稳定编号：身份换过就不能按新身份去问"收到过没有"
 	Body     string    `json:"body,omitempty"`     // 真正发出去的内容摘要（不含目标）：查单时核对那台电脑上的活是不是这一个
 	Conflict bool      `json:"conflict,omitempty"` // 那台电脑上这个编号对应的是别的活：以后同编号一律拒绝
-	Tried    time.Time `json:"tried,omitempty"`    // 最后一次真的发出去的时间：之后几分钟内那台"查不到"不算数（请求可能还在路上）
+	Void     bool      `json:"void,omitempty"`     // 确认过没派出去，而且那台也记下了作废：这个编号以后不能再用
+	Gone     bool      `json:"gone,omitempty"`     // 网页上点了"不等了"：不再提醒确认（活如果其实派出去了，照样做完）
 }
-
-// lateFor：发出去之后这么久，那台还查不到，才算确定没收到（请求超时 20 秒，留足余量）。
-const lateFor = 3 * time.Minute
 
 // computerKey：摘要里的目标。没写和 auto 是一回事（MCP 省略时为空，CLI 和网页写 auto）。
 func computerKey(c string) string {
@@ -505,6 +518,9 @@ func (d *Daemon) dispatch(ctx context.Context, req DispatchRequest) (Job, error)
 		if rec.Conflict {
 			return Job{}, errors.New("这个 request_id 在那台电脑上对应的是另一个活：换一个新的编号再派")
 		}
+		if rec.Void {
+			return Job{}, errors.New("这个 request_id 已经确认过没派出去、已经作废：换一个新的编号再派")
+		}
 		if rec.Sum == "" && rec.JobID == "" { // 老版本留下的记录：确认不了内容，不能把新内容发出去
 			return Job{}, errors.New("这个 request_id 是老版本留下的，确认不了当时派的是什么：先在网页「最近的活」里看看原来那个活，确实没派出去再换一个新编号")
 		}
@@ -512,7 +528,7 @@ func (d *Daemon) dispatch(ctx context.Context, req DispatchRequest) (Job, error)
 		if computerKey(req.Computer) == "auto" { // 上一版的摘要把"没写"和 auto 当成两样：两种都认
 			alt.Computer = map[bool]string{true: "auto", false: ""}[strings.TrimSpace(req.Computer) == ""]
 		}
-		if rec.Sum != "" && rec.Sum != sum && rec.Sum != reqSumV1(req) && rec.Sum != reqSumOld(alt) && rec.Sum != reqSumV1(alt) { // v0.6 的摘要少一项，也认
+		if rec.Sum != "" && rec.Sum != sum && rec.Sum != reqSumV1(req) && rec.Sum != reqSumOld(req) && rec.Sum != reqSumOld(alt) && rec.Sum != reqSumV1(alt) { // v0.6 的摘要少一项，也认
 			return Job{}, errors.New("这个 request_id 已经用在内容或目标不同的活上了：换一个新的编号")
 		}
 		if rec.JobID != "" { // 已经派出去了：只查，不重发（查不到也不重发，免得那台丢了记录后再干一遍）
@@ -560,13 +576,13 @@ func (d *Daemon) dispatch(ctx context.Context, req DispatchRequest) (Job, error)
 			}
 		}
 	}
-	if req.RequestID != "" {
-		rec.Tried = time.Now()
+	j, err := d.submitTo(ctx, rec.Computer, req)
+	if err != nil && !errors.Is(err, errMaybeSent) && strings.HasPrefix(req.RequestID, "web-") && rec.JobID == "" {
+		rec.Gone = true // 网页派的、被明确拒绝：没派出去，不用再提醒确认
 		if e := d.rememberSent(req.RequestID, rec); e != nil {
 			d.keepSent(req.RequestID, rec)
 		}
 	}
-	j, err := d.submitTo(ctx, rec.Computer, req)
 	if err == nil && req.RequestID != "" {
 		rec.JobID = j.ID
 		if e := d.rememberSent(req.RequestID, rec); e != nil {
@@ -594,12 +610,9 @@ func (d *Daemon) checkSent(ctx context.Context, rid string, rec sentRec) (Job, b
 	var got bool
 	var err error
 	if rec.Computer == "local" {
-		j, got, err = d.jobs.LookupRequest(d.selfCaller().ID, rid)
-		if err == nil && got {
-			j.ComputerID = "local"
-		}
+		j, got, err = d.localAsk(rid, false)
 	} else {
-		j, got, err = d.lookupRequest(ctx, rec.Computer, rid)
+		j, got, err = d.askPeer(ctx, rec.Computer, rid, false)
 	}
 	switch {
 	case err != nil:
@@ -611,10 +624,7 @@ func (d *Daemon) checkSent(ctx context.Context, rid string, rec sentRec) (Job, b
 	case rec.Body == "":
 		return Job{}, false, fmt.Errorf("那台电脑收到过这个编号，但这里的老记录核对不了内容：请在「最近的活」里看编号 %s%w", j.ID, errMaybeSent)
 	case bodySum(j.Req) != rec.Body:
-		rec.Conflict = true
-		if e := d.rememberSent(rid, rec); e != nil {
-			d.keepSent(rid, rec)
-		}
+		d.markConflict(rid, rec)
 		return Job{}, false, errors.New("这个 request_id 在那台电脑上对应的是另一个活：换一个新的编号再派")
 	}
 	rec.JobID = j.ID
@@ -626,12 +636,16 @@ func (d *Daemon) checkSent(ctx context.Context, rid string, rec sentRec) (Job, b
 }
 
 // confirmRequest（网页「帮我确认」）：只凭编号确认上一次派活，不需要再输一遍原文。
-// state：sent（派出去了，附上那个活）/ not_sent（确定没派出去，可以重新派）/ uncertain（还说不准）。
+// state：sent（派出去了，附上那个活）/ not_sent（确定没派出去：两边都记下了作废，迟到的请求也不会再被接）/
+// conflict（这个编号对应的是别的活）/ uncertain（还说不准，保留编号，过一会儿再确认）。
 func (d *Daemon) confirmRequest(ctx context.Context, rid string) (map[string]any, error) {
+	unsure := func(msg string) (map[string]any, error) {
+		return map[string]any{"state": "uncertain", "error": msg}, nil
+	}
 	d.mu.Lock()
 	if d.sending[rid] {
 		d.mu.Unlock()
-		return map[string]any{"state": "uncertain", "error": "还在派，等几秒再确认"}, nil
+		return unsure("还在派，等几秒再确认")
 	}
 	rec, ok := d.sentTo[rid]
 	d.sending[rid] = true
@@ -639,41 +653,148 @@ func (d *Daemon) confirmRequest(ctx context.Context, rid string) (map[string]any
 	defer func() { d.mu.Lock(); delete(d.sending, rid); d.mu.Unlock() }()
 	if !ok {
 		if sentDamaged() { // 记录坏过：可能是坏掉之前派的
-			return map[string]any{"state": "uncertain", "error": "这台的派活记录坏过，确认不了：请在「最近的活」里看看有没有这个活"}, nil
+			return unsure("这台的派活记录坏过，确认不了：请在「最近的活」里看看有没有这个活")
 		}
-		return map[string]any{"state": "not_sent"}, nil // 先记下再发：这里没有记录，就是根本没发出去
+		// 这里没有记录：要么根本没发，要么请求刚到、还没读完。先记下作废，迟到的那个请求会被拒绝，就不会派两遍
+		v := sentRec{Void: true, At: time.Now(), From: d.node.Status().SelfID}
+		if err := d.rememberSent(rid, v); err != nil {
+			return unsure("记不下确认结果（磁盘满了？）：" + err.Error())
+		}
+		return map[string]any{"state": "not_sent"}, nil
 	}
-	if rec.Conflict {
+	switch {
+	case rec.Conflict:
 		return map[string]any{"state": "conflict", "error": "这个编号在那台电脑上对应的是另一个活：上一个活没有用这个编号派出去"}, nil
-	}
-	if rec.JobID != "" && rec.Body == "" {
-		return map[string]any{"state": "uncertain", "error": "这是老版本留下的记录（编号 " + rec.JobID + "），核对不了内容：请在「最近的活」里看看是不是这个活"}, nil
-	}
-	if rec.JobID != "" {
+	case rec.Void:
+		return map[string]any{"state": "not_sent"}, nil
+	case rec.JobID != "":
 		j, err := d.job(ctx, rec.Computer, rec.JobID)
 		if err != nil {
-			return map[string]any{"state": "uncertain", "error": "已经派出去了（编号 " + rec.JobID + "），现在查不到进度：" + err.Error()}, nil
+			return unsure("已经派出去了（编号 " + rec.JobID + "），现在查不到进度：" + err.Error())
 		}
-		return map[string]any{"state": "sent", "job": j}, nil
+		return d.sentOrConflict(rid, rec, j)
+	case rec.From != d.node.Status().SelfID && rec.Computer != "local":
+		return unsure("这条派活记录核对不了身份（这台电脑的联网身份换过，或者是老版本的记录）：请在那台电脑的「最近的活」里核对")
 	}
-	j, got, err := d.checkSent(ctx, rid, rec)
+	// 问那台：收到了就给回那个活；没收到就请它记下作废（和接单在同一把锁里），以后同编号一律不接
+	var j Job
+	var got bool
+	var err error
+	if rec.Computer == "local" {
+		j, got, err = d.localAsk(rid, true)
+	} else {
+		j, got, err = d.askPeer(ctx, rec.Computer, rid, true)
+	}
 	switch {
-	case errors.Is(err, errMaybeSent):
-		return map[string]any{"state": "uncertain", "error": strings.TrimSuffix(err.Error(), errMaybeSent.Error())}, nil
 	case err != nil:
-		return map[string]any{"state": "conflict", "error": err.Error()}, nil
+		return unsure("还确认不了上次派出去没有（" + err.Error() + "）：过一会儿再点「帮我确认」")
 	case got:
-		return map[string]any{"state": "sent", "job": j}, nil
-	case time.Since(rec.Tried) < lateFor || time.Since(rec.At) < lateFor:
-		// 那台现在查不到，但请求可能还在路上（它读完了、还没接下）：这时说"没派出去"会让用户再派一遍
-		return map[string]any{"state": "uncertain", "error": "那台电脑上暂时还查不到，可能还在路上：过两三分钟再点「帮我确认」"}, nil
+		return d.sentOrConflict(rid, rec, j)
+	}
+	rec.Void = true
+	if e := d.rememberSent(rid, rec); e != nil {
+		d.keepSent(rid, rec) // 那台已经记下作废：这里没存上也不会派两遍（同编号再发会被那台拒绝）
 	}
 	return map[string]any{"state": "not_sent"}, nil
 }
 
-// lookupRequest：问那台电脑"你收到过我这个 request_id 没有"。
-// 收到过：返回那个活；确定没收到过：got=false、err=nil；问不清楚（连不上、它的记录坏了、老版本不支持）：err。
-func (d *Daemon) lookupRequest(ctx context.Context, computer, rid string) (Job, bool, error) {
+// sentOrConflict：查到的活和这次派的是不是同一个（老记录没存内容摘要时说不准）。
+func (d *Daemon) sentOrConflict(rid string, rec sentRec, j Job) (map[string]any, error) {
+	switch {
+	case rec.Body == "":
+		return map[string]any{"state": "uncertain", "error": "这是老版本留下的记录（编号 " + j.ID + "），核对不了内容：请在「最近的活」里看看是不是这个活"}, nil
+	case bodySum(j.Req) != rec.Body || j.Req.RequestID != rid:
+		d.markConflict(rid, rec)
+		return map[string]any{"state": "conflict", "error": "这个编号在那台电脑上对应的是另一个活：上一个活没有用这个编号派出去"}, nil
+	}
+	if rec.JobID != j.ID {
+		rec.JobID = j.ID
+		if e := d.rememberSent(rid, rec); e != nil {
+			d.keepSent(rid, rec)
+		}
+	}
+	return map[string]any{"state": "sent", "job": j}, nil
+}
+
+func (d *Daemon) markConflict(rid string, rec sentRec) {
+	rec.Conflict = true
+	if e := d.rememberSent(rid, rec); e != nil {
+		d.keepSent(rid, rec)
+	}
+}
+
+// abandonRequest（网页「不等了」）：不再提醒确认这个编号。
+func (d *Daemon) abandonRequest(rid string) error {
+	d.mu.Lock()
+	rec, ok := d.sentTo[rid]
+	d.mu.Unlock()
+	if !ok {
+		rec = sentRec{Void: true, At: time.Now(), From: d.node.Status().SelfID}
+	}
+	rec.Gone = true
+	return d.rememberSent(rid, rec)
+}
+
+// unconfirmed：网页派的、还没确认派出去没有的活（网页据此显示「帮我确认」，多开几个网页、关掉再开都一样）。
+func (d *Daemon) unconfirmed() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	type it struct {
+		id string
+		at time.Time
+	}
+	var xs []it
+	for k, v := range d.sentTo {
+		if strings.HasPrefix(k, "web-") && v.JobID == "" && !v.Void && !v.Conflict && !v.Gone && !d.sending[k] {
+			xs = append(xs, it{k, v.At})
+		}
+	}
+	sort.Slice(xs, func(i, j int) bool { return xs[i].at.Before(xs[j].at) })
+	out := []string{}
+	for i, x := range xs {
+		if i >= 20 {
+			break
+		}
+		out = append(out, x.id)
+	}
+	return out
+}
+
+// localAsk：本机的活（帮手派给自己）。联网前后本机的身份可能不同：两个都查。
+func (d *Daemon) localAsk(rid string, void bool) (Job, bool, error) {
+	owners := []string{d.selfCaller().ID}
+	if owners[0] != "local" {
+		owners = append(owners, "local")
+	}
+	for _, o := range owners {
+		j, got, err := d.jobs.LookupRequest(o, rid)
+		if err != nil && !errors.Is(err, errVoided) {
+			return Job{}, false, err
+		}
+		if got {
+			j.ComputerID = "local"
+			return j, true, nil
+		}
+	}
+	if !void {
+		return Job{}, false, nil
+	}
+	for _, o := range owners {
+		j, got, err := d.jobs.VoidRequest(o, rid)
+		if err != nil {
+			return Job{}, false, err
+		}
+		if got {
+			j.ComputerID = "local"
+			return j, true, nil
+		}
+	}
+	return Job{}, false, nil
+}
+
+// askPeer：问那台电脑"你收到过我这个 request_id 没有"。void=true 时没收到就请它记下作废（以后同编号不接）。
+// 收到过：返回那个活；确定没收到过（void 时：已经作废）：got=false、err=nil；问不清楚（连不上、记录有问题、老版本不支持）：err。
+func (d *Daemon) askPeer(ctx context.Context, computer, rid string, void bool) (Job, bool, error) {
 	if !d.cfg.canDispatchTo(computer) {
 		return Job{}, false, errors.New("那台电脑现在不在你的组里")
 	}
@@ -681,7 +802,11 @@ func (d *Daemon) lookupRequest(ctx context.Context, computer, rid string) (Job, 
 	if err != nil || p.ID != computer || !p.Online {
 		return Job{}, false, errors.New("现在找不到那台电脑")
 	}
-	req, _ := http.NewRequestWithContext(ctx, "GET", "http://"+p.Addr+"/peer/requests/"+url.PathEscape(rid), nil)
+	method, path := "GET", "/peer/requests/"+url.PathEscape(rid)
+	if void {
+		method, path = "POST", path+"/void"
+	}
+	req, _ := http.NewRequestWithContext(ctx, method, "http://"+p.Addr+path, nil)
 	req.Header.Set("X-HiveLAN-Peer", "1")
 	resp, err := d.node.PeerClient(15 * time.Second).Do(req)
 	if err != nil {
@@ -692,6 +817,7 @@ func (d *Daemon) lookupRequest(ctx context.Context, computer, rid string) (Job, 
 	var v struct {
 		Job
 		NeverReceived bool `json:"never_received"`
+		Voided        bool `json:"voided"`
 	}
 	if rerr != nil || json.Unmarshal(body, &v) != nil {
 		return Job{}, false, errors.New(p.Name + " 的回答没收完整，说不清楚")
@@ -700,7 +826,9 @@ func (d *Daemon) lookupRequest(ctx context.Context, computer, rid string) (Job, 
 	case resp.StatusCode == 200 && jobIDRe.MatchString(v.ID) && v.Req.RequestID == rid:
 		v.Job.ComputerID, v.Job.Computer = p.ID, p.Name
 		return v.Job, true, nil
-	case resp.StatusCode == 404 && v.NeverReceived:
+	case void && resp.StatusCode == 200 && v.Voided:
+		return Job{}, false, nil
+	case !void && resp.StatusCode == 404 && v.NeverReceived:
 		return Job{}, false, nil
 	}
 	return Job{}, false, errors.New(p.Name + " 说不清楚（可能是老版本，或者它的记录有问题）")
@@ -1218,7 +1346,18 @@ func (d *Daemon) localHandler() http.Handler {
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("POST /api/unpair", func(w http.ResponseWriter, r *http.Request) {
-		if err := d.unpairSelf(""); err != nil {
+		var q struct {
+			MainID string `json:"main_id"`
+			SID    string `json:"sid"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&q)
+		err := d.unpairIf(func(c *ConfigData) bool { // 网页打开确认框之后又换了配对：不解除新的
+			return q.MainID == "" || (c.MainID == q.MainID && c.BoundSID == q.SID)
+		})
+		if errors.Is(err, errNotMain) {
+			err = errors.New("配对刚刚变了：刷新网页再看看")
+		}
+		if err != nil {
 			writeErr(w, 409, err.Error())
 			return
 		}
@@ -1258,6 +1397,13 @@ func (d *Daemon) localHandler() http.Handler {
 			return
 		}
 		writeJSON(w, 200, j)
+	})
+	mux.HandleFunc("POST /api/requests/{rid}/abandon", func(w http.ResponseWriter, r *http.Request) {
+		if err := d.abandonRequest(r.PathValue("rid")); err != nil {
+			writeErr(w, 500, "记不下："+err.Error())
+			return
+		}
+		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("POST /api/requests/{rid}/confirm", func(w http.ResponseWriter, r *http.Request) { // POST：会写派活记录，维护时一起挡住
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -1409,7 +1555,7 @@ func (d *Daemon) statusView() map[string]any {
 	return map[string]any{"net": d.node.Status(), "name": d.node.name, "display": displayName(), "version": version, "build": build,
 		"pid": os.Getpid(), "instance": instanceID(), "maintenance_proto": maintenanceProto,
 		"maintenance": d.cfg.maintaining(), "computers": d.computers(), "projects": projects, "paused": st.Paused,
-		"role": st.Role, "main_id": st.MainID, "helpers": st.Helpers, "group": st.Group, "mesh": d.meshOn(st), "group_pending": d.groupPending(st), "pair_pending": st.PairPending,
+		"role": st.Role, "main_id": st.MainID, "bound_sid": st.BoundSID, "helpers": st.Helpers, "group": st.Group, "mesh": d.meshOn(st), "unconfirmed": d.unconfirmed(), "group_pending": d.groupPending(st), "pair_pending": st.PairPending,
 		"awaiting": st.Role == "helper" && st.MainID == "" && validInvite(st.Invite)}
 }
 
