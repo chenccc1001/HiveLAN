@@ -42,6 +42,9 @@ type Daemon struct {
 	jobs  *JobRunner
 	token string
 
+	draining   bool
+	operations int
+
 	mu          sync.Mutex
 	tickets     map[string]time.Time            // 一次性登录票据 → 过期时间
 	sessions    map[string]webSession           // 网页会话
@@ -73,6 +76,7 @@ func runDaemon() error {
 	if err != nil {
 		return err
 	}
+	cfg.maintenance = installPending()
 	// 先占住端口：它同时是"只能运行一个"的锁。占不到就直接退出，不碰口令文件和任务记录。
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", cfg.WebPort))
 	if err != nil {
@@ -122,9 +126,15 @@ func (d *Daemon) loop() {
 				log.Printf("已登录：%s", st.Account)
 			}
 			d.node.RefreshPeers(ctx)
-			d.pairTick(ctx)
+			if d.beginOperation() {
+				d.pairTick(ctx)
+				d.endOperation()
+			}
 		}
-		d.helperTick() // 离线时也要清理：等确认超时、过期的邀请
+		if d.beginOperation() {
+			d.helperTick()
+			d.endOperation()
+		} // 离线时也要清理过期的邀请
 		wasLoggedIn = st.State == "running"
 		cancel()
 		time.Sleep(3 * time.Second)
@@ -188,6 +198,7 @@ func (d *Daemon) peerHandler() http.Handler {
 	mux.HandleFunc("GET /peer/jobs", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, d.jobs.List(callerOf(r).ID, 30))
 	})
+	mux.HandleFunc("GET /peer/requests/{rid}", d.requestHandler)
 	mux.HandleFunc("GET /peer/jobs/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if j, ok := d.jobs.Get(r.PathValue("id"), callerOf(r).ID, true); ok {
 			writeJSON(w, 200, j)
@@ -228,8 +239,27 @@ func (d *Daemon) peerHandler() http.Handler {
 			writeErr(w, 403, "这台电脑和你不在一个组里")
 			return
 		}
+		if r.Method == "POST" {
+			if !d.beginOperation() {
+				writeErr(w, 409, errMaintenance.Error())
+				return
+			}
+			defer d.endOperation()
+		}
 		mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, c)))
 	})
+}
+
+func (d *Daemon) requestHandler(w http.ResponseWriter, r *http.Request) {
+	j, ok, err := d.jobs.LookupRequest(callerOf(r).ID, r.PathValue("rid"))
+	switch {
+	case err != nil:
+		writeJSON(w, 503, map[string]any{"uncertain": true, "error": err.Error()})
+	case !ok:
+		writeJSON(w, 404, map[string]bool{"never_received": true})
+	default:
+		writeJSON(w, 200, j)
+	}
 }
 
 type callerKey struct{}
@@ -1170,9 +1200,13 @@ func (d *Daemon) localHandler() http.Handler {
 			writeErr(w, 403, "正在接活的 agent 只能查看，不能派活或改设置")
 			return
 		}
-		if r.Method == "POST" && r.URL.Path != "/api/maintenance" && d.cfg.maintaining() {
-			writeErr(w, 409, errMaintenance.Error())
-			return
+		// 查询配对进度也可能写入试跑结果。
+		if (r.Method == "POST" && r.URL.Path != "/api/maintenance") || r.URL.Path == "/api/pair" {
+			if !d.beginOperation() {
+				writeErr(w, 409, errMaintenance.Error())
+				return
+			}
+			defer d.endOperation()
 		}
 		mux.ServeHTTP(w, r)
 	})

@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -60,15 +61,16 @@ func (j *Job) active() bool {
 }
 
 type JobRunner struct {
-	cfg      *Config
-	dir      string // 任务记录文件夹，创建时定下来，之后不再随环境变化
-	mu       sync.Mutex
-	jobs     map[string]*Job
-	requests map[string]string // 来源和请求编号 → 任务编号，先于任务记录落盘
-	indexErr error
-	cancel   map[string]context.CancelFunc
-	pgids    map[string]int         // 正在运行的活 → 进程组编号（统计占用用）
-	writers  map[string]os.FileInfo // 正在改项目的任务编号 → 文件夹，别名和软链接也只占一份
+	cfg       *Config
+	dir       string // 任务记录文件夹，创建时定下来，之后不再随环境变化
+	mu        sync.Mutex
+	jobs      map[string]*Job
+	requests  map[string]string // 来源和请求编号 → 任务编号，先于任务记录落盘
+	indexErr  error
+	indexHash [sha256.Size]byte
+	cancel    map[string]context.CancelFunc
+	pgids     map[string]int         // 正在运行的活 → 进程组编号（统计占用用）
+	writers   map[string]os.FileInfo // 正在改项目的任务编号 → 文件夹，别名和软链接也只占一份
 }
 
 func NewJobRunner(cfg *Config) *JobRunner {
@@ -81,18 +83,26 @@ func jobsDir() string { return filepath.Join(stateDir(), "jobs") }
 
 func requestKey(from, id string) string { return from + "\x00" + id }
 
+// 正常接单仍用旧版的任务编号。只有启动 AI 之前的短暂预留带前缀。
+const reservedPrefix = "reserved:"
+
 func (r *JobRunner) saveIndex() error {
 	b, err := json.Marshal(r.requests)
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(filepath.Join(r.dir, "requests.idx"), b, 0600)
+	if err := writeFileAtomic(filepath.Join(r.dir, "requests.idx"), b, 0600); err != nil {
+		return err
+	}
+	r.indexHash = sha256.Sum256(b)
+	return nil
 }
 
 func (r *JobRunner) load() {
 	r.requests = map[string]string{}
 	b, err := os.ReadFile(filepath.Join(r.dir, "requests.idx"))
 	if err == nil {
+		r.indexHash = sha256.Sum256(b)
 		if json.Unmarshal(b, &r.requests) != nil || r.requests == nil {
 			r.indexErr = errors.New("任务编号表损坏")
 		}
@@ -104,13 +114,28 @@ func (r *JobRunner) load() {
 		r.indexErr = err
 	}
 	indexed := map[string]string{}
-	for k, id := range r.requests {
-		if id == "" || indexed[id] != "" || !strings.Contains(k, "\x00") {
+	changed := false
+	for k, value := range r.requests {
+		id, reserved := strings.CutPrefix(value, reservedPrefix)
+		owner, rid, ok := strings.Cut(k, "\x00")
+		if !ok || owner == "" || !reqIDRe.MatchString(rid) || !reqIDRe.MatchString(id) || indexed[id] != "" {
 			r.indexErr = errors.New("任务编号表有冲突")
 		}
 		indexed[id] = k
+		if reserved && r.indexErr == nil {
+			// 只撤回明确的预留。旧索引没有前缀，即使任务文件丢了也绝不放行。
+			_, err := os.Lstat(filepath.Join(r.dir, id+".json"))
+			switch {
+			case os.IsNotExist(err):
+				delete(r.requests, k)
+			case err != nil:
+				r.indexErr = err
+			default:
+				r.requests[k] = id // 已有文件，下面核对并按中断处理
+			}
+			changed = true
+		}
 	}
-	changed := false
 	for _, entry := range entries {
 		id, ok := strings.CutSuffix(entry.Name(), ".json")
 		if !ok {
@@ -118,12 +143,16 @@ func (r *JobRunner) load() {
 		}
 		b, err := os.ReadFile(filepath.Join(r.dir, entry.Name()))
 		var j Job
-		if err != nil || json.Unmarshal(b, &j) != nil || id == "" || j.ID != id || j.Status == "" ||
-			(indexed[id] != "" && indexed[id] != requestKey(j.FromID, j.Req.RequestID)) {
+		if err != nil || json.Unmarshal(b, &j) != nil || id == "" || j.Status == "" {
 			log.Printf("任务 %q 的记录坏了，保留原来的编号", id)
 			if indexed[id] == "" {
 				r.indexErr = errors.New("旧任务记录损坏，无法核对编号")
 			}
+			continue
+		}
+		// 有效文件和索引各指一个编号时，无法判断哪边错了，两个编号都不能再接。
+		if j.ID != id || indexed[id] != "" && indexed[id] != requestKey(j.FromID, j.Req.RequestID) {
+			r.indexErr = errors.New("任务编号表和记录不一致")
 			continue
 		}
 		// 旧版没有单独的编号表，第一次读取时补齐。
@@ -229,6 +258,68 @@ func validate(req *JobRequest) error {
 	return nil
 }
 
+// LookupRequest 只认派活电脑自己的编号。已接单和已结束由任务的 Status 区分。
+func (r *JobRunner) LookupRequest(owner, rid string) (Job, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.lookupLocked(owner, rid)
+}
+
+func (r *JobRunner) lookupLocked(owner, rid string) (Job, bool, error) {
+	if r.indexErr != nil || owner == "" || !reqIDRe.MatchString(rid) {
+		return Job{}, false, errors.New("无法核对任务编号，为避免重复做已暂停接活")
+	}
+	// 运行中也可能恢复了旧备份。不能拿内存里的旧表回答“没收到”或覆盖磁盘。
+	b, err := os.ReadFile(filepath.Join(r.dir, "requests.idx"))
+	noIndex := os.IsNotExist(err) && r.indexHash == [sha256.Size]byte{}
+	if !noIndex && (err != nil || sha256.Sum256(b) != r.indexHash) {
+		return Job{}, false, errors.New("任务编号表有变化或读不了，请检查任务记录")
+	}
+	id, ok := r.requests[requestKey(owner, rid)]
+	if !ok {
+		return Job{}, false, nil
+	}
+	j := r.jobs[id]
+	var saved Job
+	b, err = os.ReadFile(filepath.Join(r.dir, id+".json"))
+	if j == nil || j.ID != id || j.FromID != owner || j.Req.RequestID != rid ||
+		err != nil || json.Unmarshal(b, &saved) != nil || saved.ID != id || saved.FromID != owner || saved.Req != j.Req || saved.Status == "" {
+		return Job{}, false, errors.New("这个活的记录坏了，不会重复做")
+	}
+	return *j, true, nil
+}
+
+// 预留时持锁，任务文件写好才算接单。落盘失败且尚未启动 AI 时可以撤回预留。
+// 正式接单的编号也必须写好，才允许启动 AI。
+func (r *JobRunner) reserveAndSaveLocked(j Job) error {
+	key := requestKey(j.FromID, j.Req.RequestID)
+	if j.Req.RequestID != "" {
+		r.requests[key] = reservedPrefix + j.ID
+		if err := r.saveIndex(); err != nil {
+			delete(r.requests, key)
+			return errors.New("保存任务编号失败，没有接活：" + err.Error())
+		}
+	}
+	if err := r.saveCopy(j); err != nil {
+		if j.Req.RequestID != "" {
+			delete(r.requests, key)
+			if rollback := r.saveIndex(); rollback != nil {
+				r.requests[key] = reservedPrefix + j.ID
+				return errors.New("任务没能保存，编号也没能撤回，请检查磁盘空间")
+			}
+		}
+		return errors.New("记录不下这个活（磁盘满了？）：" + err.Error())
+	}
+	if j.Req.RequestID != "" {
+		r.requests[key] = j.ID
+		if err := r.saveIndex(); err != nil {
+			r.indexErr = err
+			return errors.New("没能确认接单，尚未启动 AI，请检查磁盘空间并重启 HiveLAN")
+		}
+	}
+	return nil
+}
+
 // Submit 接一个活。返回的是快照，后台修改不会影响它。
 func (r *JobRunner) Submit(req JobRequest, from Caller, info Info) (Job, error) {
 	if err := validate(&req); err != nil {
@@ -272,20 +363,16 @@ func (r *JobRunner) Submit(req JobRequest, from Caller, info Info) (Job, error) 
 	if project != nil && r.cfg.Projects[req.Project] != registered {
 		return Job{}, errors.New("项目登记已变化，请重新检查")
 	}
-	key := requestKey(from.ID, req.RequestID)
 	if req.RequestID != "" {
-		if oldID, ok := r.requests[key]; ok {
-			old := r.jobs[oldID]
-			if old == nil || old.FromID != from.ID || old.Req.RequestID != req.RequestID {
-				return Job{}, errors.New("这个活的记录坏了，不会重复做")
-			}
+		old, ok, err := r.lookupLocked(from.ID, req.RequestID)
+		if err != nil {
+			return Job{}, err
+		}
+		if ok {
 			if old.Req != req {
 				return Job{}, errors.New("这个 request_id 已经用在另一个内容不同的活上了")
 			}
-			return *old, nil
-		}
-		if r.indexErr != nil {
-			return Job{}, errors.New("任务记录损坏，无法核对编号，为避免重复做已暂停接活")
+			return old, nil
 		}
 	}
 	writing := project != nil && (req.Mode != "review" || req.Agent == "antigravity")
@@ -303,15 +390,8 @@ func (r *JobRunner) Submit(req JobRequest, from Caller, info Info) (Job, error) 
 	}
 	// 先写盘再登记，整个过程持锁：同时到达的重复请求要等这里有结论，不会先拿到"成功"
 	snap := *j
-	if req.RequestID != "" {
-		r.requests[key] = id
-		if err := r.saveIndex(); err != nil {
-			delete(r.requests, key)
-			return Job{}, errors.New("保存任务编号失败，没有接活：" + err.Error())
-		}
-	}
-	if err := r.saveCopy(snap); err != nil {
-		return Job{}, errors.New("记录不下这个活（磁盘满了？）：" + err.Error())
+	if err := r.reserveAndSaveLocked(snap); err != nil {
+		return Job{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(r.cfg.JobMins)*time.Minute)
 	// 超时和首次手动取消都只留 30 秒收尾，重复点击不延长。

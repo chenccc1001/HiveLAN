@@ -85,7 +85,9 @@ Claude Code：      → 发现旧 MacBook 空闲、装着 Codex → 派过去 �
 | **1** | 那台电脑 | 网页给你一句话（含一次性邀请），复制给**那台电脑**的 AI，它自己装好 | 让它能接你派的活。一般只有这一步要去那台电脑（不在同一个 Wi-Fi、或 Claude 没登录时还要再去一次） |
 | **2** | 这台 | 点「在这台电脑上打开授权页」，用同一个联网账号登录 | 两台电脑安全地找到对方（同一个 Wi-Fi 会自动发现） |
 | **3** | 这台 | 那台的 AI 多半已经登录，自动打勾。Codex 没登录的，在这台上就能替它授权；Claude、Antigravity 要在那台电脑上登录一次 | 按帮手上登录的 AI 账号计费，同一账号共用额度 |
-| **4** | 自动 | 派一个小活试跑（算 2 的 100 次方），核对答案对了才打勾 🎉 | 亲眼确认一切都通了 |
+| **4** | 通常自动 | 派一个小活试跑（算 2 的 100 次方），核对答案对了才打勾 🎉 | 亲眼确认一切都通了 |
+
+两台在同一个 Wi-Fi、帮手已登录 Codex 或 Claude 时最快；其他情况网页会告诉你还需要做什么。只装 Antigravity 时，需要在网页手动点一次试跑，以后派活也要明确说用 Antigravity。
 
 再加一台，点「再叫一台电脑来帮忙」，还是这 4 步。左边会列出每台电脑装了哪些 AI、CPU 负载和内存，**橙色那段是 HiveLAN 派的活大约占的**（估算）。
 
@@ -137,7 +139,7 @@ flowchart TB
 | **活在哪里干** | 默认在 `~/HiveLAN/jobs/` 下新建的空文件夹里；或者你登记过的项目文件夹；或者从 git 仓库克隆指定版本。AI 实际能碰到什么，还取决于那台电脑上这些 AI 自己的权限设置 |
 | **不会层层转派** | 通过 HiveLAN 的正常命令和接口，正在干活的 AI 会被禁止继续派活、改配对、改设置，说明书也要求它不安装、不重新配置 HiveLAN。这些是 HiveLAN 自己的限制，**不是系统级隔离**：AI 能碰到什么文件，还是看那台电脑上 AI 自己的权限设置 |
 | **用谁的额度** | 按**干活那台电脑**上登录的 AI 账号计费和使用额度，同一账号共用额度 |
-| **想停就停** | 帮手网页上点「暂停接活」；或者 `hivelan down` 彻底停止并取消开机自启。暂停、移除只挡住新的活，已经在跑的活要在「最近的活」里点取消 |
+| **想停就停** | 帮手网页上点「暂停接活」；或者 `~/.local/bin/hivelan down` 彻底停止并取消开机自启。暂停、移除只挡住新的活，已经在跑的活要在「最近的活」里点取消 |
 | **Orca、手机** | 高级设置里的「用 Orca 当操作台」「用手机当遥控器」用的是 **Orca 自己的授权**，和 HiveLAN 无关：手机连上后能操作那台电脑的终端、文件和 AI。只连你自己的设备；手机丢了：在指挥电脑 Orca 的「手机（Mobile）」设置里，从已配对设备里移除它并确认。HiveLAN 不需要帮手电脑装 Orca |
 | **配对丢了回执** | 网络在配对最后一步断了，指挥电脑会尝试补上——只对已经用密钥证明过自己的那一台 |
 
@@ -148,13 +150,13 @@ flowchart TB
 <details>
 <summary><b>两台电脑不在同一个 Wi-Fi，能用吗？</b></summary>
 <br/>
-能。同一个 Wi-Fi 时，指挥电脑会自动发现新电脑；不在一起时，网页等一会儿会提示你：在那台电脑上运行 <code>hivelan status</code>，把显示的登录链接拿到指挥电脑的浏览器里打开，用同一个联网账号登录。之后两台在哪都能互相找到。
+能。同一个 Wi-Fi 时，指挥电脑会自动发现新电脑；不在一起时，网页等一会儿会提示你：在那台电脑上运行 <code>~/.local/bin/hivelan status</code>，把显示的登录链接拿到指挥电脑的浏览器里打开，用同一个联网账号登录。之后两台在哪都能互相找到。
 </details>
 
 <details>
 <summary><b>我开着 Clash / FlClash 这类代理软件，有影响吗？</b></summary>
 <br/>
-一般没影响，HiveLAN 会自动识别并兼容。如果一直连不上，运行 <code>hivelan doctor</code>，它会告诉你卡在哪、该怎么办（常见是关掉代理软件的「虚拟网卡 / 增强模式」）。
+一般没影响，HiveLAN 会自动识别并兼容。如果一直连不上，运行 <code>~/.local/bin/hivelan doctor</code>，它会告诉你卡在哪、该怎么办（常见是关掉代理软件的「虚拟网卡 / 增强模式」）。
 </details>
 
 <details>
@@ -184,7 +186,7 @@ Antigravity 目前是实验支持。如果之前通过远程连接（SSH）登�
 <details>
 <summary><b>出问题了怎么办？</b></summary>
 <br/>
-运行 <code>hivelan doctor</code>，或者直接对你的 AI 说「HiveLAN 好像不对，帮我看看」——它会照 <code>SKILL.md</code> 去检查。
+运行 <code>~/.local/bin/hivelan doctor</code>，或者直接对你的 AI 说「HiveLAN 好像不对，帮我看看」——它会照 <code>SKILL.md</code> 去检查。
 </details>
 
 <details>
@@ -193,13 +195,13 @@ Antigravity 目前是实验支持。如果之前通过远程连接（SSH）登�
 
 | 命令 | 作用 |
 |---|---|
-| `hivelan open` | 打开网页 |
-| `hivelan status` | 看看有哪些电脑、忙不忙（`-json` 给 AI 读） |
-| `hivelan dispatch -request-id <编号> -stdin` | 派活（`-computer` 指定电脑、`-review` 独立评审、`-json` 给 AI 读） |
-| `hivelan job -wait 30 <电脑编号> <活的编号>` | 看活的结果 |
-| `hivelan unpair` | 这台帮手退出 |
-| `hivelan doctor` | 自动检查 |
-| `hivelan down` | 停止 |
+| `~/.local/bin/hivelan open` | 打开网页 |
+| `~/.local/bin/hivelan status` | 看看有哪些电脑、忙不忙（`-json` 给 AI 读） |
+| `~/.local/bin/hivelan dispatch -request-id <编号> -stdin` | 派活（`-computer` 指定电脑、`-review` 独立评审、`-json` 给 AI 读） |
+| `~/.local/bin/hivelan job -wait 30 <电脑编号> <活的编号>` | 看活的结果 |
+| `~/.local/bin/hivelan unpair` | 这台帮手退出 |
+| `~/.local/bin/hivelan doctor` | 自动检查 |
+| `~/.local/bin/hivelan down` | 停止 |
 </details>
 
 ## 📚 更多

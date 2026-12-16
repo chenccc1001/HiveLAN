@@ -150,23 +150,31 @@ func cmdUp() error {
 		return err
 	}
 	exe, _ = filepath.EvalSymlinks(exe)
-	if _, err := loadConfig(); err != nil {
+	s, _, err := daemonState()
+	if err != nil {
 		return err
 	}
-	if !daemonUp() {
+	if s == nil {
+		if _, err := loadConfig(); err != nil {
+			return err
+		}
 		logPath := filepath.Join(stateDir(), "hivelan.log")
+		installArg := ""
+		if installPending() {
+			installArg = "<string>--install=" + xmlEsc(build) + "</string>"
+		}
 		plist := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>%s</string>
-  <key>ProgramArguments</key><array><string>%s</string><string>run</string></array>%s
+  <key>ProgramArguments</key><array><string>%s</string><string>run</string>%s</array>%s
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>10</integer>
   <key>StandardOutPath</key><string>%s</string>
   <key>StandardErrorPath</key><string>%s</string>
 </dict></plist>
-`, launchLabel, xmlEsc(exe), envXML(), xmlEsc(logPath), xmlEsc(logPath))
+`, launchLabel, xmlEsc(exe), installArg, envXML(), xmlEsc(logPath), xmlEsc(logPath))
 		if err := os.MkdirAll(filepath.Dir(plistPath()), 0o755); err != nil {
 			return err
 		}
@@ -174,7 +182,6 @@ func cmdUp() error {
 			return err
 		}
 		uid := fmt.Sprint(os.Getuid())
-		_ = exec.Command("launchctl", "bootout", "gui/"+uid+"/"+launchLabel).Run()
 		if out, err := exec.Command("launchctl", "bootstrap", "gui/"+uid, plistPath()).CombinedOutput(); err != nil {
 			return fmt.Errorf("设置开机自动运行失败：%s", strings.TrimSpace(string(out)))
 		}
@@ -187,6 +194,9 @@ func cmdUp() error {
 		if !daemonUp() {
 			return fmt.Errorf("没启动起来，看看日志：%s", logPath)
 		}
+	}
+	if installPending() {
+		return nil
 	}
 	fmt.Println("HiveLAN 在运行（开机会自动运行）。")
 	return cmdOpen()
@@ -215,43 +225,69 @@ func xmlEsc(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
 }
 
-func cmdDown() error {
+func launchService() (bool, int, error) {
 	target := fmt.Sprintf("gui/%d/%s", os.Getuid(), launchLabel)
 	// launchctl print 返回 113 表示服务未注册，其他错误不能当成已停止。
-	service := func() (bool, int, error) {
-		out, err := exec.Command("launchctl", "print", target).Output()
-		if err != nil {
-			if e, ok := err.(*exec.ExitError); ok && e.ExitCode() == 113 {
-				return false, 0, nil
-			}
-			return false, 0, errors.New("暂时查不到 HiveLAN 的开机启动状态，请稍后再试")
+
+	out, err := exec.Command("launchctl", "print", target).Output()
+	if err != nil {
+		if e, ok := err.(*exec.ExitError); ok && e.ExitCode() == 113 {
+			return false, 0, nil
 		}
-		for _, line := range strings.Split(string(out), "\n") {
-			if value, ok := strings.CutPrefix(strings.TrimSpace(line), "pid = "); ok {
-				pid, err := strconv.Atoi(value)
-				if err != nil || pid <= 0 {
-					return false, 0, errors.New("认不出正在运行的 HiveLAN，请稍后再试")
-				}
-				return true, pid, nil
-			}
-		}
-		if strings.Contains(string(out), "state = running") {
-			return false, 0, errors.New("暂时查不到 HiveLAN 的进程编号，请稍后再试")
-		}
-		return true, 0, nil // 已注册但当前没有进程
+		return false, 0, errors.New("暂时查不到 HiveLAN 的开机启动状态，请稍后再试")
 	}
-	registered, pid, err := service()
+	for _, line := range strings.Split(string(out), "\n") {
+		if value, ok := strings.CutPrefix(strings.TrimSpace(line), "pid = "); ok {
+			pid, err := strconv.Atoi(value)
+			if err != nil || pid <= 0 {
+				return false, 0, errors.New("认不出正在运行的 HiveLAN，请稍后再试")
+			}
+			return true, pid, nil
+		}
+	}
+	if strings.Contains(string(out), "state = running") {
+		return false, 0, errors.New("暂时查不到 HiveLAN 的进程编号，请稍后再试")
+	}
+	return true, 0, nil // 已注册但当前没有进程
+}
+
+// 状态查询失败时，只有启动项未注册、网页端口也明确空闲才算已停止。
+// 返回非空状态表示运行中，返回错误表示说不准。
+func daemonState() (*statusResp, int, error) {
+	registered, pid, err := launchService()
+	if err != nil {
+		return nil, 0, err
+	}
+	s, err := getStatus()
+	if err == nil && s.Build != "" {
+		return s, pid, nil
+	}
+	cfg, err := loadConfigOpt(false)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !registered {
+		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", cfg.WebPort))
+		if err == nil {
+			ln.Close()
+			return nil, 0, nil
+		}
+	}
+	return nil, 0, errors.New("后台状态不明，可能仍有活在做。请稍后再试，不要强行重启")
+}
+
+func cmdDown() error {
+	target := fmt.Sprintf("gui/%d/%s", os.Getuid(), launchLabel)
+	s, pid, err := daemonState()
 	if err != nil {
 		return err
 	}
-	if registered {
-		// 旧后台没有维护接口，只能在停机前再核对一次。
-		if pid != 0 {
-			s, err := getStatus()
-			if err != nil {
-				return errors.New("后台没有回应，无法确认是否还有活在做，请稍后再试")
-			}
-			if s.Maintenance != nil {
+	if s != nil {
+		if pid == 0 {
+			return errors.New("无法确认启动项对应的进程，请检查是否在前台运行")
+		}
+		if s.Maintenance != nil {
+			if !*s.Maintenance {
 				if err := setMaintenance(true); err != nil {
 					return err
 				}
@@ -260,18 +296,18 @@ func cmdDown() error {
 						_ = setMaintenance(false)
 					}
 				}()
-			} else {
-				fmt.Fprintln(os.Stderr, "旧版无法锁住接活和设置，停机前请勿派活或改设置。")
-				idle := false
-				for _, c := range s.Computers {
-					if c.Self && c.Info != nil {
-						idle = c.Info.Running == 0
-						break
-					}
+			}
+		} else {
+			fmt.Fprintln(os.Stderr, "旧版无法锁住接活和设置，停机前请勿派活或改设置。")
+			idle := false
+			for _, c := range s.Computers {
+				if c.Self && c.Info != nil {
+					idle = c.Info.Running == 0
+					break
 				}
-				if !idle {
-					return errors.New("没能确认旧版已经空闲，请等活都结束再试")
-				}
+			}
+			if !idle {
+				return errors.New("没能确认旧版已经空闲，请等活都结束再试")
 			}
 		}
 		if err := exec.Command("launchctl", "bootout", target).Run(); err != nil {
@@ -283,7 +319,7 @@ func cmdDown() error {
 		port = cfg.WebPort
 	}
 	for i := 0; ; i++ {
-		registered, _, err = service()
+		registered, _, err := launchService()
 		if err != nil {
 			return err
 		}
@@ -573,7 +609,13 @@ func cmdDispatch(args []string) error {
 	var j Job
 	req := DispatchRequest{Computer: *computer, JobRequest: JobRequest{Agent: *agent, Prompt: prompt, Mode: mode,
 		Repo: *repo, Commit: *commit, Project: *project, RequestID: id}}
-	if err := c.call("POST", "/api/dispatch", req, &j); err != nil {
+	if err := c.dispatch(req, &j); err != nil {
+		if e, ok := err.(uncertainDispatch); ok {
+			if *asJSON {
+				fmt.Println(e.Error())
+			}
+			return e
+		}
 		if *asJSON {
 			b, _ := json.Marshal(map[string]string{"error": err.Error(), "request_id": id})
 			fmt.Println(string(b))
@@ -687,9 +729,13 @@ func cmdDoctor() error {
 		ok(false, "", err.Error())
 		return nil
 	}
-	s, err := getStatus()
-	ok(err == nil, "后台在运行", "后台没在运行 → 运行 hivelan up")
+	s, _, err := daemonState()
 	if err != nil {
+		ok(false, "", err.Error())
+		return nil
+	}
+	ok(s != nil, "后台在运行", "后台已停止 → 运行 ~/.local/bin/hivelan up")
+	if s == nil {
 		return nil
 	}
 	if s.Net.Proxy == "not_found" {
