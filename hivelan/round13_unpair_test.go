@@ -247,7 +247,7 @@ func TestReplacementWriteFailureRetainsInvite(t *testing.T) {
 	if code != 200 || json.Unmarshal([]byte(body), &ch) != nil {
 		t.Fatal("未能发起替换握手")
 	}
-	if err := os.WriteFile(revokedPath(), nil, 0400); err != nil {
+	if err := os.WriteFile(revokedPath(), []byte("grant retired\n"), 0400); err != nil {
 		t.Fatal(err)
 	}
 	mac := pairMAC(inv.Secret, "M", inv.SID, inv.MainID, d.node.Status().SelfID, nm, ch.NH)

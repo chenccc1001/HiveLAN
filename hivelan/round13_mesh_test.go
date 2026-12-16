@@ -155,7 +155,7 @@ func TestMeshLegacyCloseRequiresOldDigest(t *testing.T) {
 	i.GroupVer = (*sent)[0].Ver
 	for _, sum := range []string{"", groupSum(nil, false, "", "")} {
 		i.GroupSum = sum
-		if d.groupPending(d.cfg.snapshot()) != 1 {
+		if d.groupPending(d.cfg.snapshot(), readBindings()) != 1 {
 			t.Fatal("缺少旧协议关闭摘要不能视为同步完成")
 		}
 		if cs := d.computers(); len(cs) != 2 || !cs[1].NeedsUpgrade {
@@ -163,7 +163,7 @@ func TestMeshLegacyCloseRequiresOldDigest(t *testing.T) {
 		}
 	}
 	i.GroupSum = oldSum("false|")
-	if d.groupPending(d.cfg.snapshot()) != 0 {
+	if d.groupPending(d.cfg.snapshot(), readBindings()) != 0 {
 		t.Fatal("旧版关闭摘要应可核实")
 	}
 }
@@ -218,8 +218,8 @@ func TestMeshCloseConvergesWithoutConfigWrites(t *testing.T) {
 				d.syncAt = map[string]time.Time{}
 				d.reconcileHelpers(context.Background(), d.cfg.snapshot())
 				st := d.cfg.snapshot()
-				if d.effVer(st) != p.Info.GroupVer || len(*sent) != n || readLog() != before || d.groupPending(st) != 0 {
-					t.Fatalf("第 %d 次对账没有收敛，版本 %d，待同步 %d，重复下发 %d 次", k, d.effVer(st), d.groupPending(st), len(*sent)-n)
+				if d.effVer(st) != p.Info.GroupVer || len(*sent) != n || readLog() != before || d.groupPending(st, readBindings()) != 0 {
+					t.Fatalf("第 %d 次对账没有收敛，版本 %d，待同步 %d，重复下发 %d 次", k, d.effVer(st), d.groupPending(st, readBindings()), len(*sent)-n)
 				}
 			}
 		})
@@ -243,7 +243,7 @@ func TestMeshStaleRevocationCannotBlockNewState(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			d.closeRevokedGrant(context.Background(), p, old)
+			d.closeRevokedGrant(old, p.Info.GroupVer)
 			if !d.meshOn(d.cfg.snapshot()) || d.closeVer.Load() != 0 || len(*sent) != 0 {
 				t.Fatal("旧快照不应挡住当前授权或抬高关闭版本")
 			}
@@ -265,7 +265,7 @@ func TestLegacyMissingDigestStaysPending(t *testing.T) {
 		d.syncAt = map[string]time.Time{}
 		d.reconcileHelpers(context.Background(), d.cfg.snapshot())
 		st := d.cfg.snapshot()
-		if d.effVer(st) != p.Info.GroupVer || d.groupPending(st) != 1 || !d.needsUpgrade(st, p) {
+		if d.effVer(st) != p.Info.GroupVer || d.groupPending(st, readBindings()) != 1 || !d.needsUpgrade(st, p) {
 			t.Fatal("无摘要应保持待升级，不反复升版")
 		}
 	}
@@ -273,7 +273,7 @@ func TestLegacyMissingDigestStaysPending(t *testing.T) {
 
 func TestGrantReadOnlyStopsMeshBeforeRetry(t *testing.T) {
 	t.Setenv("HIVELAN_HOME", t.TempDir())
-	if err := os.WriteFile(revokedPath(), nil, 0400); err != nil {
+	if err := os.WriteFile(revokedPath(), []byte("grant retired\n"), 0400); err != nil {
 		t.Fatal(err)
 	}
 	cfg := tcfg(ConfigData{Schema: configSchema, Role: "helper", MainID: "MAIN", BoundSID: "sa", Mesh: true, MeshGrant: "g", MeshSeen: time.Now(), Group: []TrustedDevice{{ID: "HLPB"}}, GroupVer: 7})

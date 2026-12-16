@@ -130,8 +130,8 @@ func TestVerifyCloseAndReauthorize(t *testing.T) {
 	*sent = nil
 	d.pushGroup(t.Context())
 	for _, q := range *sent {
-		if q.SID != "a" {
-			t.Fatal("不能向换绑中的帮手下发名单")
+		if q.SID != "a" && (q.Mesh || q.Grant != "" || len(q.Helpers) != 0) {
+			t.Fatal("换绑期间只能下发关闭名单")
 		}
 	}
 	d.finishPair(t.Context(), rec, b)

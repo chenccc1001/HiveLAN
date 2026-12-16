@@ -550,8 +550,8 @@ func TestPairHandshake(t *testing.T) {
 	if code, _ := callAs(d.peerHelpers, main, `{"ver":1,"sid":"ffffffff","helpers":[]}`); code != 409 || d.cfg.canAcceptFrom("MAIN") {
 		t.Fatal("上一轮配对的迟到消息不算数")
 	}
-	if code, _ := callAs(d.peerHelpers, main, `{"ver":1,"sid":"0badc0de","helpers":[]}`); code != 200 {
-		t.Fatal("指挥电脑的第一份名单就是确认")
+	if code, _ := callAs(d.peerHelpers, main, `{"ver":1,"sid":"0badc0de","confirm":true,"helpers":[]}`); code != 200 {
+		t.Fatal("指挥电脑应能明确确认同一次配对")
 	}
 	if !d.cfg.canAcceptFrom("MAIN") || d.cfg.canAcceptFrom("X") || d.cfg.canDispatchTo("MAIN") {
 		t.Fatal("配对后：接指挥电脑的活，不接别人的，也不能往指挥电脑派")
@@ -739,7 +739,7 @@ func TestMeshOffSendsEmptyGroup(t *testing.T) {
 	if len(sent) != 1 || sent[0]["mesh"] != false || len(sent[0]["helpers"].([]TrustedDevice)) != 0 || sent[0]["ver"].(int64) <= 3 {
 		t.Fatalf("关掉后应马上下发空名单和新版本：%v", sent)
 	}
-	if n := d.groupPending(cfg.snapshot()); n != 2 {
+	if n := d.groupPending(cfg.snapshot(), readBindings()); n != 2 {
 		t.Fatalf("两台都还没确认：%d", n)
 	}
 	// 帮手报的版本比这里新（这里恢复了旧备份）：版本号应跳到它前面
@@ -767,7 +767,7 @@ func TestRestoredBackupCannotReviveMesh(t *testing.T) {
 	}
 	// 恢复旧备份，然后加一台再删掉：版本号超过了帮手手里的
 	_ = cfg.update(func(c *ConfigData) error { *c = backup; c.GroupVer += 2; return nil })
-	d.meshCheckRevoked()
+	d.meshCheckRevoked(readBindings())
 	if cfg.snapshot().Mesh {
 		t.Fatal("这台自己记得关掉过这个授权：恢复备份后应自动关掉")
 	}
@@ -1054,7 +1054,7 @@ func TestLegacyRevokedFileStillCounts(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "mesh-revoked"), []byte("g-old\n"), 0o600)
 	cfg := tcfg(ConfigData{Name: "m", Role: "main", Mesh: true, MeshGrant: "g-old", GroupVer: 9, Projects: map[string]string{}})
 	d := newDaemon(cfg, NewNode(cfg), NewJobRunner(cfg))
-	d.meshCheckRevoked()
+	d.meshCheckRevoked(readBindings())
 	if cfg.snapshot().Mesh {
 		t.Fatal("旧文件里记着关掉过的授权：应关掉")
 	}

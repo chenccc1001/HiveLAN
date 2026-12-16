@@ -69,7 +69,7 @@ func TestLegacyWildcardBlocksOlderSID(t *testing.T) {
 		}
 	}
 	d := newDaemon(cfg, NewNode(cfg), NewJobRunner(cfg))
-	if want := d.wantSum(cfg.snapshot(), &PeerView{ID: "HLPA", Info: &Info{GrantProto: true}}); want != groupSum(nil, false, "", "HLPA") {
+	if want := d.wantSum(cfg.snapshot(), &PeerView{ID: "HLPA", Info: &Info{GrantProto: true}}, groupFor(cfg.snapshot())); want != groupSum(nil, false, "", "HLPA") {
 		t.Fatal("也不能收到开着的名单")
 	}
 	addRevoked("paired HLPA s3") // 移除之后用新邀请重新握手
