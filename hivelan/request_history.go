@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -205,13 +206,76 @@ func (d *Daemon) recoverLocal(rid string) (Job, bool, error) {
 	return j, got, err
 }
 
-// 历史有缺口时，只接收本次启动后生成的新编号。已登记的重试始终查原凭证。
+// 完整历史和本次启动生成的编号无需额外查证。已登记的重试始终查原凭证。
 func (d *Daemon) canStart(id string) bool {
 	if d.history.complete && !d.historyIncomplete && absent(sentDamagedPath()) && !sentDamagedMem.Load() {
 		return true
 	}
 	_, tail, ok := strings.Cut(id, "-")
 	return ok && d.requestEpoch != "" && strings.HasPrefix(tail, d.requestEpoch+"-")
+}
+
+// 调用前已在 beginRequest 占位，并用 recoverLocal 核对本机所有来源。
+// 只为正常导入旧明细的安装补查。隔离账本、损坏标记和旧网页请求仍保守处理。
+// 固定目标按原参数查该机。自动挑选和无路由的确认还要查忙碌、离线及旧名单里的电脑，
+// 不能只问这次最闲的那台。查询和随后登记、提交必须使用同一个接单代次。
+func (d *Daemon) verifyUnused(ctx context.Context, rid string, target sentRec, all bool) bool {
+	if d.canStart(rid) {
+		return true
+	}
+	// v1 日志和明细一致时不会产生 Imported 行，迁移标记由日志头保留。
+	if !(d.historyIncomplete || d.history.legacy) || d.isolated || !absent(sentDamagedPath()) || sentDamagedMem.Load() || strings.HasPrefix(rid, "web-") {
+		return false
+	}
+	if target.Computer == "local" && !all {
+		return target.Generation != "" && target.Generation == d.jobs.decisions.generation
+	}
+	peers := map[string]string{}
+	if all {
+		st := d.cfg.snapshot()
+		devices := st.Helpers
+		if st.Role == "helper" {
+			devices = st.Group
+		}
+		for _, h := range devices {
+			peers[h.ID] = ""
+		}
+	}
+	self := d.node.Status().SelfID
+	if target.Computer != "" && target.Computer != "local" {
+		if target.Generation == "" || target.From != self {
+			return false
+		}
+		peers[target.Computer] = target.Generation
+	}
+	d.mu.Lock()
+	for _, rec := range d.receipts {
+		if rec.Computer == "" || rec.Computer == "local" {
+			continue
+		}
+		generation, check := peers[rec.Computer]
+		if !all && !check {
+			continue
+		}
+		if rec.From != "" && rec.From != self || generation != "" && rec.Generation != "" && generation != rec.Generation {
+			d.mu.Unlock()
+			return false
+		}
+		if generation == "" {
+			peers[rec.Computer] = rec.Generation
+		}
+	}
+	d.mu.Unlock()
+	for id, generation := range peers {
+		p, err := d.node.PeerByID(id)
+		if self == "" || err != nil || p.Info == nil || p.Stale || p.Info.RequestGeneration == "" || generation != "" && generation != p.Info.RequestGeneration {
+			return false
+		}
+		if _, got, err := d.askPeer(ctx, id, rid, false, p.Info.RequestGeneration); got || err != nil {
+			return false
+		}
+	}
+	return ctx.Err() == nil && self == d.node.Status().SelfID
 }
 
 func (c *localClient) newRequestID(prefix string) string {

@@ -811,7 +811,7 @@ func cmdDispatch(args []string) error {
 	repo := fs.String("repo", "", "先 clone 的 git 地址")
 	commit := fs.String("commit", "", "配合 -repo：检出这个版本")
 	project := fs.String("project", "", "那台电脑登记过的项目名")
-	reqID := fs.String("request-id", "", "自己定的编号：网络断了用同一个编号重试，不会让两台各干一遍")
+	reqID := fs.String("request-id", "", "新任务留空自动编号，重试时填返回的 request_id 并沿用全部原参数")
 	stdin := fs.Bool("stdin", false, "从标准输入读要做的事（长任务、带引号的内容用这个）")
 	asJSON := fs.Bool("json", false, "输出 JSON")
 	if err := fs.Parse(args); err != nil {

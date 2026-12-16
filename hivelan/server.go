@@ -606,7 +606,7 @@ func (d *Daemon) dispatch(ctx context.Context, req DispatchRequest) (Job, error)
 			if got && computerKey(req.Computer) == "local" && bodySum(j.Req) == bodySum(req.JobRequest) {
 				return j, nil
 			}
-			if got || err != nil || !d.canStart(req.RequestID) {
+			if got || err != nil {
 				return Job{}, fmt.Errorf("旧编号无法核实，请先查看「最近的活」，确认是新任务后让系统自动编号%w", errMaybeSent)
 			}
 		}
@@ -621,6 +621,9 @@ func (d *Daemon) dispatch(ctx context.Context, req DispatchRequest) (Job, error)
 			rec.From = "local"
 		}
 		if req.RequestID != "" {
+			if !d.verifyUnused(ctx, req.RequestID, rec, computerKey(req.Computer) == "auto") {
+				return Job{}, fmt.Errorf("暂时核实不了这个编号，请让帮手上线后用原编号重试。若是全新任务，请先查「最近的活」，确认没派过再让程序自动编号%w", errMaybeSent)
+			}
 			if err := d.rememberSent(req.RequestID, rec); err != nil { // 先记下来再发：断电重启后重试也不会换电脑
 				return Job{}, errors.New("记不下派活记录（磁盘满了？）：" + err.Error())
 			}
@@ -727,8 +730,8 @@ func (d *Daemon) confirmRequest(ctx context.Context, rid string) (map[string]any
 		if got {
 			return map[string]any{"state": "sent", "job": j}, nil
 		}
-		if err != nil || !d.canStart(rid) {
-			return unsure("派活历史不完整，请在「最近的活」里核对")
+		if err != nil || !d.verifyUnused(ctx, rid, sentRec{}, true) {
+			return unsure("派活历史不完整，请让帮手上线后再确认，或在「最近的活」里核对")
 		}
 		// 这里没有记录：要么根本没发，要么请求刚到、还没读完。先记下作废，迟到的那个请求会被拒绝，就不会派两遍
 		v := sentRec{Void: true, Verified: true, At: time.Now(), From: d.node.Status().SelfID}
@@ -929,6 +932,7 @@ func (d *Daemon) askPeer(ctx context.Context, computer, rid string, void bool, g
 	var v struct {
 		Job
 		NeverReceived bool `json:"never_received"`
+		Uncertain     bool `json:"uncertain"`
 		Voided        bool `json:"voided"`
 	}
 	if rerr != nil || json.Unmarshal(body, &v) != nil {
@@ -946,7 +950,7 @@ func (d *Daemon) askPeer(ctx context.Context, computer, rid string, void bool, g
 		return Job{}, false, nil
 	case !void && resp.StatusCode == 404 && v.Voided:
 		return Job{}, false, errVoided
-	case !void && resp.StatusCode == 404 && v.NeverReceived:
+	case !void && resp.StatusCode == 404 && v.NeverReceived && v.ID == "" && !v.Uncertain && v.Error == "":
 		return Job{}, false, nil
 	}
 	return Job{}, false, errors.New(p.Name + " 说不清楚（可能是老版本，或者它的记录有问题）")
