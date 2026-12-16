@@ -706,9 +706,18 @@ func (r *JobRunner) List(owner string, limit int) []Job {
 		out = append(out, c)
 	}
 	r.mu.Unlock()
-	sort.Slice(out, func(i, k int) bool { return out[i].Created.After(out[k].Created) })
-	if len(out) > limit {
-		out = out[:limit]
+	sort.Slice(out, func(i, k int) bool { // 还在跑的排最前、不算进条数限制
+		if a, b := out[i].active(), out[k].active(); a != b {
+			return a
+		}
+		return out[i].Created.After(out[k].Created)
+	})
+	n := 0
+	for n < len(out) && out[n].active() {
+		n++
+	}
+	if len(out) > n+limit {
+		out = out[:n+limit]
 	}
 	return out
 }

@@ -437,6 +437,9 @@ func (d *Daemon) dispatch(ctx context.Context, req DispatchRequest) (Job, error)
 		}
 		req.Agent = rec.Agent
 	} else {
+		if req.RequestID != "" && (req.Computer == "" || req.Computer == "auto") && sentDamaged() {
+			return Job{}, errors.New("这台的派活记录前几天坏过，认不出这个 request_id 以前有没有派过：请指定电脑（computer）再派；确定是新活就照常指定电脑")
+		}
 		target, agent, err := pick(d.computers(), &req)
 		if err != nil {
 			return Job{}, err
@@ -528,7 +531,8 @@ func (d *Daemon) resolvePeer(key string) (*PeerView, error) {
 }
 
 func (d *Daemon) job(ctx context.Context, computer, id string) (Job, error) {
-	if d.isSelf(computer) {
+	self := computer == "local" || computer == d.node.Status().SelfID || (!looksLikeID(computer) && d.isSelf(computer))
+	if self {
 		if j, ok := d.jobs.Get(id, "", true); ok {
 			j.ComputerID = "local"
 			return j, nil
@@ -542,6 +546,9 @@ func (d *Daemon) job(ctx context.Context, computer, id string) (Job, error) {
 	var j Job
 	if err := getJSON(ctx, d.node.PeerClient(15*time.Second), "http://"+p.Addr+"/peer/jobs/"+url.PathEscape(id), &j); err != nil {
 		return Job{}, fmt.Errorf("查不到（%s）：%s", p.Name, shortErr(err))
+	}
+	if j.ID != id {
+		return Job{}, fmt.Errorf("%s 给回来的活对不上（要 %s，给的是 %s）", p.Name, id, j.ID)
 	}
 	j.ComputerID, j.Computer = p.ID, p.Name
 	return j, nil
@@ -588,12 +595,22 @@ func (d *Daemon) allJobs(ctx context.Context) []JobView {
 			all = append(all, JobView{Job: j, Direction: "out", Stale: stale && j.active()})
 		}
 	}
-	sort.Slice(all, func(i, j int) bool { return all[i].Created.After(all[j].Created) })
+	// 还在跑的永远排在最前、不算进条数限制：长任务不会被后来的短任务挤掉，用户总能找到"取消"
+	sort.Slice(all, func(i, j int) bool {
+		if a, b := all[i].active(), all[j].active(); a != b {
+			return a
+		}
+		return all[i].Created.After(all[j].Created)
+	})
 	if all == nil {
 		all = []JobView{} // 网页要的是 []，不是 null
 	}
-	if len(all) > 40 {
-		all = all[:40]
+	n := 0
+	for n < len(all) && all[n].active() {
+		n++
+	}
+	if len(all) > n+40 {
+		all = all[:n+40]
 	}
 	return all
 }
@@ -605,21 +622,48 @@ func sentToPath() string { return filepath.Join(stateDir(), "sent.json") }
 
 func loadSentTo() map[string]sentRec {
 	m := map[string]sentRec{}
-	if b, err := os.ReadFile(sentToPath()); err == nil {
-		if json.Unmarshal(b, &m) != nil { // 老版本存的是 编号 → 电脑：转过来（没有内容摘要，重试时不比对内容）
-			var old map[string]string
-			if json.Unmarshal(b, &old) == nil {
-				for k, v := range old {
-					m[k] = sentRec{Computer: v, At: time.Now()}
-				}
-			} else {
-				bad := sentToPath() + ".corrupt-" + time.Now().Format("20060102-150405")
-				_ = os.Rename(sentToPath(), bad)
-				log.Printf("派活记录读不出来，已改名保留为 %s，从空开始（之前的 request_id 重试前请先查原来的活）", bad)
+	b, err := os.ReadFile(sentToPath())
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		markSentDamaged("派活记录读不了：" + err.Error())
+	case json.Unmarshal(b, &m) != nil: // 老版本存的是 编号 → 电脑：转过来（没有内容摘要，重试时不比对内容）
+		m = map[string]sentRec{}
+		var old map[string]string
+		if json.Unmarshal(b, &old) == nil {
+			for k, v := range old {
+				m[k] = sentRec{Computer: v, At: time.Now()}
 			}
+		} else {
+			bad := sentToPath() + ".corrupt-" + time.Now().Format("20060102-150405")
+			if e := os.Rename(sentToPath(), bad); e != nil {
+				log.Printf("派活记录坏了，也改不了名：%v", e)
+			}
+			markSentDamaged("派活记录坏了，已改名保留为 " + bad)
 		}
 	}
+	if m == nil { // 文件内容是 null
+		m = map[string]sentRec{}
+	}
 	return m
+}
+
+// 派活记录坏过/读不了：之后 7 天里，带 request_id 但这里没有记录的活，不自动挑电脑
+// （可能是坏掉之前派过的活在重试，自动挑可能换一台再干一遍）。指定了电脑的照常派：那台电脑认得同一个 request_id，不会重复干。
+func sentDamagedPath() string { return sentToPath() + ".damaged" }
+
+func markSentDamaged(why string) {
+	log.Printf("%s。接下来 7 天，重试旧活时请指定电脑", why)
+	_ = writeFileAtomic(sentDamagedPath(), []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o600)
+}
+
+func sentDamaged() bool {
+	b, err := os.ReadFile(sentDamagedPath())
+	if err != nil {
+		return false
+	}
+	at, err := time.Parse(time.RFC3339, strings.TrimSpace(string(b)))
+	return err != nil || time.Now().UTC().Sub(at) < 7*24*time.Hour
 }
 
 func (d *Daemon) rememberSent(reqID string, rec sentRec) error {
