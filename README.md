@@ -1,81 +1,217 @@
-# HiveLAN 🐝
+<p align="center">
+  <img src="docs/assets/hivelan-banner.svg" alt="HiveLAN" width="900" />
+</p>
 
-**让你平常用的 Claude Code / Codex，把活派到你自己的另一台电脑上干。**
+<h3 align="center">让你的 Codex / Claude Code，把活派到你自己的另一台电脑上干。</h3>
 
-每台电脑装一个 HiveLAN、登录同一个账号，就连好了。不用懂网络，不用配 SSH，不用开端口。
+<p align="center">
+  家里的旧 MacBook、书房的 iMac、实验室的 GPU 机器——<b>闲着也是闲着，让它们替你的 AI 干活。</b><br/>
+  不用懂网络，不用配 SSH，不用开端口。<b>对你的 AI 说一句话就装好</b>，剩下的在网页上点 4 下。
+</p>
 
-```
-你（在主力电脑上）：  "这个测试太慢了，放到旧电脑上跑，我要剪视频。"
-Claude Code：         → 发现旧电脑空闲、装着 Codex → 派过去 → 等它做完 → "旧电脑跑完了，全部通过。"
-```
+<p align="center">
+  <a href="./README.md">简体中文</a>&nbsp;·&nbsp;<a href="./README_EN.md">English</a>
+</p>
 
-> 状态：**早期内测版（macOS）**。已在两台 Mac 上实测：Codex 照着说明书自己安装并配对、四步引导全部自动打勾、派活和取回结果、独立评审。
+<p align="center">
+  <img alt="status" src="https://img.shields.io/badge/状态-早期预览-f5a524?style=flat-square" />
+  <img alt="platform" src="https://img.shields.io/badge/平台-macOS-5b5bd6?style=flat-square&logo=apple&logoColor=white" />
+  <img alt="agents" src="https://img.shields.io/badge/适用于-Claude%20Code%20%7C%20Codex-1d1f2b?style=flat-square" />
+  <img alt="install" src="https://img.shields.io/badge/安装方式-Agent%20Skill-1fa971?style=flat-square" />
+  <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT-8b8bf0?style=flat-square" /></a>
+</p>
+
+<p align="center">
+  <b><a href="#start">马上开始</a></b>&nbsp;·&nbsp;<b><a href="#add">加一台电脑</a></b>&nbsp;·&nbsp;<b><a href="#use">怎么用</a></b>&nbsp;·&nbsp;<b><a href="#safety">安全吗</a></b>&nbsp;·&nbsp;<b><a href="#faq">常见问题</a></b>
+</p>
 
 ---
 
-## 它能帮你做什么
+## 一句话，让另一台电脑替你干活
 
-- **把重活挪走**：编译、跑测试、长时间任务放到旧电脑，主力电脑不卡。
-- **同时干好几件事**：几台电脑各开一个 agent，各干各的。
-- **请另一个 AI 独立把关**：把原始问题交给另一台电脑上的 Codex / Claude 独立判断（只读，不告诉它你的看法），再对比两边结论。
+```text
+你（在主力电脑上）：这个测试太慢了，放到旧电脑上跑，我要剪视频。
+Claude Code：      → 发现旧 MacBook 空闲、装着 Codex → 派过去 → 等它做完
+                   "旧电脑跑完了，128 个测试全部通过。"
+```
 
-## 怎么用：不用装软件，跟你的 AI 说一句话
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <h4>🏋️ 把重活挪走</h4>
+      编译、跑测试、长时间任务丢给闲着的电脑，主力电脑不卡，你接着干自己的事。
+    </td>
+    <td width="33%" valign="top">
+      <h4>🐝 几台一起干</h4>
+      每台电脑用<b>自己的</b> Codex / Claude 额度，各干各的。帮手之间还能互相派活。
+    </td>
+    <td width="33%" valign="top">
+      <h4>🧐 请另一个 AI 独立把关</h4>
+      把原始问题交给另一台电脑上的 AI <b>只读</b>审一遍，不告诉它你的看法，再对比两边结论。
+    </td>
+  </tr>
+</table>
 
-**1. 在你平常用的电脑（指挥电脑）上**，对 Codex 或 Claude Code 说：
+<a id="start"></a>
 
-> 帮我安装 HiveLAN：<本仓库地址>
+## 🚀 马上开始
 
-它会照着仓库里的 [`SKILL.md`](SKILL.md) 装好，并打开 HiveLAN 网页。网页上先登录一个账号（谷歌 / 微软 / 苹果 / GitHub 都行）。
+**不用下载安装包。** 在你平常用的电脑上，把下面这句话原样发给 Codex 或 Claude Code：
 
-**2. 在网页上点 ✓「让第一台电脑替你跑 agent 吗？」**，跟着 4 步走，每一步都写着在哪做、为了什么，做完自动打勾：
+```text
+帮我安装 HiveLAN：https://github.com/chenccc1001/HiveLAN
+```
 
-| 步 | 在哪做 | 做什么 |
-|---|---|---|
-| 1 | 那台电脑 | 把网页给的一句话（带配对码）发给那台电脑的 AI，它自己装好 |
-| 2 | 这台 | 点「打开授权页」让它加入你的网络（同一个 Wi-Fi 会自动发现） |
-| 3 | 这台 | 它上面的 AI 多半已经登录，自动通过 |
-| 4 | 自动 | 派一个小活试跑，拿回结果就打勾 |
+它会读仓库里的 [`SKILL.md`](SKILL.md)，自己下载、编译、安装，然后打开 HiveLAN 的网页。网页上登录一个账号（谷歌 / 微软 / 苹果 / GitHub 都行）——这台就是你的**指挥电脑**了。
 
-**3. 直接用**：以后对你的 Codex / Claude 说"把这个放到帮手电脑上做"就行。想再加一台，网页上点「再叫一台电脑来帮忙」。
+> 第一次安装要编译几分钟。中途任何一步失败，安装脚本都会把原来的版本恢复原样，不会把能用的弄坏。
 
-> 网络由 [Tailscale](https://tailscale.com) 提供（端到端加密直连，不经过 HiveLAN 的服务器——HiveLAN 也没有服务器），HiveLAN 不会接管你的上网流量。
+<a id="add"></a>
 
-**谁指挥谁**：第一台是**指挥电脑**，只往外派活、不接活；后加的都是**帮手电脑**，接指挥电脑的活，帮手之间互通。手机可以用 Orca 当指挥（网页「手机」页有 3 步说明）。
+## ➕ 加一台电脑：4 步，每一步都告诉你"在哪做、为了什么"
 
-遇到问题运行 `hivelan doctor`，它会告诉你卡在哪一步、该怎么办。
+在网页上点 ✓「让第一台电脑替你跑 agent 吗？」，跟着走就行。做完的步骤会**自动打勾、变灰**，你只需要盯着亮着的那一步。
 
-## 你需要知道的
+<p align="center">
+  <img src="docs/assets/screen-adding.png" alt="加一台电脑：左边是你的电脑们和它们的占用，中间是连线图，右边是步骤" width="900" />
+</p>
+
+| 步 | 在哪做 | 做什么 | 为了什么 |
+|:--:|:--:|---|---|
+| **1** | 那台电脑 | 网页给你一句话（含一次性邀请码），复制给**那台电脑**的 AI，它自己装好 | 让它能接你派的活。这是唯一要去那台电脑的一步 |
+| **2** | 这台 | 点「在这台电脑上打开授权页」，用同一个账号登录 | 两台电脑安全地找到对方（同一个 Wi-Fi 会自动发现） |
+| **3** | 这台 | 那台的 AI 多半已经登录，自动打勾；没登录的，在这台上就能替它授权 | 它用自己的 AI 额度干活，不占这台的 |
+| **4** | 自动 | 派一个小活试跑（算 2 的 100 次方），核对答案对了才打勾 🎉 | 亲眼确认一切都通了 |
+
+再加一台，点「再叫一台电脑来帮忙」，还是这 4 步。左边会列出每台电脑装了哪些 AI、CPU 和内存用了多少，**橙色那段是 HiveLAN 派的活占的**。
+
+<a id="use"></a>
+
+## 💬 加完之后：不用再打开网页
+
+<p align="center">
+  <img src="docs/assets/screen-done.png" alt="加好之后：直接对你的 AI 说话" width="900" />
+</p>
+
+以后直接对你的 Codex / Claude 说话就行，比如：
+
+```text
+把这个活放到帮手电脑上做
+让 GPU 那台跑一下这个训练，跑完告诉我结果
+请另一台电脑的 Claude 独立检查一下这个方案，不要看我的结论
+```
+
+你的 AI 会自己挑最闲的那台、写好完整的任务说明派过去、等结果回来再告诉你。
+
+<details>
+<summary><b>📱 想在手机上指挥？</b></summary>
+<br/>
+
+手机只负责指挥、不干活。网页的「手机」页有 3 步说明，我们推荐用 [Orca](https://github.com/stablyai/orca) 在手机上管理所有设备。
+
+<p align="center">
+  <img src="docs/assets/screen-phone.png" alt="手机指挥：3 步" width="820" />
+</p>
+</details>
+
+## 🧭 谁指挥谁
+
+```mermaid
+flowchart TB
+    you(("你")) -- 说一句话 --> main["🖥️ 指挥电脑<br/><sub>只派活，不接活</sub>"]
+    main -- 派活 --> a["💻 帮手 A<br/><sub>Codex</sub>"]
+    main -- 派活 --> b["💻 帮手 B<br/><sub>Codex · Claude</sub>"]
+    main -- 派活 --> c["🖧 GPU 机器<br/><sub>Claude</sub>"]
+    a <-. 互相派活 .-> b
+    b <-. 互相派活 .-> c
+```
+
+- 第一台是**指挥电脑**：只往外派活，**永远不接别人的活**，你的主力电脑不会被别人占用。
+- 后加的都是**帮手**：接指挥电脑的活；同一个指挥电脑下的帮手之间也能互相派。
+- 帮手名单只由指挥电脑管：在网页上点「移除」，那台电脑**马上**停止接活。
+
+<a id="safety"></a>
+
+## 🔒 安全吗？
 
 | | |
 |---|---|
-| **谁能用我的电脑** | 只有登录同一个账号、并且用你的配对码配对过的电脑；指挥电脑不接活。随时可以暂停接活 |
-| **在哪里干活** | 默认在 `~/HiveLAN/jobs/` 下新建的空文件夹里；你登记过的项目文件夹；或者从 git 仓库克隆指定版本。不会主动去别的文件夹；agent 实际能碰到什么，还取决于这台电脑上 Codex / Claude 自己的权限设置 |
-| **用谁的额度** | 用**接活那台电脑**上登录的 Codex / Claude 账号 |
-| **代码怎么过去** | 现在不会自动同步你还没提交的改动。要在别的电脑上测某个版本，先提交并推到仓库 |
-| **代理软件** | 开着 Clash / FlClash 等代理也能用：HiveLAN 会自动识别并兼容 |
-| **怎么停** | `hivelan down` 停止并取消开机自启 |
+| **谁能用我的电脑** | 只有你的账号下、并且用**一次性邀请**配对过的电脑。邀请 30 分钟过期、只能用一次；配对时双方互相校验，邀请里的密钥**从不在网络上传** |
+| **连接** | 用 [Tailscale](https://github.com/tailscale/tailscale) 的开源库内置在程序里，全程端到端加密；能直连就直连，连不上时走加密中转，中转方看不到内容。HiveLAN 自己**没有服务器**，也不接管你的上网流量 |
+| **活在哪里干** | 默认在 `~/HiveLAN/jobs/` 下新建的空文件夹里；或者你登记过的项目文件夹；或者从 git 仓库克隆指定版本。AI 实际能碰到什么，还取决于那台电脑上 Codex / Claude 自己的权限设置 |
+| **不会层层转派** | 正在干活的 AI 不能再往外派活、不能改配对、不能安装或重新配置 HiveLAN |
+| **用谁的额度** | 用**干活那台电脑**上登录的 Codex / Claude 账号 |
+| **想停就停** | 网页上点「暂停接活」；或者 `hivelan down` 彻底停止并取消开机自启 |
 
-## 文档
+<a id="faq"></a>
 
-| 文件 | 内容 |
+## ❓ 常见问题
+
+<details>
+<summary><b>两台电脑不在同一个 Wi-Fi，能用吗？</b></summary>
+<br/>
+能。同一个 Wi-Fi 时，指挥电脑会自动发现新电脑；不在一起时，网页等一会儿会提示你：在那台电脑上运行 <code>hivelan status</code>，把显示的登录链接拿到指挥电脑的浏览器里打开就行。之后两台在哪都能互相找到。
+</details>
+
+<details>
+<summary><b>我开着 Clash / FlClash 这类代理软件，有影响吗？</b></summary>
+<br/>
+一般没影响，HiveLAN 会自动识别并兼容。如果一直连不上，运行 <code>hivelan doctor</code>，它会告诉你卡在哪、该怎么办（常见是关掉代理软件的「虚拟网卡 / 增强模式」）。
+</details>
+
+<details>
+<summary><b>我本地还没提交的代码，能带到另一台电脑上吗？</b></summary>
+<br/>
+现在不会自动同步。要在别的电脑上跑某个版本，先提交并推送到仓库，你的 AI 会用「仓库地址 + 版本号」派活，那台电脑会克隆出完全相同的代码。
+</details>
+
+<details>
+<summary><b>派出去的活网络断了，会不会两台电脑各干一遍？</b></summary>
+<br/>
+不会。每个活带一个编号，用同一个编号重试只会发到同一台电脑，那台电脑认出是同一个活就不会重复干。
+</details>
+
+<details>
+<summary><b>支持 Windows / Linux 吗？</b></summary>
+<br/>
+目前只支持 macOS。Linux（尤其是 GPU 服务器）在路线图上。
+</details>
+
+<details>
+<summary><b>出问题了怎么办？</b></summary>
+<br/>
+运行 <code>hivelan doctor</code>，或者直接对你的 AI 说「HiveLAN 好像不对，帮我看看」——它会照 <code>SKILL.md</code> 去检查。
+</details>
+
+<details>
+<summary><b>⌨️ 命令速查（一般不用自己敲，你的 AI 会用）</b></summary>
+<br/>
+
+| 命令 | 作用 |
 |---|---|
-| [docs/00-设计-v2.md](docs/00-设计-v2.md) | 设计：为什么这样做、架构、安全原则 |
-| [hivelan/](hivelan/) | 程序源码（Go） |
-| [docs/07-手动搭建方案（旧版README）.md](docs/07-手动搭建方案（旧版README）.md) | 进阶：用 Tailscale + SSH + Orca 手动搭建（第一版方案），以及 [01～06](docs/) 的详细教程 |
-| [plugins/ssh-file-viewer/](plugins/ssh-file-viewer/) | Orca 插件：只读浏览服务器上的文件 |
+| `hivelan open` | 打开网页 |
+| `hivelan status` | 看看有哪些电脑、忙不忙（`-json` 给 AI 读） |
+| `hivelan dispatch "…"` | 派活（`-computer` 指定电脑、`-review` 独立评审、`-stdin` 从文件读任务） |
+| `hivelan job <电脑> <编号> -wait 30` | 看活的结果 |
+| `hivelan unpair` | 这台帮手退出 |
+| `hivelan doctor` | 自动检查 |
+| `hivelan down` | 停止 |
+</details>
 
-## 和其他项目的关系
+## 📚 更多
 
-HiveLAN 用 [Tailscale](https://github.com/tailscale/tailscale) 的开源库（tsnet）连网，用你电脑上已有的 Claude Code / Codex 干活。它不是这些产品的官方项目；名称归各自所有者。已经熟悉 [Orca](https://github.com/stablyai/orca) 的用户，可以看 docs/07 的手动方案。
+| | |
+|---|---|
+| [`SKILL.md`](SKILL.md) | 给 AI 看的说明书：怎么安装、怎么派活、哪些事不能做 |
+| [docs/00-设计-v2.md](docs/00-设计-v2.md) | 设计：为什么这样做、架构、安全原则、每轮审查的修复记录 |
+| [hivelan/](hivelan/) | 程序源码（Go，一个文件就能跑） |
+| [docs/07-手动搭建方案（旧版README）.md](docs/07-手动搭建方案（旧版README）.md) | 进阶：用 Tailscale + SSH + Orca 手动搭建 |
+| [docs/06-路线图.md](docs/06-路线图.md) | 路线图 |
 
-姊妹项目 **MonkeyAK**（实验）：让很多陌生人自愿贡献电脑一起做一个项目，agent 关在沙盒里领活。HiveLAN 只管你自己的电脑。
+**和其他项目的关系：** HiveLAN 用 Tailscale 的开源库（tsnet）连网，用你电脑上已有的 Claude Code / Codex 干活。它不是这些产品的官方项目，名称归各自所有者。
+
+> **状态：早期预览（v0.5，macOS）。** 已在两台 Mac 上实测：AI 读说明书自己安装、邀请配对、四步自动打勾、派活取回结果、独立评审、移除帮手。欢迎提 Issue。
 
 ## License
 
 [MIT](LICENSE)
-
----
-
-## English summary
-
-HiveLAN lets the coding agent you already use (Claude Code, Codex) hand work to your *other* computers. It ships as an agent skill: give the repo URL to your agent and it installs everything from `SKILL.md`. A local web page then walks you through adding each helper computer in four auto-checked steps (a one-time pairing code, one click to join the network, agent login, a test job). The first computer commands; helpers run the work and can reach each other. Networking is an embedded Tailscale node, so there is nothing else to install. Early preview, macOS only; docs are in Chinese for now.
