@@ -25,9 +25,9 @@ description: 把活派到用户自己的另一台电脑上，用那台电脑的 
    再核对分支：`git -C ~/HiveLAN-src rev-parse --abbrev-ref HEAD` 应该是 `main`，不是就**停下来问用户**。
    然后 `git -C ~/HiveLAN-src pull --ff-only origin main`，再核对 `git -C ~/HiveLAN-src rev-parse HEAD` 和 `git -C ~/HiveLAN-src rev-parse origin/main` 完全一样，不一样就**停下来问用户**。
 2. 用户给了**邀请**（以 `HL1.` 开头的一长串，来自指挥电脑网页上复制的那句话）→ 这台是**帮手电脑**：
-   `bash ~/HiveLAN-src/scripts/install.sh --invite <邀请>`
+   `printf '%s\n' '<邀请>' | bash ~/HiveLAN-src/scripts/install.sh --invite-stdin`
    没有邀请 → 这台是**指挥电脑**：`bash ~/HiveLAN-src/scripts/install.sh`。指挥电脑就是用户平时用的这台：网页和用户的 AI 都在这台上。
-   邀请里含一次性的密钥：只用在这条安装命令里，不要写进文件、日志或别的地方，也不要转发。
+   手动安装时只运行 `bash ~/HiveLAN-src/scripts/install.sh --invite-stdin`，等提示后再粘贴邀请。把邀请直接写进 printf 命令仍可能留在终端历史中。邀请里含一次性的密钥：只用在这条安装命令里，不要写进文件、日志或别的地方，也不要转发。
 3. 第一次编译要几分钟，耐心等完。失败时脚本会尝试恢复原来的版本，并说明恢复结果；把最后几行原话和恢复结果用大白话告诉用户。常见原因：网络（让用户打开代理软件的"系统代理"再试）、邀请过期（让用户回指挥电脑的网页，点「重新生成」，把新的那句话再发过来）。
 4. 普通升级时，如果脚本提示原来已停止，告诉用户升级完成、仍保持停止，不要自行启动。其他情况装完运行 `~/.local/bin/hivelan status`，再告诉用户：
    - **指挥电脑**：「装好了。在打开的网页上点「添加第一台帮手电脑」，按步骤把第一台帮手电脑加进来。」
@@ -45,7 +45,7 @@ TASK
 ~/.local/bin/hivelan dispatch -json -request-id <新编号> -computer <电脑编号> -agent codex -stdin <<'TASK'   # 指定电脑 / AI（codex、claude、antigravity）
 ……
 TASK
-~/.local/bin/hivelan dispatch -json -request-id <新编号> -review -stdin <<'TASK'   # 独立评审：对方只读
+~/.local/bin/hivelan dispatch -json -request-id <新编号> -review -stdin <<'TASK'   # 独立评审（Codex 和 Claude 只读，Antigravity 为实验支持，尽量限制但不保证只读）
 ……
 TASK
 ~/.local/bin/hivelan dispatch -json -request-id <新编号> -repo <git 地址> -commit <版本> -stdin <<'TASK'   # 在某个仓库的指定版本里干
@@ -61,6 +61,7 @@ TASK
 - 那台电脑上的 agent **看不到这次对话和这台电脑的文件**：任务说明要写完整（目标、材料、怎么算做完）。
 - 本地没提交的改动不会带过去；需要的话**问过用户后**提交并推送，再用 `-repo/-commit`。
 - **独立评审**时只给原始问题和材料，不要写你自己的结论。
+- **每次收到结果都检查 `warning`，即使 `status=done` 也要把警告转述给用户。** 说清哪些操作可能没执行，不能只凭回答正确就说全部完成。
 - 网络出错、不确定派出去没有：用**同一个 `-request-id`** 重试。只有派活记录完整且仍在 7 天保留期内，才能保证同一台电脑上的同一个 AI 不会重复执行。记录丢失、损坏或过期时，先查上次的结果，没查清前不要重派。还在跑就继续查，**不要换个编号重新派**。
 - 按干活那台电脑上登录的 AI 账号计费和使用额度，同一账号共用额度。
 

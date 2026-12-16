@@ -85,7 +85,8 @@ type ConfigData struct {
 
 type Config struct {
 	ConfigData
-	mu sync.Mutex
+	mu          sync.Mutex
+	maintenance bool // 只在本次后台运行期间生效
 }
 
 func (d ConfigData) clone() (ConfigData, error) {
@@ -165,6 +166,9 @@ func saveData(d *ConfigData) error {
 func (c *Config) update(fn func(c *ConfigData) error) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.maintenance {
+		return errMaintenance
+	}
 	n, err := c.ConfigData.clone()
 	if err != nil {
 		return err
@@ -278,6 +282,11 @@ func inList(l []TrustedDevice, id string) bool {
 func (c *Config) canAcceptFrom(id string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.canAcceptLocked(id)
+}
+
+// 接活占位时一直持有设置锁，解除配对和接单就有了明确的先后顺序。
+func (c *Config) canAcceptLocked(id string) bool {
 	if id == "" || c.Role != "helper" || c.MainID == "" || c.PairPending {
 		return false
 	}
@@ -347,7 +356,7 @@ func (c *Config) projectNames() []string {
 func (c *Config) isPaused() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.Paused
+	return c.Paused || c.maintenance
 }
 
 func (c *Config) setPaused(p bool) error {

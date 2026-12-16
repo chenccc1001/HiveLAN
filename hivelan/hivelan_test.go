@@ -113,7 +113,10 @@ func setupRunner(t *testing.T, script string) (*JobRunner, *Config) {
 	os.MkdirAll(bin, 0o755)
 	os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\n"+script+"\n"), 0o755)
 	t.Setenv("PATH", bin+":/usr/bin:/bin")
-	cfg := tcfg(ConfigData{Name: "t", Agents: []string{"codex"}, MaxJobs: 2, JobMins: 5, WorkDir: filepath.Join(home, "jobs"), Projects: map[string]string{}})
+	cfg := tcfg(ConfigData{
+		Name: "t", Role: "helper", MainID: "A",
+		Mesh: true, MeshGrant: "test", MeshSeen: time.Now(), Group: []TrustedDevice{{ID: "a"}, {ID: "B"}},
+		Agents: []string{"codex"}, MaxJobs: 2, JobMins: 5, WorkDir: filepath.Join(home, "jobs"), Projects: map[string]string{}})
 	return NewJobRunner(cfg), cfg
 }
 

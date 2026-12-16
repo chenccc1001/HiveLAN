@@ -67,6 +67,8 @@ func main() {
 		err = cmdUp()
 	case "open":
 		err = cmdOpen()
+	case "maintenance":
+		err = cmdMaintenance(os.Args[2:])
 	case "down":
 		err = cmdDown()
 	case "status":
@@ -118,16 +120,17 @@ func plistPath() string {
 }
 
 type statusResp struct {
-	Net       NetStatus       `json:"net"`
-	Name      string          `json:"name"`
-	Version   string          `json:"version"`
-	Build     string          `json:"build"`
-	Computers []Computer      `json:"computers"`
-	Paused    bool            `json:"paused"`
-	Role      string          `json:"role"`
-	MainID    string          `json:"main_id"`
-	Helpers   []TrustedDevice `json:"helpers"`
-	Awaiting  bool            `json:"awaiting"`
+	Maintenance *bool           `json:"maintenance"`
+	Net         NetStatus       `json:"net"`
+	Name        string          `json:"name"`
+	Version     string          `json:"version"`
+	Build       string          `json:"build"`
+	Computers   []Computer      `json:"computers"`
+	Paused      bool            `json:"paused"`
+	Role        string          `json:"role"`
+	MainID      string          `json:"main_id"`
+	Helpers     []TrustedDevice `json:"helpers"`
+	Awaiting    bool            `json:"awaiting"`
 }
 
 func getStatus() (*statusResp, error) {
@@ -242,6 +245,35 @@ func cmdDown() error {
 		return err
 	}
 	if registered {
+		// 旧后台没有维护接口，只能在停机前再核对一次。
+		if pid != 0 {
+			s, err := getStatus()
+			if err != nil {
+				return errors.New("后台没有回应，无法确认是否还有活在做，请稍后再试")
+			}
+			if s.Maintenance != nil {
+				if err := setMaintenance(true); err != nil {
+					return err
+				}
+				defer func() {
+					if daemonUp() {
+						_ = setMaintenance(false)
+					}
+				}()
+			} else {
+				fmt.Fprintln(os.Stderr, "旧版无法锁住接活和设置，停机前请勿派活或改设置。")
+				idle := false
+				for _, c := range s.Computers {
+					if c.Self && c.Info != nil {
+						idle = c.Info.Running == 0
+						break
+					}
+				}
+				if !idle {
+					return errors.New("没能确认旧版已经空闲，请等活都结束再试")
+				}
+			}
+		}
 		if err := exec.Command("launchctl", "bootout", target).Run(); err != nil {
 			return fmt.Errorf("没能停下 HiveLAN，请稍后再试（%w）", err)
 		}
@@ -370,6 +402,7 @@ func cmdStatus(args []string) error {
 // cmdInit：安装脚本用。--invite 邀请 → 这台是帮手；不带邀请 → 这台是指挥电脑；--check 只检查不保存。
 func cmdInit(args []string) error {
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
+	stdin := fs.Bool("invite-stdin", false, "从标准输入读取邀请")
 	invite := fs.String("invite", "", "邀请码（从指挥电脑的网页上复制）")
 	pair := fs.String("pair", "", "同 --invite")
 	repo := fs.String("repo", "", "安装来源")
@@ -379,6 +412,18 @@ func cmdInit(args []string) error {
 	}
 	if *invite == "" {
 		invite = pair
+	}
+	if *stdin {
+		b, err := io.ReadAll(io.LimitReader(os.Stdin, 8193))
+		if err != nil || len(b) > 8192 || strings.TrimSpace(string(b)) == "" {
+			return errors.New("没有读到有效的邀请，请重新复制")
+		}
+		*invite = strings.TrimSpace(string(b))
+	}
+	if !*check {
+		if cfg, err := loadConfigOpt(false); err == nil && portBusy(cfg.WebPort) {
+			return errors.New("后台还在运行，请先用 hivelan down 停下再改设置")
+		}
 	}
 	cfg, err := loadConfigOpt(!*check) // 只检查时不新建、不改写设置文件
 	if err != nil {
@@ -488,7 +533,7 @@ func cmdDispatch(args []string) error {
 	fs := flag.NewFlagSet("dispatch", flag.ContinueOnError)
 	computer := fs.String("computer", "auto", "auto（最闲的一台帮手）/ 电脑名或编号")
 	agent := fs.String("agent", "auto", "codex / claude / antigravity / auto")
-	review := fs.Bool("review", false, "独立评审：对方只读")
+	review := fs.Bool("review", false, "独立评审（Codex 和 Claude 只读，Antigravity 为实验支持，尽量限制但不保证只读）")
 	repo := fs.String("repo", "", "先 clone 的 git 地址")
 	commit := fs.String("commit", "", "配合 -repo：检出这个版本")
 	project := fs.String("project", "", "那台电脑登记过的项目名")
@@ -658,24 +703,37 @@ func cmdDoctor() error {
 	default:
 		ok(false, "", "还在连接 → 等十几秒再运行 hivelan doctor；一直这样的话，检查网络或代理软件")
 	}
-	if s.Paused {
+	if s.Maintenance != nil && *s.Maintenance {
+		info("这台电脑正在维护，暂时不接新活，也不能改设置。")
+	} else if s.Paused && s.Role != "main" {
 		info("这台电脑暂停接活中（网页上可以恢复）")
 	}
 	others := 0
 	for _, x := range s.Computers {
 		if x.Self {
+			if s.Role == "main" {
+				info("这台是指挥电脑，负责派活，不接其他电脑派来的活。")
+			}
 			for _, a := range x.Info.Agents {
+				if s.Role == "main" && !a.Installed {
+					info("这台电脑没装 " + a.Name)
+					continue
+				}
 				switch {
 				case !a.Installed:
 					info("这台电脑没装 " + a.Name + "（装了才能接 " + a.Name + " 的活）")
-				case !a.Allowed:
+				case s.Role != "main" && !a.Allowed:
 					info("这台电脑没开放 " + a.Name + " 给别的电脑用（设置文件里的 agents）")
 				case a.LoggedIn == "no":
 					ok(false, "", "本机 "+a.Name+" 没登录 → 先在终端里运行 "+agentCmd[a.Name]+" 登录一次")
 				case a.LoggedIn == "unknown":
 					info("本机 " + a.Name + " 的登录状态查不出来，第一次派活时就知道了")
 				default:
-					ok(true, "本机 "+a.Name+" 可以接活", "")
+					if s.Role != "helper" || x.Info.Paused || s.Paused || s.MainID == "" {
+						ok(true, "本机 "+a.Name+" 已登录", "")
+					} else {
+						ok(true, "本机 "+a.Name+" 可以接活", "")
+					}
 				}
 			}
 			continue
