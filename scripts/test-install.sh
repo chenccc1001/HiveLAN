@@ -27,6 +27,12 @@ cp "$base/client-c3018dc" "$base/old-client"
 
 # 精确插在 down 读设置之后、恢复暂停之前。真实旧版只接触临时家目录。
 cp -R "$ROOT/hivelan" "$base/current"
+# 只给临时源码插入同步点，两个旧版可执行文件保持原样。
+sed -i '' -e '/if err := os.Rename(path, old);/i\
+        legacyBarrier("移走前")
+' -e '/if !configUnchanged(old, expected)/i\
+        legacyBarrier("发布前")
+' "$base/current/config.go"
 cat > "$base/current/down_race_test.go" <<'TEST'
 package main
 
@@ -75,9 +81,19 @@ func TestDownLegacyUnpair(t *testing.T) {
 	}
 }
 
-// 旧版依次读取本机客户端设置、停机检查、解绑副本。最后一次读到完整内容后
+// 旧版依次读取任务环境、本机客户端设置、停机检查、解绑副本。最后一次读到完整内容后
 // 暂不给 EOF，等新版验收并退出维护才让原版 CLI 继续执行 Save。
+var legacyBarrier = func(string) {}
+
 func TestLateLegacyUnpair(t *testing.T) {
+	for _, point := range []string{"保存前", "移走前", "发布前"} {
+		t.Run(point, func(t *testing.T) {
+			testLateLegacyUnpair(t, point)
+		})
+	}
+}
+
+func testLateLegacyUnpair(t *testing.T, point string) {
 	for _, rev := range []string{"236e1a0", "3bc7825"} {
 		t.Run(rev, func(t *testing.T) {
 			home := t.TempDir()
@@ -95,13 +111,13 @@ func TestLateLegacyUnpair(t *testing.T) {
 			cmd := exec.Command("../client-"+rev, "unpair")
 			must(cmd.Start())
 			defer cmd.Process.Kill()
-			for i := 0; i < 3; i++ {
+			for i := 0; i < 4; i++ {
 				pipe, err := os.OpenFile(path, os.O_WRONLY, 0)
 				must(err)
 				_, err = pipe.Write(before)
 				must(err)
 				must(os.Remove(path))
-				if i < 2 {
+				if i < 3 {
 					must(syscall.Mkfifo(path, 0600))
 					must(pipe.Close())
 					continue
@@ -115,15 +131,26 @@ func TestLateLegacyUnpair(t *testing.T) {
 					t.Fatal("验收前绑定无效")
 				}
 				must(runner.maintain(false))
-				must(pipe.Close())
-				must(cmd.Wait())
-				after, err := os.ReadFile(path)
-				must(err)
-				if bytes.Contains(after, []byte("main_id")) {
-					t.Fatal("旧版没有解除")
+				var after []byte
+				legacyBarrier = func(at string) {
+					if at != point {
+						return
+					}
+					legacyBarrier = func(string) {}
+					must(pipe.Close())
+					must(cmd.Wait())
+					after, err = os.ReadFile(path)
+					must(err)
+					if bytes.Contains(after, []byte("main_id")) {
+						t.Fatal("旧版没有解除")
+					}
 				}
-				if rev == "236e1a0" && cfg.setPaused(true) == nil {
-					t.Fatal("保存覆盖了迟到的解绑")
+				defer func() { legacyBarrier = func(string) {} }()
+				legacyBarrier("保存前")
+				if point != "保存前" || rev == "236e1a0" {
+					if cfg.setPaused(true) != errConfigChanged || after == nil {
+						t.Fatal("未在指定位置发现解绑冲突")
+					}
 				}
 				_, err = runner.Submit(JobRequest{Agent: "codex", Prompt: "demo"}, Caller{ID: "main"}, Info{})
 				if err == nil || cfg.canAcceptFrom("main") || cfg.snapshot().MainID != "" {
@@ -139,6 +166,12 @@ func TestLateLegacyUnpair(t *testing.T) {
 				must(err)
 				if again.MainID != "" || !again.Paused {
 					t.Fatal("重启未保留解绑")
+				}
+				must(os.WriteFile(path, before, 0600))
+				again, err = loadConfig()
+				must(err)
+				if again.canAcceptFrom("main") || !unpairedBefore("main", "first") {
+					t.Fatal("恢复旧设置后绑定复活")
 				}
 			}
 		})
@@ -196,7 +229,7 @@ case "$scenario:$2" in
     kill -KILL "$PPID"; exit 1 ;;
 esac
 case "$scenario:$1" in
-  early_backup:-f|early_stopping:-f|early_installed:-f|no_plist:-f)
+  early_backup:-f|early_stopping:-f|early_installed:-f|early_verified:-f|no_plist:-f)
     phase=${scenario#early_}
     if [ "$scenario" = no_plist ]; then phase=stopping; fi
     if [ "$3" = "$HIVELAN_HOME/install-stage" ] && [ "$(sed -n '2p' "$2")" = "$phase" ] && [ ! -e "$HOME/interrupted" ]; then
@@ -325,7 +358,7 @@ echo "安装锁写入失败后恢复、保留归属不明的旧锁，通过"
   echo "fresh_conflict 首次安装冲突后保留当前设置，通过"
 )
 
-for scenario in early_installed reset_invite wrong_sid restart_cleanup records_error legacy_conflict early_checking early_backup early_stopping no_plist fresh_v2 cut_forward cut_rollback \
+for scenario in early_verified early_installed reset_invite wrong_sid restart_cleanup records_error legacy_conflict early_checking early_backup early_stopping no_plist fresh_v2 cut_forward cut_rollback \
   forward_unpair during_unpair cut_unpair old_unpair rollback_unpair invalid normal legacy legacy_change \
   race empty fresh replaced accepted busy bootout init_error stopped interrupted hung mismatch restart foreign; do
   export scenario HOME="$base/$scenario" HIVELAN_HOME="$base/$scenario/state"
@@ -486,16 +519,28 @@ MOCK
   bash "$ROOT/scripts/install.sh" ${args[@]+"${args[@]}"} <<< "$input" > "$HOME/output" 2>&1 || rc=$?
   stage="$HIVELAN_HOME/install-stage"
   case "$scenario" in
-    early_installed)
+    early_installed|early_verified)
       test "$rc" = 137
-      test "$(sed -n '2p' "$stage")" = installed
+      test "$(sed -n '2p' "$stage")" = "${scenario#early_}"
       echo '{"role":"helper","paused":true}' > "$HOME/current"
       cp "$HOME/current" "$HIVELAN_HOME/config.json"
       if bash "$ROOT/scripts/install.sh" --recover > "$HOME/output"; then exit 1; fi
       grep -q -- '--keep-current' "$HOME/output"
-      echo old > "$HOME/live"
+      pending="$HIVELAN_HOME/install-pending"
+      if [ "$scenario" = early_verified ]; then
+        cmp "$HOME/build" "$pending"
+        rm "$plist"
+      else
+        echo old > "$HOME/live"
+      fi
       if bash "$ROOT/scripts/install.sh" --recover --keep-current >/dev/null; then exit 1; fi
       rm "$HOME/live"
+      if [ "$scenario" = early_verified ]; then
+        echo foreign > "$pending"
+        if bash "$ROOT/scripts/install.sh" --recover --keep-current >/dev/null; then exit 1; fi
+        grep -qx foreign "$pending"
+        cp "$HOME/build" "$pending"
+      fi
       bash "$ROOT/scripts/install.sh" --recover --keep-current >/dev/null
       cmp "$HOME/current" "$HIVELAN_HOME/config.json"
       cmp "$HOME/current" "$HIVELAN_HOME"/install-backup-*/config.kept
@@ -683,6 +728,8 @@ MOCK
     else
       test ! -f "$HIVELAN_HOME/install-pending"
       rm "$HOME/live" "$plist"
+      if bash "$ROOT/scripts/install.sh" --recover --keep-current >/dev/null; then exit 1; fi
+      test -f "$stage"
     fi
     touch "$HOME/no-build"
     if bash "$ROOT/scripts/install.sh" >> "$HOME/output" 2>&1; then exit 1; fi

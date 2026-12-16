@@ -195,8 +195,12 @@ same_v2_config() {
     exit(compact(@ARGV[0,1]) eq compact(@ARGV[2,3]) ? 0 : 1)
   ' "$STATE/config.json" "$1" "$BK/config.json" "$2"
 }
+own_pending() {
+  [ -f "$PENDING" ] && [ ! -L "$PENDING" ] && [ "$(cat "$PENDING")" = "$BUILD" ]
+}
 config_conflict() {
   case "$PHASE" in
+    verified) if own_pending; then RECOVERY_NEXT="$RECOVERY_CMD --keep-current"; fi ;;
     stopping|replacing|restarting|installed) RECOVERY_NEXT="$RECOVERY_CMD --keep-current" ;;
   esac
   say "设置有变化或无法核实，已暂停恢复。请复制给 AI 核对最新设置和解绑决定。"
@@ -438,7 +442,7 @@ complete_stage() {
     rm -f "$PENDING" || return 1
   elif [ "$PHASE" = verified ]; then
     if [ -f "$PENDING" ]; then
-      [ "$(cat "$PENDING")" = "$BUILD" ] || return 1
+      own_pending || return 1
       if [ "$FORMAT" = v3 ]; then check_config "$PLANNED" || return 1; fi
       if [ "${1:-}" = resume ] && ! verify_new true; then
         stage starting || return 1
@@ -473,9 +477,11 @@ complete_stage() {
 # 先把阶段记录硬链接到备份。清理中断时，普通恢复也必须续办停机。
 keep_current() {
   local archive="$BK/install-stage.kept"
-  [ "$HAD_CFG" = 1 ] || { [ "$FORMAT" = v3 ] && [ "$PHASE" = replacing ] && [ "$BEFORE" = absent ]; } || return 1
+  [ "$HAD_CFG" = 1 ] || { [ "$FORMAT" = v3 ] && { [ "$PHASE" = replacing ] || [ "$PHASE" = verified ]; } && [ "$BEFORE" = absent ]; } || return 1
   case "$PHASE" in
     stopping) [ -f "$BK/resume-legacy" ] || return 1 ;;
+    # 只有本次维护尚未解除，或已归档、只差清理阶段记录时才可继续。
+    verified) own_pending || [ "$archive" -ef "$STAGE" ] || return 1 ;;
     installed) [ "$WAS_RUNNING" = 0 ] || return 1 ;;
     replacing|restarting) ;;
     *) return 1 ;;
@@ -484,7 +490,7 @@ keep_current() {
     [ ! -L "$BK/config.json" ] && [ ! -L "$STAGE" ] && [ ! -L "$PENDING" ] &&
     [ ! -e "$PLIST" ] && [ ! -L "$PLIST" ] || return 1
   if [ -e "$PENDING" ]; then
-    [ -f "$PENDING" ] && [ "$(cat "$PENDING")" = "$BUILD" ] || return 1
+    own_pending || return 1
   fi
   launch_query print "$TARGET" >/dev/null 2>&1
   [ "$?" = 113 ] && wait_port_free || return 1
