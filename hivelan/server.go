@@ -810,6 +810,29 @@ func (d *Daemon) markConflict(rid string, rec sentRec) {
 	}
 }
 
+// 放弃只移除提醒。返回已查实的终态，避免较晚到达的放弃覆盖另一页的成功。
+func (d *Daemon) abandonState(rid string) (string, error) {
+	if err := d.abandonRequest(rid); err != nil {
+		return "", err
+	}
+	d.mu.Lock()
+	rec, _ := d.sentLocked(rid)
+	if rec.Alias != "" {
+		rid = rec.Alias
+		rec, _ = d.sentLocked(rid)
+	}
+	d.mu.Unlock()
+	switch {
+	case rec.Conflict || rec.LegacyVoid || rec.Install != "" && rec.Install != d.installID:
+		return "abandoned", nil
+	case rec.JobID != "":
+		return "sent", nil
+	case rec.Void && !d.localContradiction(rid):
+		return "not_sent", nil
+	}
+	return "abandoned", nil
+}
+
 // abandonRequest（网页「不等了」）：不再提醒确认这个编号。
 func (d *Daemon) abandonRequest(rid string) error {
 	rec, ok, err := d.beginRequest(rid, "")
@@ -1530,11 +1553,19 @@ func (d *Daemon) localHandler() http.Handler {
 		writeJSON(w, 200, j)
 	})
 	mux.HandleFunc("POST /api/requests/{rid}/abandon", func(w http.ResponseWriter, r *http.Request) {
-		if err := d.abandonRequest(r.PathValue("rid")); err != nil {
+		var in struct {
+			Install string `json:"install_id"`
+		}
+		if json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&in) != nil || in.Install == "" || in.Install != d.installID {
+			writeErr(w, 409, "请刷新页面后核对「最近的活」")
+			return
+		}
+		state, err := d.abandonState(r.PathValue("rid"))
+		if err != nil {
 			writeErr(w, 500, "记不下："+err.Error())
 			return
 		}
-		writeJSON(w, 200, map[string]bool{"ok": true})
+		writeJSON(w, 200, map[string]any{"ok": true, "state": state})
 	})
 	mux.HandleFunc("POST /api/requests/{rid}/confirm", func(w http.ResponseWriter, r *http.Request) { // POST：会写派活记录，维护时一起挡住
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -1764,7 +1795,8 @@ func (d *Daemon) pairView(ctx context.Context) map[string]any {
 	case rec.TestID != "":
 		if j, err := d.job(ctx, rec.PairedID, rec.TestID); err == nil {
 			v := testVerdict(j)
-			out["test"] = map[string]any{"status": v, "result": truncate(j.Result, 200), "error": j.Error, "agent": j.Req.Agent, "warning": j.Warning}
+			out["test"] = map[string]any{"status": v, "result": truncate(j.Result, 200), "error": j.Error, "agent": j.Req.Agent, "warning": j.Warning,
+				"save_warning": j.SaveWarning, "execution_status": j.ExecutionStatus}
 			if v == "ok" && !rec.TestPassed { // 记下"试跑通过了"：以后那台关机了也不会又显示没完成
 				_ = d.cfg.update(func(c *ConfigData) error {
 					if c.Pair != nil && c.Pair.SID == rec.SID && c.Pair.TestID == rec.TestID {
