@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -18,6 +19,8 @@ type requestLog struct {
 	path, head, digest string
 	complete, legacy   bool
 	generation         string
+	sum                hash.Hash
+	file               os.FileInfo
 }
 
 var errHistory = errors.New("编号记录不完整，暂时说不准，请先核对任务记录")
@@ -109,10 +112,14 @@ func (l *requestLog) finish(w logWrite) error {
 	if err := syncLogFile(l.path); err != nil {
 		return err
 	}
-	if err := publishLogFile(l.head, []byte(w.After)); err != nil {
+	return l.seal(w.After)
+}
+
+func (l *requestLog) seal(after string) error {
+	if err := publishLogFile(l.head, []byte(after)); err != nil {
 		return err
 	}
-	return publishLogFile(l.head+".proof", []byte("ok "+w.After))
+	return publishLogFile(l.head+".proof", []byte("ok "+after))
 }
 
 func (l *requestLog) commit(w logWrite) error {
@@ -171,7 +178,13 @@ func (l *requestLog) open(path, head string, complete bool, initial []byte, repl
 			return errHistory
 		}
 	}
-	l.digest = logDigest(b)
+	l.file, err = os.Stat(path)
+	if err != nil || l.file.Size() != int64(len(b)) {
+		return errHistory
+	}
+	l.sum = sha256.New()
+	l.sum.Write(b)
+	l.digest = fmt.Sprintf("%d %x\n", len(b), l.sum.Sum(nil))
 	return nil
 }
 
@@ -191,12 +204,25 @@ func (l *requestLog) read() ([]byte, error) {
 	return b, nil
 }
 
+// 启动时全量验账。运行中只核对文件身份、长度、修改时间和两个固定大小的摘要。
+func unchanged(path string, before os.FileInfo) bool {
+	now, err := os.Stat(path)
+	return err == nil && before != nil && os.SameFile(before, now) && now.Size() == before.Size() && now.ModTime() == before.ModTime()
+}
+
 func (l *requestLog) check() error {
-	if l.digest == "" {
+	if l.digest == "" || !unchanged(l.path, l.file) {
 		return errHistory
 	}
-	_, err := l.read()
-	return err
+	head, err := os.ReadFile(l.head)
+	if err != nil || string(head) != l.digest {
+		return errHistory
+	}
+	proof, err := os.ReadFile(l.head + ".proof")
+	if err != nil || string(proof) != "ok "+l.digest {
+		return errHistory
+	}
+	return nil
 }
 
 func (l *requestLog) add(v any) error {
@@ -208,17 +234,33 @@ func (l *requestLog) add(v any) error {
 }
 
 func (l *requestLog) appendLines(line []byte) error {
-	if l.digest == "" {
-		return errHistory
+	if err := l.check(); err != nil {
+		return err
 	}
-	b, err := l.read()
+	// 只有中断恢复才读旧内容；写失败后本进程停用这本账，重启由 finish 恢复。
+	size := l.file.Size() + int64(len(line))
+	l.sum.Write(line)
+	after := fmt.Sprintf("%d %x\n", size, l.sum.Sum(nil))
+	w := logWrite{l.digest, after, false, line}
+	l.digest = ""
+	if err := l.prepare(w); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(l.path, os.O_WRONLY|os.O_APPEND, 0600)
 	if err != nil {
 		return err
 	}
-	digest := logDigest(append(b, line...))
-	if err = l.commit(logWrite{l.digest, digest, false, line}); err != nil {
+	_, err = f.Write(line)
+	info, statErr := f.Stat()
+	if err = errors.Join(err, statErr, f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	l.digest = digest
-	return l.check()
+	if !os.SameFile(l.file, info) || info.Size() != size {
+		return errHistory
+	}
+	if err = l.seal(after); err != nil {
+		return err
+	}
+	l.file, l.digest = info, after
+	return nil
 }

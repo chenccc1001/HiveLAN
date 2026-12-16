@@ -98,11 +98,12 @@ func TestConfirmNeverGuesses(t *testing.T) {
 	if out, _ := d.confirmRequest(context.Background(), "R2"); out["state"] != "uncertain" {
 		t.Fatalf("老记录（没有身份）应说不准：%v", out)
 	}
-	// 这里没有记录：记下作废再说没派出去；迟到的同编号请求被拒绝
-	if out, _ := d.confirmRequest(context.Background(), "web-late"); out["state"] != "not_sent" {
+	// 已有登记但还没派出，先持久作废，迟到的同编号请求被拒绝
+	late := issued(t, d, "web")
+	if out, _ := d.confirmRequest(context.Background(), late); out["state"] != "not_sent" {
 		t.Fatalf("没有记录：%v", out)
 	}
-	if _, err := d.dispatch(context.Background(), DispatchRequest{Computer: "HLPA", JobRequest: JobRequest{Agent: "codex", Prompt: "p", RequestID: "web-late"}}); err == nil || !strings.Contains(err.Error(), "作废") {
+	if _, err := d.dispatch(context.Background(), DispatchRequest{Computer: "HLPA", JobRequest: JobRequest{Agent: "codex", Prompt: "p", RequestID: late}}); err == nil || !strings.Contains(err.Error(), "作废") {
 		t.Fatalf("确认过没派出去的编号，迟到的请求要拒绝：%v", err)
 	}
 }

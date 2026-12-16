@@ -45,8 +45,11 @@ func TestReceiptSurvivesEviction(t *testing.T) {
 	if err := d.rememberSent("new", sentRec{Computer: "local", At: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := loadSentTo()["web-old"]; ok {
-		t.Fatal("旧明细没有被淘汰")
+	// 明细只作迁移输入，模拟旧程序已淘汰该行。
+	delete(m, "web-old")
+	b, _ = json.Marshal(m)
+	if err := os.WriteFile(sentToPath(), b, 0600); err != nil {
+		t.Fatal(err)
 	}
 	historyState(t, d, "web-old", "sent")
 	historyState(t, historyDaemon(cfg), "web-old", "sent")
@@ -60,7 +63,10 @@ func TestDispatchHistoryRollback(t *testing.T) {
 			t.Setenv("HIVELAN_HOME", t.TempDir())
 			cfg := tcfg(ConfigData{Name: "m", Role: "main"})
 			d := historyDaemon(cfg)
-			historyState(t, d, "unused", "not_sent")
+			historyState(t, d, issued(t, d, "web"), "not_sent")
+			if err := os.WriteFile(sentToPath(), []byte("{}"), 0600); err != nil {
+				t.Fatal(err)
+			}
 			read := func(path string) []byte {
 				b, err := os.ReadFile(path)
 				if err != nil {
@@ -178,7 +184,8 @@ func TestWebPendingDispatchReturnsOriginalID(t *testing.T) {
 	t.Setenv("HIVELAN_HOME", t.TempDir())
 	cfg := tcfg(ConfigData{Name: "m", Role: "main"})
 	d := historyDaemon(cfg)
-	q := DispatchRequest{Computer: "auto", JobRequest: JobRequest{RequestID: "web-second", Prompt: "任务", Agent: "codex"}}
+	first := issued(t, d, "web")
+	q := DispatchRequest{Computer: "auto", JobRequest: JobRequest{RequestID: issued(t, d, "web"), Prompt: "任务", Agent: "codex"}}
 	check := func() {
 		t.Helper()
 		d.token = randHex(16)
@@ -189,26 +196,28 @@ func TestWebPendingDispatchReturnsOriginalID(t *testing.T) {
 		w := httptest.NewRecorder()
 		d.localHandler().ServeHTTP(w, req)
 		var out map[string]any
-		if w.Code != 409 || json.Unmarshal(w.Body.Bytes(), &out) != nil || out["pending_request_id"] != "web-first" {
+		if w.Code != 409 || json.Unmarshal(w.Body.Bytes(), &out) != nil || out["pending_request_id"] != first {
 			t.Fatalf("应要求确认原编号，得到 %d %s", w.Code, w.Body)
 		}
-		if _, ok := d.sentLocked(q.RequestID); ok {
-			t.Fatal("第二个编号不应登记")
+		if rec, ok := d.sentLocked(q.RequestID); !ok || rec.Alias != first || rec.Computer != "" {
+			t.Fatal("第二个编号只能关联原任务")
 		}
 	}
-	if _, _, err := d.beginRequest("web-first", reqSum(q)); err != nil {
+	if _, _, err := d.beginRequest(first, reqSum(q)); err != nil {
 		t.Fatal(err)
 	}
 	check() // 正在挑电脑
-	if err := d.rememberSent("web-first", sentRec{Sum: reqSum(q), Computer: "local", From: "local", At: time.Now()}); err != nil {
+	if err := d.rememberSent(first, sentRec{Sum: reqSum(q), Computer: "local", From: "local", At: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	d.endRequest("web-first")
+	d.endRequest(first)
 	d = historyDaemon(cfg)
+	q.RequestID = issued(t, d, "web")
 	check() // 已重启，回执仍不明
-	if err := d.abandonRequest("web-first"); err != nil {
+	if err := d.abandonRequest(first); err != nil {
 		t.Fatal(err)
 	}
+	q.RequestID = issued(t, d, "web")
 	if _, _, err := d.beginRequest(q.RequestID, reqSum(q)); err != nil {
 		t.Fatalf("放弃后应允许新编号：%v", err)
 	}

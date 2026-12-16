@@ -21,7 +21,7 @@ func TestPendingPeerRetry(t *testing.T) {
 			cfg := tcfg(ConfigData{Role: "main", Helpers: []TrustedDevice{{ID: "A", SID: "s1"}}})
 			d := historyDaemon(cfg)
 			d.node.selfID = "M"
-			d.node.peers = map[string]*PeerView{"A": {ID: "A", Addr: "hive-a", Online: true, Info: &Info{YourHelper: true, BoundSID: "s1"}}}
+			d.node.peers = map[string]*PeerView{"A": {ID: "A", Addr: "hive-a", Online: true, Info: &Info{RequestGeneration: "current", YourHelper: true, BoundSID: "s1"}}}
 			req := DispatchRequest{Computer: "A", JobRequest: JobRequest{Agent: "codex", Prompt: "任务", RequestID: "web-retry"}}
 			rec := sentRec{Generation: "current", Computer: "A", From: "M", Sum: reqSum(req), Body: bodySum(req.JobRequest), Agent: req.Agent, At: time.Now()}
 			if err := d.rememberSent(req.RequestID, rec); err != nil {

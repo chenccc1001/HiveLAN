@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
@@ -36,14 +35,14 @@ func TestUpgradeLocalCallerID(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := historyDaemon(cfg)
-	if !d.historyIncomplete || d.jobs.decisions.complete || d.canStart("new-local") {
+	if !d.historyIncomplete || d.jobs.decisions.complete {
 		t.Fatal("没有模拟旧版升级")
 	}
 	got, err := d.dispatch(t.Context(), old)
 	if err != nil || got.ID != first.ID {
 		t.Fatal("旧任务重复执行", err)
 	}
-	q := DispatchRequest{Computer: "local", JobRequest: JobRequest{Agent: "codex", Prompt: "新任务", RequestID: "new-local"}}
+	q := DispatchRequest{Computer: "local", JobRequest: JobRequest{Agent: "codex", Prompt: "新任务", RequestID: issued(t, d, "cli")}}
 	body, _ := json.Marshal(q)
 	req := httptest.NewRequest("POST", "/api/dispatch", bytes.NewReader(body))
 	req.Host = "localhost"
@@ -61,10 +60,10 @@ func TestUpgradeLocalCallerID(t *testing.T) {
 	if err != nil || retry.ID != j.ID || len(d.jobs.List("", 10)) != 2 {
 		t.Fatal("重启后重复执行", err)
 	}
-	historyState(t, d, "never-local", "not_sent")
+	historyState(t, d, "never-local", "uncertain")
 	q.RequestID = "never-local"
 	if _, err := historyDaemon(cfg).dispatch(t.Context(), q); err == nil {
-		t.Fatal("确认作废后仍能派活")
+		t.Fatal("未知旧编号不能补派")
 	}
 }
 
@@ -105,69 +104,64 @@ func TestUpgradePeerCallerID(t *testing.T) {
 			if scenario == "fixed" || scenario == "fixed-lost" {
 				q.Computer = "A"
 			}
-			j := Job{ID: "0101-123456-abcdef01", Req: q.JobRequest, FromID: "M", Status: "done"}
-			payload, _ := json.Marshal(j)
-			queried := map[string]bool{}
+			fresh := scenario == "auto" || scenario == "fixed" || scenario == "legacy"
+			if fresh {
+				q.RequestID = issued(t, d, "cli")
+			}
 			posts := 0
 			d.dispatchClient = func(time.Duration) *http.Client {
 				return &http.Client{Transport: receiptTransport(func(r *http.Request) (*http.Response, error) {
-					id := strings.TrimPrefix(r.URL.Host, "hive-")
-					if r.URL.Path == "/peer/info" {
-						data, _ := json.Marshal(d.node.peers[id].Info)
+					if r.URL.Path == "/peer/info" && fresh {
+						data, _ := json.Marshal(d.node.peers["A"].Info)
 						return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(data))}, nil
 					}
-					h := http.Header{}
-					h.Set(generationHeader, "gen-"+id)
-					if r.Header.Get(generationHeader) != "gen-"+id {
-						t.Fatal("代次不符")
+					if !fresh && r.Method == "GET" && r.URL.Path == "/peer/requests/"+q.RequestID {
+						if r.Header.Get(generationHeader) != "" {
+							t.Fatal("缺凭证不能套用新代次")
+						}
+						h := http.Header{}
+						h.Set(generationHeader, "new")
+						body := []byte(`{"never_received":true}`)
+						code := 404
+						if scenario == "ambiguous" {
+							body = []byte(`{"uncertain":true}`)
+						}
+						if scenario == "fixed-lost" || scenario == "lost" && r.URL.Host == "hive-B" {
+							body, _ = json.Marshal(Job{ID: "0101-123456-abcdef01", Req: q.JobRequest, FromID: "M", Status: "done"})
+							code = 200
+						}
+						return &http.Response{StatusCode: code, Header: h, Body: io.NopCloser(bytes.NewReader(body))}, nil
 					}
-					code, body := 404, `{"never_received":true}`
-					switch r.Method + " " + r.URL.Path {
-					case "GET /peer/requests/" + q.RequestID:
-						queried[id] = true
-						if id == "A" && scenario == "fixed-lost" {
-							code, body = 200, string(payload)
-						}
-						if id == "B" {
-							switch scenario {
-							case "lost":
-								code, body = 200, string(payload)
-							case "changed":
-								h.Set(generationHeader, "changed")
-							case "ambiguous":
-								body = `{"never_received":true,"uncertain":true}`
-							}
-						}
-					case "POST /peer/jobs":
-						posts++
-						if id != "A" || !queried["A"] || scenario == "auto" && !queried["B"] {
-							t.Fatal("未核实所有目标就派活")
-						}
-						rec := loadSentTo()[q.RequestID]
-						if rec.Computer != id || rec.Generation != "gen-A" {
-							t.Fatal("未先登记目标和代次")
-						}
-						code, body = 200, string(payload)
-					default:
-						t.Fatal(r.Method, r.URL.Path)
+					if !fresh || r.Method != "POST" || r.URL.Path != "/peer/jobs" || r.URL.Host != "hive-A" {
+						t.Fatal("未登记不得补派或推断未执行", r.URL)
 					}
-					return &http.Response{Header: h, StatusCode: code, Body: io.NopCloser(strings.NewReader(body))}, nil
+					posts++
+					rec := historyDaemon(cfg).sentTo[q.RequestID]
+					if rec.Computer != "A" || rec.Generation != "gen-A" || rec.RequestedComputer != q.Computer || rec.From != "M" || r.Header.Get(generationHeader) != "gen-A" {
+						t.Fatal("未先登记目标和代次", rec)
+					}
+					payload, _ := json.Marshal(Job{ID: "0101-123456-abcdef01", Req: q.JobRequest, FromID: "M", Status: "done"})
+					return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(payload))}, nil
 				})}
 			}
 			if scenario == "confirm" {
-				historyState(t, d, q.RequestID, "not_sent")
-				if posts != 0 || len(queried) != 2 {
-					t.Fatal("确认前未查全", queried)
-				}
-				historyState(t, historyDaemon(cfg), q.RequestID, "not_sent")
+				historyState(t, d, q.RequestID, "uncertain")
+				historyState(t, historyDaemon(cfg), q.RequestID, "uncertain")
 				return
 			}
 			got, err := d.dispatch(t.Context(), q)
-			if scenario == "auto" || scenario == "fixed" || scenario == "legacy" {
-				if err != nil || got.ID != j.ID || posts != 1 {
+			if fresh {
+				if err != nil || got.ID == "" || posts != 1 {
 					t.Fatal(got.ID, err, posts)
 				}
 			} else {
+				if scenario == "fixed-lost" || scenario == "lost" {
+					if err != nil || got.ID == "" || posts != 0 {
+						t.Fatal("没有找回已执行的任务", err)
+					}
+					historyState(t, d, q.RequestID, "sent")
+					return
+				}
 				if !errors.Is(err, errMaybeSent) || posts != 0 {
 					t.Fatal("没有证据仍重派", err, posts)
 				}

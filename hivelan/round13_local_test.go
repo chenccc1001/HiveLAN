@@ -11,7 +11,7 @@ func TestLocalDispatchFixedOwner(t *testing.T) {
 	r, cfg := setupRunner(t, "echo ok")
 	d := newDaemon(cfg, NewNode(cfg), r)
 	d.node.selfID = "A"
-	req := DispatchRequest{Computer: "local", JobRequest: JobRequest{Agent: "codex", Prompt: "本机", RequestID: "web-local"}}
+	req := DispatchRequest{Computer: "local", JobRequest: JobRequest{Agent: "codex", Prompt: "本机", RequestID: issued(t, d, "web")}}
 	j, err := d.dispatch(t.Context(), req)
 	if err != nil {
 		t.Fatal(err)

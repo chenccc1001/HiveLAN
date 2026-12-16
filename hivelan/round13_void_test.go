@@ -44,7 +44,7 @@ func TestVoidJournalRestoresOlderIndex(t *testing.T) {
 	}
 }
 
-func TestVoidJournalMissingIndexPauses(t *testing.T) {
+func TestVoidJournalMissingIndexRebuilds(t *testing.T) {
 	r, cfg := setupRunner(t, "echo ok")
 	if _, _, err := r.VoidRequest("A", "late"); err != nil {
 		t.Fatal(err)
@@ -54,14 +54,14 @@ func TestVoidJournalMissingIndexPauses(t *testing.T) {
 	}
 	for range 2 {
 		r = NewJobRunner(cfg)
-		if r.requests[requestKey("A", "late")] != voidMark || r.indexErr == nil {
-			t.Fatal("应当保留已知作废编号，暂停所有核对")
+		if r.indexErr != nil || absent(filepath.Join(r.dir, "requests.idx")) {
+			t.Fatal("未重建索引", r.indexErr)
 		}
-		if _, _, err := r.LookupRequest("A", "late"); err == nil || errors.Is(err, errVoided) {
-			t.Fatal("索引丢失，查单不能下结论")
+		if _, _, err := r.LookupRequest("A", "late"); !errors.Is(err, errVoided) {
+			t.Fatal("作废记录丢失", err)
 		}
-		if _, _, err := r.VoidRequest("A", "other"); err == nil {
-			t.Fatal("索引丢失，不能确认作废")
+		if _, _, err := r.VoidRequest("A", "other"); err != nil {
+			t.Fatal(err)
 		}
 	}
 }
