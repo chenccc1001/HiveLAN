@@ -18,9 +18,55 @@ if ! real_go=$(command -v go); then
 fi
 (cd "$ROOT/hivelan" && "$real_go" build -o "$base/client" .)
 # 从历史提交编译原版 CLI，确保离线解绑确实绕过新版安装锁。
-mkdir "$base/old"
-git -C "$ROOT" archive c3018dc hivelan | tar -xf - -C "$base/old"
-(cd "$base/old/hivelan" && "$real_go" build -o "$base/old-client" .)
+for rev in c3018dc 236e1a0 3bc7825 00e0908; do
+  mkdir "$base/$rev"
+  git -C "$ROOT" archive "$rev" hivelan | tar -xf - -C "$base/$rev"
+  (cd "$base/$rev/hivelan" && "$real_go" build -o "$base/client-$rev" .)
+done
+cp "$base/client-c3018dc" "$base/old-client"
+
+# 精确插在 down 读设置之后、恢复暂停之前。真实旧版只接触临时家目录。
+cp -R "$ROOT/hivelan" "$base/current"
+cat > "$base/current/down_race_test.go" <<'TEST'
+package main
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"testing"
+)
+
+func TestDownLegacyUnpair(t *testing.T) {
+	for _, rev := range []string{"236e1a0", "3bc7825", "00e0908"} {
+		t.Run(rev, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("HIVELAN_HOME", home)
+			before := []byte(`{"role":"helper","main_id":"main","bound_sid":"first","web_port":0,"paused":true}`)
+			next := bytes.Replace(before, []byte("true"), []byte("false"), 1)
+			if err := os.WriteFile(configPath(), before, 0600); err != nil { t.Fatal(err) }
+			release, err := lockSettings("down")
+			if err != nil { t.Fatal(err) }
+			defer release()
+			out, unpair := exec.Command("../client-"+rev, "unpair").CombinedOutput()
+			after, err := os.ReadFile(configPath())
+			if err != nil { t.Fatal(err) }
+			resume := restoreLegacyPause(before, next)
+			got, err := os.ReadFile(configPath())
+			if err != nil { t.Fatal(err) }
+			if rev == "00e0908" {
+				if unpair == nil || !bytes.Contains(out, []byte("安装")) || resume != nil || !bytes.Equal(got, next) {
+					t.Fatal("新版未按锁互斥或暂停开关没恢复")
+				}
+			} else if unpair != nil || bytes.Contains(after, []byte("main_id")) || resume == nil || !bytes.Equal(got, after) {
+				t.Fatal("旧版解绑没有保留或未报告冲突", unpair, resume)
+			}
+		})
+	}
+}
+TEST
+(cd "$base/current" && "$real_go" test -count=1 -v -run '^TestDownLegacyUnpair$' .)
 export PATH="$base/bin:/usr/bin:/bin"
 mkdir "$base/bin"
 cat > "$base/bin/go" <<'GO'
@@ -49,7 +95,11 @@ case "$1" in
   bootout) test -f "$HIVELAN_HOME/install-pending" || exit 1
     echo bootout >> "$HOME/calls"
     rm -f "$HOME/live" "$HOME/maint" ;;
-  bootstrap) echo old > "$HOME/live" ;;
+  bootstrap) echo old > "$HOME/live"
+    if [ "$scenario" = restart_cleanup ]; then
+      echo '{"role":"helper","paused":false}' > "$HIVELAN_HOME/config.json"
+      kill -KILL "$(ps -o ppid= -p "$PPID" | tr -d ' ')"
+    fi ;;
   *) exit 1 ;;
 esac
 LAUNCH
@@ -151,6 +201,11 @@ done
   test -z "$(find "$bin" -name '.hivelan-install.tmp.*')"
   bash "$ROOT/scripts/install.sh" --recover >/dev/null
   test ! -e "$lock"
+  echo '{"role":"helper","web_port":0}' > "$HIVELAN_HOME/config.json"
+  if (ulimit -f 0; "$base/client" init) >/dev/null 2>&1; then exit 1; fi
+  test ! -e "$lock"
+  "$base/client" init >/dev/null
+  test ! -e "$lock"
   # 无法核实的旧锁原样留给持有者，空 PID、夹有其他文件的目录都不能回收。
   mkdir "$lock"
   touch "$lock/pid"
@@ -164,7 +219,34 @@ done
 )
 echo "安装锁写入失败后恢复、保留归属不明的旧锁，通过"
 
-for scenario in early_checking early_backup early_stopping no_plist fresh_v2 cut_forward cut_rollback \
+(
+  export scenario=down_cut HOME="$base/down cut" HIVELAN_HOME="$base/down cut/state"
+  mkdir -p "$HIVELAN_HOME"
+  cfg="$HIVELAN_HOME/config.json"
+  saved="$HIVELAN_HOME/config.before-resume"
+  echo '{"role":"helper","main_id":"main","web_port":0}' > "$saved"
+  if "$base/client" init >/dev/null 2>&1; then exit 1; fi
+  test ! -e "$cfg"
+  bash "$ROOT/scripts/install.sh" --recover >/dev/null
+  grep -q main_id "$cfg"
+  mv "$cfg" "$saved"
+  echo '{"role":"helper","web_port":0}' > "$cfg"
+  bash "$HIVELAN_HOME/recover-install.sh" --recover >/dev/null
+  if grep -q main_id "$cfg"; then exit 1; fi
+  test ! -e "$saved"
+  echo "down_cut 独立停机中断只补空位，通过"
+
+  bk="$HIVELAN_HOME/install-backup-1.test"
+  mkdir "$bk"
+  printf '%s\n' v3 replacing "$bk" 0 '' '' 0 0 0 dev helper absent - > "$HIVELAN_HOME/install-stage"
+  if bash "$ROOT/scripts/install.sh" --recover >/dev/null; then exit 1; fi
+  bash "$HIVELAN_HOME/recover-install.sh" --recover --keep-current >/dev/null
+  cmp "$cfg" "$bk/config.kept"
+  test ! -e "$HIVELAN_HOME/install-stage"
+  echo "fresh_conflict 首次安装冲突后保留当前设置，通过"
+)
+
+for scenario in restart_cleanup records_error legacy_conflict early_checking early_backup early_stopping no_plist fresh_v2 cut_forward cut_rollback \
   forward_unpair during_unpair cut_unpair old_unpair rollback_unpair invalid normal legacy legacy_change \
   race empty fresh replaced accepted busy bootout init_error stopped interrupted hung mismatch restart foreign; do
   export scenario HOME="$base/$scenario" HIVELAN_HOME="$base/$scenario/state"
@@ -216,6 +298,10 @@ case "$1" in
     fi ;;
   down)
     rm -f "$HOME/live" "$HOME/maint" "$HOME/Library/LaunchAgents/dev.hivelan.agent.plist"
+    if [ "$scenario" = legacy_conflict ]; then
+      echo '{"role":"helper","paused":true}' > "$HIVELAN_HOME/config.json"
+      exit 1
+    fi
     if [ "$scenario" = legacy_change ]; then
       echo '{"role":"helper","paused":false,"mesh":false}' > "$HIVELAN_HOME/config.json"
     fi
@@ -237,7 +323,7 @@ case "$1" in
       kill -KILL "$PPID"
       exit 1
     fi
-    if [ "$scenario" = hung ] || [ "$scenario" = legacy_change ]; then exit 1; fi ;;
+    if [[ "$scenario" = hung || "$scenario" = legacy_change || "$scenario" = restart_cleanup ]]; then exit 1; fi ;;
   status)
     build=$(cat "$HOME/live") || exit 1
     if [ "$scenario" = busy ] && [ -f "$HIVELAN_HOME/install-stage" ]; then sleep 2.7; fi
@@ -245,7 +331,7 @@ case "$1" in
       if [ "$scenario" = legacy ] && [ "$build" = old ]; then exit 2; fi
       echo "$build"
     elif [[ "$scenario" = legacy* ]] && [ "$build" = old ]; then
-      echo "{\"build\":\"$build\",\"role\":\"helper\"}"
+      echo "{\"build\":\"$build\",\"role\":\"helper\",\"paused\":false}"
     else
       maintenance=false
       test ! -f "$HOME/maint" || maintenance=true
@@ -254,7 +340,9 @@ case "$1" in
         if [ "$scenario" = mismatch ]; then role=main; fi
         if [ "$scenario" = hung ]; then exit 1; fi
       fi
-      echo "{\"build\":\"$build\",\"role\":\"$role\",\"pid\":99999999,\"instance\":\"test\",\"maintenance_proto\":2,\"maintenance\":$maintenance}"
+      ready=true
+      if [ "$scenario" = records_error ]; then ready=false; fi
+      echo "{\"build\":\"$build\",\"role\":\"$role\",\"pid\":99999999,\"instance\":\"test\",\"maintenance_proto\":2,\"records_ready\":$ready,\"maintenance\":$maintenance}"
     fi ;;
 esac
 MOCK
@@ -309,6 +397,32 @@ MOCK
   bash "$ROOT/scripts/install.sh" ${args[@]+"${args[@]}"} <<< sample > "$HOME/output" 2>&1 || rc=$?
   stage="$HIVELAN_HOME/install-stage"
   case "$scenario" in
+    restart_cleanup)
+      test "$rc" = 137
+      test "$(sed -n '2p' "$stage")" = restarting
+      grep -qx old "$HOME/live"
+      cp "$HIVELAN_HOME/config.json" "$HOME/cleaned"
+      echo foreign > "$HOME/live"
+      if bash "$ROOT/scripts/install.sh" --recover >/dev/null; then exit 1; fi
+      test -f "$stage"
+      echo old > "$HOME/live"
+      bash "$ROOT/scripts/install.sh" --recover > "$HOME/recover"
+      test ! -e "$stage"
+      grep -qx old "$HOME/live"
+      cmp "$HIVELAN_HOME/config.json" "$HOME/cleaned"
+      echo "$scenario 拒绝错误实例，保留已接管旧后台的设置，通过"
+      continue ;;
+    legacy_conflict)
+      test "$rc" != 0
+      test ! -e "$HOME/live"
+      test ! -e "$plist"
+      grep -q -- '--keep-current' "$HOME/output"
+      bash "$ROOT/scripts/install.sh" --recover --keep-current >/dev/null
+      test ! -e "$stage"
+      test ! -e "$HOME/live"
+      grep -q '"paused":true' "$HIVELAN_HOME/config.json"
+      echo "$scenario 停机冲突后保持停机，通过"
+      continue ;;
     early_*|no_plist)
       test "$rc" = 137
       test -f "$HOME/maint"
@@ -390,6 +504,24 @@ MOCK
     test -f "$HIVELAN_HOME/install-pending"
     test ! -e "$HOME/live"
     echo "$scenario 旧版解绑保留，暂停恢复，通过"
+    bk=$(sed -n '3p' "$stage")
+    grep -q -- '--keep-current' "$HOME/recover"
+    echo foreign > "$HOME/live"
+    if bash "$ROOT/scripts/install.sh" --recover --keep-current >/dev/null; then exit 1; fi
+    rm "$HOME/live"
+    bash "$ROOT/scripts/install.sh" --recover --keep-current > "$HOME/recover"
+    test ! -e "$stage"
+    test ! -e "$HIVELAN_HOME/install-pending"
+    test ! -e "$HOME/live"
+    test ! -e "$plist"
+    test -f "$bk/install-stage.kept"
+    cmp "$HOME/after" "$bk/config.kept"
+    cmp "$HOME/after" "$HIVELAN_HOME/config.json"
+    scenario=stopped bash "$ROOT/scripts/install.sh" > "$HOME/reinstall"
+    test ! -e "$HOME/live"
+    test ! -e "$stage"
+    if grep -q main_id "$HIVELAN_HOME/config.json"; then exit 1; fi
+    echo "$scenario 归档后重新安装，仍保留解绑，通过"
     continue
   fi
   if [ "$scenario" = race ]; then
@@ -483,14 +615,20 @@ MOCK
       test "$rc" != 0
       test -f "$HIVELAN_HOME/install-stage"
       test -f "$HIVELAN_HOME/install-pending"
-      if grep -qx bootout "$HOME/calls"; then exit 1; fi ;;
+      if grep -qx bootout "$HOME/calls"; then exit 1; fi
+      printf -v recover 'bash %q --recover' "$HIVELAN_HOME/recover-install.sh"
+      grep -Fxq "$recover" "$HOME/output"
+      cmp "$ROOT/scripts/install.sh" "$HIVELAN_HOME/recover-install.sh"
+      (cd "$HOME" && scenario=hung bash -c "$recover" > "$HOME/recover")
+      test ! -e "$stage"
+      grep -qx old "$HOME/live" ;;
     interrupted)
       test "$rc" != 0
       grep -q '上次安装还没完成' "$HOME/output"
       test ! -f "$HOME/calls" ;;
     *)
       test "$rc" != 0
-      if [ "$scenario" = hung ] || [ "$scenario" = mismatch ]; then grep -qx bootout "$HOME/calls"; fi
+      if [[ "$scenario" = hung || "$scenario" = mismatch || "$scenario" = records_error ]]; then grep -qx bootout "$HOME/calls"; fi
       grep -qx old "$HOME/live"
       grep -qx old "$HIVELAN_HOME/config.json"
       grep -qx original "$plist"

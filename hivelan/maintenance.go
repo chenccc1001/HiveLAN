@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -25,11 +27,24 @@ func (c *Config) maintaining() bool {
 }
 
 const maintenanceProto = 2
-const recoveryHint = "上次安装还没完成。请把这句话复制给 AI：请在 HiveLAN 仓库运行 bash scripts/install.sh --recover 继续恢复上次安装，若程序仍在，再用 ~/.local/bin/hivelan doctor 检查。"
+
+func recoveryHint() string {
+	cmd := "在 HiveLAN 仓库运行 bash scripts/install.sh --recover"
+	if dir, err := filepath.Abs(stateDir()); err == nil {
+		if f, err := os.Lstat(filepath.Join(dir, "recover-install.sh")); err == nil && f.Mode().IsRegular() {
+			cmd = "运行 bash '" + strings.ReplaceAll(dir, "'", "'\\''") + "'/recover-install.sh --recover"
+		}
+	}
+	return "上次安装还没完成。请把这句话复制给 AI：请" + cmd + " 继续恢复上次安装，若程序仍在，再用 ~/.local/bin/hivelan doctor 检查。"
+}
 
 func installPhase() string {
 	b, err := os.ReadFile(filepath.Join(stateDir(), "install-stage"))
 	if os.IsNotExist(err) {
+		// 独立 down 在移走设置时中断，不能把缺少配置当作全新安装。
+		if _, err := os.Lstat(filepath.Join(stateDir(), "config.before-resume")); !os.IsNotExist(err) {
+			return "unknown"
+		}
 		return ""
 	}
 	lines := strings.Split(string(b), "\n")
@@ -55,10 +70,7 @@ func installPending() bool {
 const lockHint = "另一个 HiveLAN 安装或命令可能正在进行。请等它结束再试。若仍提示，请复制给 AI：请在 HiveLAN 仓库运行 bash scripts/install.sh --recover，若无法确认锁的归属，请检查安装进程和 ~/.local/bin/.hivelan-install.lock，先不要删锁。"
 
 // 只在持有系统锁、确认旧进程不存在且 PID 没变时，才回收旧目录锁。
-func acquireSettingsDir(dir string) error {
-	if err := os.Mkdir(dir, 0700); !os.IsExist(err) {
-		return err
-	}
+func retireSettingsDir(dir, dest string, mine bool) error {
 	unknown := errors.New(lockHint)
 	info, err := os.Lstat(dir)
 	if err != nil || !info.IsDir() {
@@ -79,16 +91,40 @@ func acquireSettingsDir(dir string) error {
 	}
 	raw := strings.TrimSuffix(string(data), "\n")
 	pid, err := strconv.ParseInt(raw, 10, 32)
-	if err != nil || pid <= 0 || strconv.FormatInt(pid, 10) != raw || syscall.Kill(int(pid), 0) != syscall.ESRCH {
+	if err != nil || pid <= 0 || strconv.FormatInt(pid, 10) != raw {
+		return unknown
+	}
+	if mine && int(pid) != os.Getpid() || !mine && syscall.Kill(int(pid), 0) != syscall.ESRCH {
 		return unknown
 	}
 	if again, err := os.ReadFile(path); err != nil || string(again) != string(data) {
 		return unknown
 	}
-	if os.Remove(path) != nil || os.Remove(dir) != nil || os.Mkdir(dir, 0700) != nil {
-		return unknown
+	return os.Rename(dir, dest)
+}
+
+// 与安装脚本相同，先写完整 PID，再排他发布整个目录，兼容仍用 mkdir 的旧安装器。
+func publishSettingsDir(dir, tmp string) error {
+	next := filepath.Join(tmp, "new")
+	if err := os.Mkdir(next, 0700); err != nil {
+		return err
 	}
-	return nil
+	if err := os.WriteFile(filepath.Join(next, "pid"), []byte(strconv.Itoa(os.Getpid())), 0600); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+		if err := retireSettingsDir(dir, filepath.Join(tmp, "old"), false); err != nil {
+			return err
+		}
+	}
+	if runtime.GOOS != "darwin" {
+		return os.Rename(next, dir)
+	}
+	return exec.Command("/usr/bin/osascript", "-l", "JavaScript", "-e", `
+		ObjC.bindFunction("renamex_np", ["int", ["char *", "char *", "unsigned int"]])
+		function run(argv) {
+			if ($.renamex_np(argv[0], argv[1], 4) !== 0) throw Error("无法独占安装锁")
+		}`, next, dir).Run()
 }
 
 // 安装器把持锁的文件描述符 9 传给子命令。只认同一个文件和对应的安装阶段，
@@ -115,7 +151,7 @@ func lockSettings(command string) (func(), error) {
 		}
 	}
 	if installPhase() != "" || installPending() {
-		return nil, errors.New(recoveryHint)
+		return nil, errors.New(recoveryHint())
 	}
 	if err := os.MkdirAll(bin, 0755); err != nil {
 		return nil, err
@@ -125,19 +161,28 @@ func lockSettings(command string) (func(), error) {
 		return nil, err
 	}
 	dir := filepath.Join(bin, ".hivelan-install.lock")
-	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil || acquireSettingsDir(dir) != nil {
+	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
 		f.Close()
 		return nil, errors.New(lockHint)
 	}
-	pid := filepath.Join(dir, "pid")
-	release := func() { os.Remove(pid); os.Remove(dir); f.Close() }
-	if err := os.WriteFile(pid, []byte(strconv.Itoa(os.Getpid())), 0600); err != nil {
-		release()
+	tmp, err := os.MkdirTemp(bin, ".hivelan-install.tmp.")
+	if err != nil {
+		f.Close()
 		return nil, err
+	}
+	if err := publishSettingsDir(dir, tmp); err != nil {
+		os.RemoveAll(tmp)
+		f.Close()
+		return nil, errors.New(lockHint)
+	}
+	release := func() {
+		_ = retireSettingsDir(dir, filepath.Join(tmp, "released"), true)
+		os.RemoveAll(tmp)
+		f.Close()
 	}
 	if installPhase() != "" || installPending() {
 		release()
-		return nil, errors.New(recoveryHint)
+		return nil, errors.New(recoveryHint())
 	}
 	return release, nil
 }
@@ -158,7 +203,32 @@ func checkInstall(command string) error {
 			}
 		}
 	}
-	return errors.New(recoveryHint)
+	return errors.New(recoveryHint())
+}
+
+// 旧 CLI 不认维护锁。核对实际移走的文件，只用 link 填空位，绝不覆盖后来写入的解绑。
+func restoreLegacyPause(before, next []byte) error {
+	path := configPath()
+	saved := filepath.Join(stateDir(), "config.before-resume")
+	if _, err := os.Lstat(saved); !os.IsNotExist(err) {
+		return errors.New("上次停机未完成，请先核对接活设置")
+	}
+	tmp := filepath.Join(stateDir(), ".config.resume")
+	if err := writeFileAtomic(tmp, next, 0600); err != nil {
+		return err
+	}
+	defer os.Remove(tmp)
+	if err := os.Rename(path, saved); err != nil {
+		return err
+	}
+	actual, err := os.ReadFile(saved)
+	if err != nil || !bytes.Equal(actual, before) || os.Link(tmp, path) != nil {
+		if err := os.Link(saved, path); err == nil || os.IsExist(err) {
+			os.Remove(saved)
+		}
+		return errors.New("接活设置有变化或无法恢复，已停止自动启动，请核对最新设置")
+	}
+	return os.Remove(saved)
 }
 
 func instanceID() string {
