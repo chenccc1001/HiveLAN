@@ -2,7 +2,7 @@
   <img src="docs/assets/hivelan-banner.svg" alt="HiveLAN" width="900" />
 </p>
 
-<h3 align="center">Let your Codex / Claude Code / Antigravity hand work to your other computers.</h3>
+<h3 align="center">Let your Codex / Claude Code / Antigravity hand work to another computer.</h3>
 
 <p align="center">
   The old MacBook, the iMac in the study, the Mac mini at the office — <b>put your idle machines to work for your AI agent.</b><br/>
