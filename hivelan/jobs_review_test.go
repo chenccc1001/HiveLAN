@@ -27,7 +27,7 @@ func TestLoadCustomAgents(t *testing.T) {
 }
 
 func TestPickOnlyConfirmedAgents(t *testing.T) {
-	i := readyInfo("a")
+	i := readyPeer("a")
 	i.Agents[0].LoggedIn = "unknown"
 	i.Agents = append(i.Agents, AgentInfo{Name: "antigravity", Allowed: true, Installed: true, LoggedIn: "yes"})
 	cs := []Computer{{ID: "a", Name: "hivelan-a", Online: true, Member: true, Info: i}}

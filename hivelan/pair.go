@@ -1893,6 +1893,10 @@ func (d *Daemon) listenLAN() error {
 	}
 }
 
+func relayInviteLogin(cfg ConfigData, st NetStatus) bool {
+	return st.State == "needs_login" && st.AuthURL != "" && awaitingInvite(cfg)
+}
+
 // announceLAN：帮手还没登录、手里有邀请时，每 2 秒在局域网里喊一次。
 func (d *Daemon) announceLAN() {
 	var conn *net.UDPConn
@@ -1900,7 +1904,7 @@ func (d *Daemon) announceLAN() {
 		time.Sleep(2 * time.Second)
 		cfg := d.cfg.snapshot()
 		st := d.node.Status()
-		if cfg.MainID != "" || !awaitingInvite(cfg) || st.State != "needs_login" || st.AuthURL == "" {
+		if !relayInviteLogin(cfg, st) {
 			continue
 		}
 		name := displayName()

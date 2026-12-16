@@ -19,8 +19,67 @@ func (d *Daemon) recentExpiry() bool {
 	return time.Since(d.expiredAt) < 2*time.Hour
 }
 
+// 机器的基本条件和 AI 的挑选顺序只在这里判定。登录不明时须同时点名电脑和 AI。
+type capability struct {
+	Mode     string   `json:"mode"`
+	Agents   []string `json:"agents,omitempty"`
+	Explicit []string `json:"explicit,omitempty"`
+	Reason   string   `json:"reason,omitempty"`
+	Action   string   `json:"action,omitempty"`
+}
+
+func (c Computer) capability() capability {
+	i := c.Info
+	unavailable := func(action, reason string) capability {
+		return capability{Mode: "unavailable", Action: action, Reason: reason}
+	}
+	switch {
+	case c.Bind == "verify" || c.Bind == "revoked":
+		return unavailable("reconnect", "需要重新连接")
+	case c.Bind == "unknown":
+		return unavailable("checkPair", "暂时核对不了权限，请检查配对撤销记录能否读取")
+	case !c.Online || c.Stale || i == nil:
+		return unavailable("offline", "暂时不在线")
+	case i.Role == "main":
+		return unavailable("checkPair", "是指挥电脑，只派活、不接活")
+	case !c.Self && !c.Member:
+		return unavailable("checkPair", "和这台不在一个组里（没配对）")
+	case !i.TrustsYou:
+		return unavailable("checkPair", "还没有允许这台电脑派活，已暂停派活，请检查配对")
+	case !c.Self && i.RequestGeneration == "":
+		return unavailable("upgrade", "请升级这台帮手的 HiveLAN")
+	case i.RecordsReady != nil && !*i.RecordsReady:
+		return unavailable("checkPair", "任务记录异常，请检查磁盘空间和权限后重启 HiveLAN")
+	case i.Paused:
+		return unavailable("paused", "已暂停接活，请在帮手电脑上恢复接活")
+	case i.Running >= i.MaxJobs:
+		return unavailable("checkPair", "正忙，等它空下来再派")
+	}
+	var auto, explicit []string
+	for _, name := range allAgents {
+		if ok, _ := i.usable(name); !ok {
+			continue
+		}
+		if i.agent(name).LoggedIn == "yes" && name != "antigravity" {
+			auto = append(auto, name)
+		} else {
+			explicit = append(explicit, name)
+		}
+	}
+	if len(auto) > 0 {
+		return capability{Mode: "auto", Agents: auto, Explicit: explicit}
+	}
+	if len(explicit) > 0 {
+		return capability{Mode: "explicit", Explicit: explicit, Reason: "请明确选择这台电脑和 AI（" + strings.Join(explicit, "、") + "）"}
+	}
+	return unavailable("recheck", "请在这台电脑上安装、开放并登录 AI")
+}
+
 // 首页只选一个入口。引导内的实时授权、试跑进度仍由 /api/pair 提供。
 func homeAction(st ConfigData, net NetStatus, cs []Computer, pending []string, expired bool, bind string, awaiting bool) nextAction {
+	if net.State == "needs_login" || st.Role != "helper" && net.State != "running" {
+		return nextAction{"network", "先让这台电脑上线", "去登录", ""}
+	}
 	if len(pending) > 0 {
 		return nextAction{"confirm", "上个活可能已经在运行，先确认一下，避免重复派活。", "帮我确认", pending[0]}
 	}
@@ -29,9 +88,6 @@ func homeAction(st ConfigData, net NetStatus, cs []Computer, pending []string, e
 			return nextAction{"unpause", "这台帮手已暂停接活", "恢复接活", ""}
 		}
 		return nextAction{"helper", "帮手电脑", "", st.MainID}
-	}
-	if net.State != "running" {
-		return nextAction{"network", "先让这台电脑上线", "去登录", ""}
 	}
 	p := st.Pair
 	if p != nil && p.PairedID == "" {
@@ -43,66 +99,52 @@ func homeAction(st ConfigData, net NetStatus, cs []Computer, pending []string, e
 	if expired {
 		return nextAction{"expired", "邀请过期了", "重新生成邀请", ""}
 	}
-	var helpers []Computer
-	var paired *Computer
+	var issue, manual nextAction
+	auto := false
 	for _, c := range cs {
 		if c.Self || !c.Member && !inList(st.Helpers, c.ID) {
 			continue
 		}
-		helpers = append(helpers, c)
-		if p != nil && p.PairedID == c.ID {
-			paired = &c
-		} else if p != nil && !p.Hidden && !p.TestPassed {
-			continue // 别的帮手需要重连时，仍可先完成当前引导
-		}
+		cap := c.capability()
 		name := computerLabel(c)
-		switch c.Bind {
-		case "verify", "revoked":
-			return nextAction{"reconnect", "需要重新连接", "重新连接" + name, c.ID}
-		case "unknown":
-			return nextAction{"checkPair", "暂时核对不了「" + name + "」的权限，请检查配对撤销记录能否读取。", "重新检查", c.ID}
+		paired := p != nil && p.PairedID == c.ID && !p.Hidden
+		switch cap.Mode {
+		case "auto":
+			if paired && p.TestPassed {
+				return nextAction{"done", "「" + name + "」已加入蜂巢", "复制派活说法", c.ID}
+			}
+			auto = true
+		case "explicit":
+			manual = nextAction{"dispatch", "「" + name + "」" + cap.Reason, "派一个活", c.ID}
+		default:
+			if issue.Kind == "" || issue.Kind == "offline" || paired {
+				button := map[string]string{"upgrade": "复制升级指令", "reconnect": "重新连接" + name, "offline": "打开帮手电脑，等待连接", "recheck": "重新检测"}[cap.Action]
+				if button == "" {
+					button = "重新检查"
+				}
+				issue = nextAction{cap.Action, "「" + name + "」" + cap.Reason, button, c.ID}
+			}
 		}
 	}
-	if p != nil && !p.TestPassed {
-		if p.Hidden {
-			return nextAction{"resume", "「" + p.PairedName + "」还没设置完", "继续设置", p.PairedID}
+	if p != nil && !p.Hidden && !p.TestPassed {
+		if issue.Target == p.PairedID && (issue.Kind == "reconnect" || issue.Kind == "upgrade") {
+			return issue
 		}
 		return nextAction{"setup", "继续设置", "", p.PairedID}
 	}
-	if len(helpers) == 0 {
-		return nextAction{"start", "让另一台电脑帮你干活", "添加第一台帮手电脑", ""}
-	}
-	// 不把已加入、试跑通过或支持互派当作现在能接活。使用派活表单的默认参数。
-	if paired != nil && !p.Hidden && !paired.NeedsUpgrade {
-		if _, _, err := pick([]Computer{*paired}, &DispatchRequest{}); err == nil {
-			return nextAction{"done", "「" + computerLabel(*paired) + "」已加入蜂巢", "复制派活说法", paired.ID}
-		}
-	}
-	if _, _, err := pick(helpers, &DispatchRequest{}); err == nil {
+	if auto {
 		return nextAction{"dispatch", "有帮手可以接活", "派一个活", ""}
 	}
-	c := helpers[0]
-	for _, h := range helpers {
-		if h.Online && h.Info != nil {
-			c = h
-			break
-		}
+	if manual.Kind != "" {
+		return manual
 	}
-	name := "「" + computerLabel(c) + "」"
-	switch {
-	case !c.Online || c.Info == nil:
-		return nextAction{"offline", name + "暂时不在线", "打开帮手电脑，等待连接", c.ID}
-	case c.Info.Paused:
-		return nextAction{"paused", name + "已暂停接活，请在那台电脑上打开 HiveLAN。", "恢复接活", c.ID}
-	case !c.Member || !c.Info.TrustsYou:
-		return nextAction{"checkPair", name + "还没有允许这台电脑派活，已暂停派活，请检查配对。", "重新检查", c.ID}
-	case c.NeedsUpgrade:
-		return nextAction{"upgrade", "请在" + name + "上把 HiveLAN 升级到最新版。", "复制升级指令", c.ID}
-	case c.Info.Running >= c.Info.MaxJobs:
-		return nextAction{"checkPair", name + "正在忙，等它空下来再派。", "重新检查", c.ID}
-	default:
-		return nextAction{"recheck", "请在" + name + "上安装、开放并登录 Codex 或 Claude Code。", "重新检测", c.ID}
+	if p != nil && p.Hidden && !p.TestPassed && issue.Kind != "reconnect" {
+		return nextAction{"resume", "「" + p.PairedName + "」还没设置完", "继续设置", p.PairedID}
 	}
+	if issue.Kind != "" {
+		return issue
+	}
+	return nextAction{"start", "让另一台电脑帮你干活", "添加第一台帮手电脑", ""}
 }
 
 func computerLabel(c Computer) string {

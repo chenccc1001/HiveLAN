@@ -1,6 +1,8 @@
-// node scripts/test-web.mjs（只用 Node 内置模块）
+// node scripts/test-web.mjs（通过 Python 和 Go 生成与演示页相同的首页状态）
 // 第十三轮回归。标「原版预期失败」的用例在 bd83c16 应当变红，修好后全部应通过。
 // 不用 todo 或跳过，失败时保留非零退出码。只跑内存里的网页，不连接真实后台。
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -10,6 +12,8 @@ import { runInNewContext } from "node:vm";
 
 const read = name => readFileSync(new URL("../hivelan/" + name, import.meta.url), "utf8");
 const app = read("app.js"), html = read("web.html");
+const scenes = JSON.parse(execFileSync("python3", [fileURLToPath(new URL("../design/demo/states.py", import.meta.url)), "--fixtures"]));
+const action = name => scenes[name].status.next_action;
 const legacy = "hivelan_pending", pending = "hivelan_pending2";
 const conflict = "这个编号在那台电脑上对应的是另一个活";
 const helper = { id: "hive-a", name: "工人机 A", online: true, member: true };
@@ -52,9 +56,10 @@ class Server {
       case "GET /api/status":
         return reply({ role: "main", net: { state: "running" }, helpers: [helper],
           computers: [{ id: "main", self: true, online: true, name: "主力机" }, helper],
-          next_action: this.pair.active && !this.pair.hidden
-            ? { kind: "setup", target: this.pair.paired?.id }
-            : { kind: "dispatch", title: "有帮手可以接活", button: "派一个活" },
+          next_action: this.unconfirmed().length
+            ? { ...action("17-pending"), target: this.unconfirmed()[0] }
+            : this.pair.active && !this.pair.hidden
+              ? { ...action("01-invite"), target: this.pair.paired?.id } : action("08-workers-1"),
           unconfirmed: this.unconfirmed(), ...this.status });
       case "POST /api/helpers/remove":
       case "POST /api/unpair":
@@ -180,7 +185,7 @@ function browser(t) {
       nodes[id] = { ...events(), dataset: {}, style: {}, clientWidth: 800, scrollWidth: 800,
         hidden: /\bhidden\b/.test(tag), required: /\brequired\b/.test(tag), disabled: false,
         checked: false, value: "", innerHTML: "", textContent: "", querySelectorAll: () => [],
-        contains(node) { return node === this; }, // 测试节点没有子树
+        focus() { document.activeElement = this; }, contains(node) { return node === this; }, // 测试节点没有子树
         classList: { add() {}, remove() {}, toggle() {} } };
     }
     nodes.agent.value = nodes.computer.value = "auto";
@@ -350,6 +355,8 @@ async function conflictCard(t) {
   await tick(); // 等确认触发的刷新完成，避免刷新恰好在另一个页面放弃后换掉卡片
   assert.deepEqual(server.confirms, [r1]);
   assert.ok(a.notice().includes(conflict));
+  assert.match(a.notice(), /我已核对，结束确认/);
+  assert.doesNotMatch(a.notice(), /data-confirm|放弃确认/);
   await b.click("fdiscard");
   assert.ok(a.notice().includes(conflict), "点击前仍应看到原卡片");
   assert.deepEqual(server.abandons, [r1]);
@@ -635,11 +642,11 @@ test("多个待确认只呈现后台指定的一条，其余合计，确认后�
 
 test("恢复接活只在帮手本机提交，指挥电脑给出操作位置", async t => {
   const { server, open } = browser(t);
-  server.status.next_action = { kind: "paused", target: helper.id, title: "工人机 A 已暂停接活", button: "恢复接活" };
+  server.status = scenes["23-paused"].status;
   const a = await open();
   assert.equal(a.nodes.manual.hidden, true);
+  assert.match(a.nodes.right.innerHTML, /请在帮手电脑上恢复接活[\s\S]*重新检查/);
   await a.action("paused");
-  assert.match(a.nodes.toast.textContent, /在帮手电脑上/);
   server.status = { ...bound, paused: true, next_action: { kind: "unpause", button: "恢复接活" } };
   await a.poll();
   const fetch = a.fetch;
@@ -759,7 +766,7 @@ for (const install_id of [undefined, "previous-install"]) {
     const a = await open();
     assert.match(a.notice(), /最近的活/);
     assert.doesNotMatch(a.notice(), /data-confirm/);
-    await a.document.emit("click", { target: { closest: () => ({ dataset: { abandon: r1 } }) } });
+    await a.click("dismiss");
     assert.deepEqual(server.confirms, []);
     assert.deepEqual(server.abandons, []);
     assert.deepEqual(JSON.parse(local.get(pending)), {});
@@ -849,4 +856,157 @@ test("拒收回执编号对不上时保留待确认记录", async t => {
   assert.equal(Object.keys(JSON.parse(local.get(pending))).length, 1);
   assert.match(a.notice(), /回执对不上/);
   assert.equal(a.nodes.fsubmit.hidden, true);
+});
+
+test("移除同号浏览器旧提醒后仍能确认这次安装的活", async t => {
+  const { server, local, open } = browser(t);
+  server.records.set(r1, {});
+  local.set(pending, JSON.stringify({ [r1]: { h: "legacy" } }));
+  const a = await open();
+  await a.click("dismiss");
+  for (let i = 0; i < 3; i++) {
+    await a.poll();
+    assert.match(a.notice(), /data-confirm="web-first"/);
+  }
+  assert.deepEqual(server.abandons, []);
+  await a.click("pendCheck");
+  assert.deepEqual(server.confirms, [r1]);
+});
+
+test("登录先于确认，登录后回到原编号", async t => {
+  const { server, open } = browser(t);
+  server.records.set(r1, {});
+  server.status.net = { state: "needs_login", auth_url: "#" };
+  const a = await open();
+  assert.ok(a.nodes.pend.hidden && !a.nodes.right.hidden && a.nodes.manual.hidden);
+  assert.match(a.nodes.right.innerHTML, /去登录/);
+  server.status.net = { state: "running" };
+  await a.poll();
+  await a.click("pendCheck");
+  assert.deepEqual(server.confirms, [r1]);
+});
+
+test("帮手收到新邀请，先登录再等待确认", async t => {
+  const { server, open } = browser(t);
+  server.status = { ...bound, awaiting: true, bound_sid: "", net: { state: "needs_login", auth_url: "#" } };
+  const a = await open();
+  assert.match(a.nodes.right.innerHTML, /去登录/);
+  assert.doesNotMatch(a.nodes.right.innerHTML, /清理旧配对|等待确认/);
+  server.status.net = { state: "running" };
+  await a.poll();
+  assert.match(a.nodes.right.innerHTML, /等待确认/);
+});
+
+test("一台重连不挡另一台派活，修复按钮只留在故障卡片", async t => {
+  const { server, open } = browser(t);
+  Object.assign(server, structuredClone(scenes["14-verify"]));
+  const a = await open();
+  assert.match(a.nodes.right.innerHTML, /派一个活/);
+  assert.ok(!a.nodes.manual.hidden);
+  await a.action("reconnect", "fleet");
+  assert.equal(server.pair.target_id, "DEMO0001");
+});
+
+test("新邀请尚未发现设备时只突出复制邀请", async t => {
+  const { server, open } = browser(t);
+  Object.assign(server, structuredClone(scenes["01-invite"]));
+  const a = await open();
+  assert.match(a.nodes.right.innerHTML, /class="btn honey".*复制邀请/);
+  assert.match(a.nodes.right.innerHTML, /等待加入/);
+  assert.doesNotMatch(a.nodes.workerCount.textContent, /加入中/);
+  assert.equal(a.nodes.cells.innerHTML.match(/class="node /g).length, 1);
+});
+
+test("重名电脑换序后下拉、卡片和移除确认仍对应同一编号", async t => {
+  const { server, open } = browser(t);
+  const cs = ["B", "A"].map(id => ({ ...helper, id, name: "Mac" }));
+  server.status.computers = cs;
+  server.status.helpers = cs;
+  const a = await open();
+  for (let i = 0; i < 2; i++) {
+    assert.match(a.nodes.computer.innerHTML, /value="B">Mac 2/);
+    assert.match(a.nodes.fleet.innerHTML, /<h4>Mac 1<span/);
+    assert.match(a.nodes.groupList.innerHTML, /data-id="B".*?data-name="Mac 2"/);
+    cs.reverse();
+    await a.poll();
+  }
+  let msg;
+  a.confirm = s => { msg = s; return false; };
+  await a.action("removeHelper", "groupList");
+  assert.match(msg, /Mac 2/);
+});
+
+test("取号时修改正文，保留新草稿且不派活", async t => {
+  const { server, open } = browser(t);
+  const a = await open(), fetch = a.fetch;
+  a.nodes.prompt.value = "原文";
+  a.fetch = async (path, opt) => {
+    if (path === "/api/requests/new") a.nodes.prompt.value = "新草稿";
+    return fetch(path, opt);
+  };
+  await a.click("fsubmit");
+  assert.equal(a.nodes.prompt.value, "新草稿");
+  assert.equal(a.nodes.ferr.textContent, "内容已改，还没派出");
+  assert.deepEqual(server.dispatches, []);
+});
+
+test("普通 409 只有错误消息，仍保留原号且不广播未派出", async t => {
+  const { open, deliver, local } = browser(t);
+  const a = await open(), b = await open(), fetch = a.fetch;
+  a.fetch = (path, opt) => path === "/api/dispatch" ? reply({ error: "稍后核对" }, 409) : fetch(path, opt);
+  a.nodes.prompt.value = "演示";
+  await a.click("fsubmit");
+  await deliver();
+  assert.match(b.notice(), /data-confirm="web-demo-1"/);
+  assert.ok(JSON.parse(local.get(pending))["web-demo-1"]);
+  assert.doesNotMatch(b.nodes.ferr.textContent, /没派出去/);
+});
+
+for (const [key, hint] of [["explicit", /antigravity/], ["records", /任务记录异常/], ["old", /升级/]]) {
+  test("Go 首页接活能力 " + key, async t => {
+    const { server, open } = browser(t);
+    Object.assign(server, structuredClone(scenes[key]));
+    const a = await open();
+    assert.match(a.nodes.right.innerHTML, hint);
+    assert.equal(a.nodes.manual.hidden, key !== "explicit");
+    if (key !== "explicit") return;
+    await a.action("dispatch");
+    assert.equal(a.nodes.agent.value, "auto");
+    a.nodes.prompt.value = "测试";
+    await a.click("fsubmit");
+    assert.equal(server.issued, 0);
+    a.nodes.agent.value = "antigravity";
+    server.status.install_id = "demo-install";
+    await a.poll();
+    await a.click("fsubmit");
+    assert.equal(server.dispatches.length, 1);
+  });
+}
+
+test("过期重连续邀锁定原目标，另一页移除后不能变成通用邀请", async t => {
+  const { server, open } = browser(t);
+  Object.assign(server, structuredClone(scenes["19-expired"]));
+  server.pair.target_id = helper.id;
+  const a = await open(), fetch = a.fetch, attempts = [];
+  server.pair = { active: false };
+  server.status = scenes["00-start"].status;
+  a.fetch = (path, opt) => {
+    if (path !== "/api/pair/new") return fetch(path, opt);
+    const body = JSON.parse(opt.body);
+    attempts.push(body);
+    return body.target_id ? reply({ error: "页面过期，请刷新" }, 409) : fetch(path, opt);
+  };
+  await a.action("start");
+  assert.deepEqual(attempts, [{ sid: "", target_id: helper.id }]);
+  assert.equal(server.pair.active, false);
+});
+
+test("以后再继续只收起当前引导，另一台仍可派活", async t => {
+  const { server, open } = browser(t);
+  Object.assign(server, structuredClone(scenes["09-workers-2"]));
+  server.pair = { active: true, hidden: true, paired: { id: "DEMO0001" } };
+  const a = await open();
+  assert.ok(!a.nodes.manual.hidden);
+  assert.match(a.nodes.right.innerHTML, /派一个活/);
+  assert.match(a.nodes.fleet.innerHTML, /data-act="resume"/);
 });

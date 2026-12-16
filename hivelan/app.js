@@ -41,7 +41,19 @@ const put = (el, h) => { el.innerHTML = h.s; };
 
 const short = (n) => String(n || "").replace(/^hivelan-/, "");
 // 给人看的名字：优先用系统设置里的电脑名（可以有中文），没有再用网络名
-const nameOf = (c) => (c && c.info && c.info.display) || short(c && c.name);
+const fullName = c => c?.info?.display || short(c?.name);
+const nameOf = c => c?.label || compactName(fullName(c));
+// 同名按稳定编号排序，网络返回顺序变化不会对调。
+function labelComputers(cs) {
+  const groups = new Map();
+  for (const c of cs) {
+    const key = compactName(fullName(c));
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(c);
+  }
+  for (const [name, group] of groups) if (group.length > 1)
+    group.sort((a, b) => a.id.localeCompare(b.id)).forEach((c, i) => c.label = name + " " + (i + 1));
+}
 const nameById = (id, fallback) => { const c = S && S.computers.find((x) => x.id === id); return c ? nameOf(c) : short(fallback); };
 const ST = { queued: "排队中", running: "进行中", canceling: "正在停止", saving: "正在保存结果", done: "完成", failed: "失败", canceled: "已取消" };
 const AGN = { codex: "Codex", claude: "Claude", antigravity: "Antigravity" };
@@ -148,15 +160,15 @@ function compactName(name, budget = 10) {
   return start + "…" + end;
 }
 
-function pcCard(c, roleName, shortName) {
+function pcCard(c, roleName) {
   const name = nameOf(c);
   const issue = connectionIssue(c);
-  const status = issue || (joining(c) ? joiningStatus() :
+  const status = issue || (roleName === "帮手" && c.capability?.reason) || (joining(c) ? joiningStatus() :
     roleName === "帮手" && !c.self && c.online && !c.member ? "请检查目录权限" : "");
   const agents = agentStates(c);
   const state = status || (!c.online ? "未联网或关机" : !c.info ? c.error || "等待回应" :
     !c.info.running && !c.info.paused && !agents.some(a => !a.sleep) ? "暂无可用的 AI" : workload(c.info).status);
-  const details = html`<details data-pc="${c.id}"><summary>详细</summary><div class="sub">${shortName ? shortName + " · " : ""}${name} · ${state}</div>
+  const details = html`<details data-pc="${c.id}"><summary>详细</summary><div class="sub">${fullName(c)} · ${state}</div>
     ${agents.map(a => html`<div class="sub">${a.label}</div>`)}`;
   const i = c.info;
   const cls = roleName === "指挥" ? "main" : roleName === "帮手" ? "help" : "none";
@@ -179,15 +191,17 @@ function pcCard(c, roleName, shortName) {
   } else if (c.online && i) {
     body = html`<div class="hint">${status || (i.role === "main" ? "指挥电脑：只派活，不接活" : i.awaiting_pair ? "装好了，正在配对" : c.member ? "正在同步…" : "不在你的组里")}</div>${details}<div class="sub">${sub}</div></details>`;
   }
+  const repair = S.role === "main" && roleName === "帮手" && S.next_action?.kind === "dispatch"
+    ? ["verify", "revoked"].includes(c.bind) ? html`<button class="btn ghost sm" data-act="reconnect" data-id="${c.id}">重新连接${name}</button>`
+    : P.hidden && c.id === P.paired?.id && P.test?.status !== "ok" ? html`<button class="btn ghost sm" data-act="resume">继续设置</button>` : "" : "";
   return html`<div class="pc ${c.online ? "" : "off"}">
-    <h4>${compactName(name)}<span class="role ${cls}">${roleName}</span></h4>${body}${issue && c.error ? html`<div class="err">${c.error}</div>` : ""}</div>`;
+    <h4>${name}<span class="role ${cls}">${roleName}</span></h4>${body}${repair}${issue && c.error ? html`<div class="err">${c.error}</div>` : ""}</div>`;
 }
 function renderFleet() {
   const { main, helpers, others, role } = groups();
-  const list = [], label = computerLabels();
-  const mainLabel = label(main);
-  if (main && main.name) list.push(pcCard(main, role === "" ? "这台" : "指挥", mainLabel));
-  helpers.forEach((c) => list.push(pcCard(c, "帮手", label(c))));
+  const list = [];
+  if (main && main.name) list.push(pcCard(main, role === "" ? "这台" : "指挥"));
+  helpers.forEach((c) => list.push(pcCard(c, "帮手")));
   others.forEach((c) => list.push(pcCard(c, "其他")));
   const fleet = $("fleet"), view = html`${list}`;
   if (fleet._view === view.s) return;
@@ -244,24 +258,8 @@ const markDefs = USE_OFFICIAL_MARKS ? html`<svg width="0" height="0" aria-hidden
   ${Object.values(AGENT_MARKS).map(m => raw(m.svg))}</defs></svg>` : "";
 let workingAgents = new Map();
 
-function computerType(c) {
-  const name = nameOf(c), os = c?.info?.os || "";
-  if (/imac/i.test(name)) return "iMac";
-  if (/mini/i.test(name)) return "Mini";
-  if (/server|服务器/i.test(name)) return "Server";
-  if (/mac/i.test(name) || /mac|darwin/i.test(os)) return "Mac";
-  return /linux/i.test(os) ? "Server" : "PC";
-}
-
-// 卡片和巢格均按指挥电脑在前、帮手在后的顺序编号。
-function computerLabels() {
-  const counts = new Map();
-  return c => {
-    const type = computerType(c), n = (counts.get(type) || 0) + 1;
-    counts.set(type, n);
-    return n === 1 ? type : type + " " + n;
-  };
-}
+// 巢格的无障碍说明保留全名和卡片短名。
+const computerLabels = () => fullName;
 
 function agentStates(c) {
   const paused = dispatchRefused(c);
@@ -406,9 +404,10 @@ function pairedComputer() { return P.paired && S ? S.computers.find((c) => c.id 
 function pairedReady() { const c = pairedComputer(); return !!(c && c.online && c.member && c.info && c.info.trusts_you); }
 function agentsOK() { const c = pairedComputer(); return pairedReady() && (c.info.agents || []).some(autoOK); }
 let backToLogin = ""; // 试跑失败后用户点了"回到登录检查"（记下是哪一次试跑）
-const guiding = () => P.active && !P.hidden; // 收起的引导不占右边
+const settingUp = () => P.active && !P.hidden;
+const guiding = () => settingUp() && (P.found || P.paired); // 收起的引导不占右边
 function curStep() {
-  if (!guiding()) return 0;
+  if (!settingUp()) return 0;
   if (!P.found && !P.paired) return 1;
   if (!P.paired) return 2;
   if (backToLogin === P.sid + "/" + P.attempt || (!agentsOK() && !P.test)) return 3; // 用户自己点了"回到上一步"优先
@@ -419,10 +418,10 @@ const waitedLong = () => P.created && Date.now() - new Date(P.created).getTime()
 function stepBody(k) {
   if (k === 0) return html`
     <div class="hint">把这句话发给那台电脑上的 Codex、Claude Code 或 Antigravity。</div>
-    <div class="copy"><code>${P.say}</code><button class="btn sm ghost" data-copy="${P.say}">复制</button></div>
+    <div class="copy"><code>${P.say}</code><button class="btn honey" data-copy="${P.say}">复制邀请</button></div>
     <details class="hint"><summary>那台电脑上没有 AI？</summary>
       打开「终端」，粘贴这一行回车：<div class="copy" style="margin-top:var(--s2)"><code>${P.cmd}</code><button class="btn sm ghost" data-copy="${P.cmd}">复制</button></div></details>
-    <div class="wait"><div class="spin"></div><span>正在寻找同一 Wi-Fi 下的帮手…</span></div>
+    <div class="wait"><div class="spin"></div><span>等待加入，正在寻找同一 Wi-Fi 下的帮手…</span></div>
     ${waitedLong() ? html`<details class="hint"><summary>装好了还找不到？</summary>打开帮手的 HiveLAN 网页，或让它的 AI 运行 <code>~/.local/bin/hivelan status</code>，把登录链接拿到这台电脑打开，用同一个账号登录。</details>` : ""}
     <div class="hint">邀请还有 ${minsLeft()} 分钟有效，只能用一次 · <button class="link" data-act="cancel">先不加了</button></div>`;
   if (k === 1) return html`
@@ -493,13 +492,14 @@ function retryButtons(t) {
 function rightView() {
   if (!S) return html`<div class="wait"><div class="spin"></div><span>正在连接 HiveLAN…</span></div>`;
   const a = S.next_action;
+  if (S.net.state === "needs_login") return html`${loginView(S.net)}${cancelInviteButton()}`;
   if (S.role === "helper" && a?.kind !== "unpause") return helperView();
   if (!a) return html`<div class="hint">暂时查不到下一步，请刷新页面。</div>`;
   if (a.kind === "network") return loginView(S.net);
-  if (a.kind === "confirm") return html`<div class="hint">正在更新确认结果…</div>`;
+  if (a.kind === "confirm") return html`<div class="hint">确认结果已更新。<button class="btn sm" data-act="checkPair">重新检查</button></div>`;
   if (a.kind === "done" && P.paired?.id === a.target) return doneView(a);
   if (a.kind === "setup" || a.kind === "done") {
-    if (!guiding() || (P.paired?.id || "") !== (a.target || "")) return html`<div class="hint">正在更新配对进度…</div>`;
+    if (!settingUp() || (P.paired?.id || "") !== (a.target || "")) return html`<div class="hint">正在更新配对进度…</div>`;
     return setupView();
   }
   const more = !["start", "expired", "reconnect", "unpause"].includes(a.kind)
@@ -511,10 +511,11 @@ function rightView() {
     </div>${more}${error}`;
   if (a.kind === "start" || a.kind === "expired") {
     const first = a.kind === "start";
+    if (!first && !P.expired) return html`邀请状态已变，请先核对。<button class="btn" data-act="checkPair">重新检查</button>`;
     return html`<div class="steps"><div class="step active"><span class="circ">${first ? "＋" : "!"}</span>
       <div style="flex:1"><div class="t big">${a.title}</div>
       <div class="why" style="margin-top:var(--s1)">${first ? "准备好另一台电脑，跟着走 4 步就行。" : "请把新邀请发给那台电脑的 AI。"}</div>
-      <div class="body"><button class="btn honey" data-act="start">${a.button}</button>${error}</div></div></div>
+      <div class="body"><button class="btn honey" data-act="start" data-id="${first ? "" : P.target_id}">${a.button}</button>${error}</div></div></div>
       ${first ? html`<details class="hint"><summary>查看 4 个步骤</summary><ol>${STEPS.map(s => html`<li>${s}</li>`)}</ol></details>`
         : html`<button class="link" data-act="cancel">先不加了</button>`}</div>`;
   }
@@ -587,15 +588,14 @@ function helperView() {
   return html`<div class="steps"><div class="step active"><span class="circ">…</span><div style="flex:1">
     <div class="t big">${S.awaiting ? "装好了，等指挥电脑来配对" : "这台还没加入任何指挥电脑"}</div>
     <div class="why" style="margin-top:var(--s1)">${S.awaiting ? html`回到你的<b>指挥电脑</b>，它的网页会自动往下走。` : html`在指挥电脑的网页上点「加一台电脑」，把那句话发给这台的 AI。`}</div>
-    ${net.state === "needs_login" && net.auth_url ? html`<div class="body"><div class="hint">指挥电脑那边一直没反应（比如两台不在同一个 Wi-Fi）？在<b>指挥电脑</b>的浏览器里打开这个链接，用同一个账号登录：</div>
-      <div class="copy"><code>${net.auth_url}</code><button class="btn sm ghost" data-copy="${net.auth_url}">复制</button></div></div>` : html`<div class="body"><div class="wait"><div class="spin"></div><span>等待中…</span></div></div>`}${cancelInviteButton()}
+    <div class="body"><div class="wait"><div class="spin"></div><span>等待中…</span></div></div>${cancelInviteButton()}
   </div></div></div>`;
 }
 let rightKey = "";
 function renderRight() {
   const v = rightView();
   const manual = $("manual");
-  manual.hidden = S?.role !== "helper" && S?.next_action?.kind !== "dispatch";
+  manual.hidden = S?.net.state === "needs_login" || S?.role !== "helper" && S?.next_action?.kind !== "dispatch";
   if (manual.hidden) manual.open = false;
   if (v.s === rightKey) return; // 内容没变就不重画（不打断复制、展开）
   rightKey = v.s;
@@ -722,7 +722,7 @@ function migratePending() {
     try {
       const st = getStore(), o = JSON.parse(st.getItem("hivelan_pending") || "null");
       if (!o?.id || !o.h) continue;
-      if (!pendPut(o.id, { h: o.h })) { legacy.set(o.id, o); continue; }
+      if (!pendRecords()[o.id]?.install_id && !pendPut(o.id, { h: o.h })) { legacy.set(o.id, o); continue; }
       st.removeItem("hivelan_pending");
       legacy.delete(o.id);
     } catch {}
@@ -748,21 +748,29 @@ function showPend() {
   if (dead) return;
   const ids = pendIds(), busy = fBusy || clearing > 0 || !S;
   const blocked = !!ids.length || needNew;
-  $("pend").hidden = !blocked;
+  const login = S?.net.state === "needs_login";
+  $("pend").hidden = login || !blocked;
   $("fsubmit").hidden = blocked;
-  $("fsubmit").disabled = busy || blocked;
+  $("fsubmit").disabled = busy || blocked || login;
   // 断网时浏览器可能还保留着后台看不到的编号，同样只显示当前一个。
   const action = S?.next_action;
   const confirm = action?.kind === "confirm" ? action : null;
-  const id = ids.includes(confirm?.target) ? confirm.target : ids[0];
-  $("right").hidden = blocked;
+  // 正文中断时，临时号保有表单摘要。后台会沿别名查到原号。
+  const id = ids.find(k => {
+    const r = pendingRecord(k);
+    return r.h && !S?.unconfirmed?.includes(k) && canCheck(r);
+  })
+    || (ids.includes(confirm?.target) ? confirm.target : ids[0]);
+  $("right").hidden = blocked && !login;
   const record = id && pendingRecord(id);
   const cards = !id ? (needNew ? html`上个活已派出，请核对表单内容。
     <button class="btn sm" type="button" data-act="newTask">开始新任务</button>` : html``)
     : !canCheck(record) ? html`这条记录来自旧安装，请先核对「最近的活」。
-      <button class="link" type="button" data-abandon="${id}" ${busy ? "disabled" : ""}>核对过了，移除浏览器提醒</button>
+      <button class="link" type="button" id="dismiss" data-dismiss="${id}" ${busy ? "disabled" : ""}>核对过了，移除浏览器提醒</button>
       <details><summary>查看编号</summary>${id}</details>`
-    : html`<span data-request-id="${id}" id="pendMsg">${notes.get(id) || (record.conflict ? "编号冲突，对应另一个活，点「放弃确认」继续。" : confirm?.title || "上个活可能已经在运行，先确认一下，避免重复派活。")}</span>
+    : record.conflict ? html`<span>${notes.get(id) || "编号冲突，对应另一个活，请核对最近的活。"}</span>
+      <button class="btn sm" type="button" id="fdiscard" data-abandon="${id}" ${busy ? "disabled" : ""}>我已核对，结束确认</button>`
+    : html`<span data-request-id="${id}" id="pendMsg">${notes.get(id) || confirm?.title || "上个活可能已经在运行，先确认一下，避免重复派活。"}</span>
     <button class="btn sm" type="button" id="pendCheck" data-confirm="${id}" ${busy ? "disabled" : ""}>${confirm?.button || "帮我确认"}</button>
     ${ids.length > 1 ? html`<span>另有${S?.unconfirmed?.length === 20 ? "至少" : ""} ${ids.length - 1} 个待确认</span>` : ""}
     <details><summary>更多</summary>编号：${id}
@@ -783,7 +791,7 @@ async function applyResult({ id, state, h, install_id, original }) {
   h = record.h || h;
   notes.delete(id);
   if (state === "conflict") {
-    notes.set(id, "编号冲突，对应另一个活，点「放弃确认」继续。");
+    memory.set(id, { ...record, h, install_id, conflict: true, original });
   } else {
     resolved.set(id, state);
     if (original && !superseded(original, state)) {
@@ -833,7 +841,7 @@ function finishRequest(id, state, record, original) {
       const value = JSON.stringify(result);
       localStorage.setItem(RK, value);
       lastResult = value;
-      if (pendPut(id, state === "conflict" ? { ...record, conflict: true } : null, original)) return;
+      if (pendPut(id, state === "conflict" ? { ...record, conflict: true, original } : null, original)) return;
     } catch {}
     formError("其他页面可能还没同步，请检查浏览器存储空间后刷新。", id);
   });
@@ -848,7 +856,7 @@ const formNow = () => ({ computer: $("computer").value, agent: $("agent").value,
 function clearForm() { for (const id of ["prompt", "repo", "commit", "project"]) $(id).value = ""; $("review").checked = false; }
 $("f").addEventListener("submit", async (e) => {
   e.preventDefault();
-  if (dead || !S || fBusy || clearing || needNew || !$("prompt").value || pendIds().length) return showPend();
+  if (dead || !S || S.net.state === "needs_login" || fBusy || clearing || needNew || !$("prompt").value || pendIds().length) return showPend();
   fBusy = true; showPend();
   try { await submitForm(); }
   catch (err) { if (!dead) formError(err.message); }
@@ -857,6 +865,8 @@ $("f").addEventListener("submit", async (e) => {
 async function submitForm() {
   formError("");
   const body = formNow();
+  if (S.next_action?.kind === "dispatch" && S.next_action.target && (body.agent === "auto" || body.computer === "auto"))
+    return formError("请先选好帮手电脑和 AI，还没派出。");
   if (credRe.test(body.repo)) return formError("仓库地址里带了账号或口令：去掉它们，用 https://github.com/… 这样的地址");
   const before = lastResult, sig = JSON.stringify(body), h = await digest(sig);
   const { request_id: issued, install_id } = await post("/api/requests/new", { prefix: "web" });
@@ -866,7 +876,8 @@ async function submitForm() {
   function register() {
     const current = resultValue();
     if (current !== before) { lastResult = current; return readResult(current); }
-    if (dead || clearing || needNew || !canCheck(record) || pendIds().length || JSON.stringify(formNow()) !== sig) return;
+    if (dead || clearing || needNew || !canCheck(record) || pendIds().length) return;
+    if (JSON.stringify(formNow()) !== sig) return formError("内容已改，还没派出");
     if (!pendPut(issued, record)) return formError(storageErr);
     memory.set(issued, record);
     return issued;
@@ -881,7 +892,7 @@ async function submitForm() {
   } catch (err) {
     if (dead || resolved.has(id)) return;
     const old = err.pendingId;
-    if (err.status === 409 && old) {
+    if (err.status === 409 && old && !err.uncertain) {
       await withPendLock(() => {
         // 同一笔写入替换临时编号，保留原编号已有的摘要和冲突标记。
         const original = resolved.has(old) ? null : pendRecords()[old] || record;
@@ -892,15 +903,13 @@ async function submitForm() {
           notes.set(old, "已有相同的活，先确认这个编号。");
         }
       });
-    } else if (err.refusedId !== undefined && (err.status !== 409 || err.refusedId !== id || err.uncertain)) {
-      notes.set(id, "回执对不上，请先确认上次的活。");
-    } else if (!err.uncertain && err.status && err.status < 500) {
+    } else if (err.status === 409 && err.refusedId === id && !err.uncertain) {
       await finishRequest(id, "not_sent", record);
-      if (err.refusedId === id) {
-        const reason = err.message;
-        formError(reason.includes("正忙") ? "帮手正忙，等一会儿再点「派出去」" :
-          reason.includes("暂停接活中") ? "帮手已暂停接活，恢复后再点「派出去」" : reason);
-      } else formError(err.message, id);
+      const reason = err.message;
+      formError(reason.includes("正忙") ? "帮手正忙，等一会儿再点「派出去」" :
+        reason.includes("暂停接活中") ? "帮手已暂停接活，恢复后再点「派出去」" : reason);
+    } else if (err.refusedId !== undefined) {
+      notes.set(id, "回执对不上，请先确认上次的活。");
     } else notes.set(id, err.status === 409 ? "没收到完整回执，请先确认上次的活。" : err.message);
   }
 }
@@ -913,23 +922,15 @@ async function checkRequest(id, abandon) {
     if (fBusy || clearing || !pendIds().includes(id)) return;
   }
   const record = pendingRecord(id);
-  if (!canCheck(record)) {
-    if (abandon) {
-      if (legacy.has(id)) migratePending();
-      if (legacy.has(id) || !pendPut(id, null)) return formError(storageErr);
-      memory.delete(id);
-      resolved.set(id, "abandoned");
-    }
-    return showPend();
-  }
-  if (abandon && !confirm("不等 " + id + " 的确认了？如果已经派出去，那边会照样做完；之后派的是新活。")) return;
+  if (!canCheck(record)) return showPend();
+  if (abandon && !record.conflict && !confirm("不等 " + id + " 的确认了？如果已经派出去，那边会照样做完；之后派的是新活。")) return;
   fBusy = true; notes.set(id, abandon ? "正在放弃确认…" : "正在确认…"); showPend();
   try {
     const r = await post("/api/requests/" + encodeURIComponent(id) + (abandon ? "/abandon" : "/confirm"), { install_id: record.install_id });
     const state = r.state || (abandon && r.ok ? "abandoned" : "");
     if (["sent", "not_sent", "conflict", "abandoned"].includes(state)) {
-      await finishRequest(id, state, record, state === "conflict" ? undefined : r.pending_request_id);
-      if (state === "conflict" && r.error && !resolved.has(id)) notes.set(id, r.error + "（点「放弃确认」继续）");
+      await finishRequest(id, state, record, r.pending_request_id || record.original);
+      if (state === "conflict" && r.error && !resolved.has(id)) notes.set(id, r.error);
       if (state === "sent") toast("确认了，这个活已经派出去了");
     } else notes.set(id, "还确认不了：" + (r.error || "过一会儿再点「帮我确认」"));
   } catch (err) {
@@ -1031,7 +1032,7 @@ async function pairAction(t, d) {
     if (start) {
       startErr = "";
       if (d.act === "reconnect" && !d.id) throw new Error("请刷新网页，核对要重新连接的电脑");
-      next = await post("/api/pair/new", { sid: P.active ? sid : "", target_id: d.act === "reconnect" ? d.id : undefined });
+      next = await post("/api/pair/new", { sid: P.active ? sid : "", target_id: d.id || undefined });
     } else if (d.act === "cancel") {
       await post("/api/pair/cancel", { sid: P.active ? sid : "" });
       if (current()) next = await api("/api/pair");
@@ -1069,11 +1070,24 @@ document.addEventListener("click", async (e) => {
   const d = t.dataset;
   if (d.act === "dispatch") {
     $("manual").open = true;
-    $("prompt").focus();
+    const target = S.computers.find(c => c.id === S.next_action.target);
+    if (target?.capability?.mode === "explicit") {
+      if ($("computer").value === "auto") $("computer").value = target.id;
+      $("agent").focus();
+    } else $("prompt").focus();
     return;
   }
   if (d.copy) return copy(d.copy);
   if (d.act === "newTask") { needNew = false; showPend(); return; }
+  if (d.dismiss) return withPendLock(() => {
+    const id = d.dismiss;
+    if (legacy.has(id)) migratePending();
+    if (canCheck(pendingRecord(id))) return showPend();
+    if (legacy.has(id) || !pendPut(id, null)) return formError(storageErr);
+    memory.delete(id);
+    notes.delete(id);
+    showPend();
+  });
   if (d.confirm || d.abandon) return checkRequest(d.confirm || d.abandon, !!d.abandon);
   try {
     if (["start", "reconnect", "cancel", "resume", "retest", "trytest", "resumeTest", "login"].includes(d.act)) return pairAction(t, d);
@@ -1095,9 +1109,8 @@ document.addEventListener("click", async (e) => {
     if (d.act === "cancelJob") { const r = await post(d.path + "/cancel"); if (!r.ok) toast(r.message || "没能取消"); refreshJobs(); }
     if (d.act === "removeHelper" && confirm(`把「${d.name}」移出帮手？以后不再往它派新的活。\n\n注意：它上面正在跑的活不会自动停，移除后这里也看不到了。要停的话，先在「最近的活」里点取消，再移除。`)) { await post("/api/helpers/remove", { id: d.id, candidate_sid: d.candidate || "", sid: d.sid || "" }); refresh(); }
     if (d.act === "unpause") { await post("/api/pause", { paused: false }); await refresh(); }
-    if (d.act === "paused") toast("在帮手电脑上点「恢复接活」或「更多 → 设置 → 恢复接活」");
     if (d.act === "offline") { await refresh(); toast("帮手开机联网后会自动连接"); }
-    if (d.act === "checkPair") {
+    if (d.act === "checkPair" || d.act === "paused") {
       await refresh();
       if (leaving() || S.mesh_paused) toast("仍在等待，后台会自动重试");
     }
@@ -1153,6 +1166,11 @@ async function refresh1() {
   try { p2 = await api("/api/pair"); } catch {}
   if (seq !== writeSeq) return; // 查询期间改过东西：这次的结果可能是旧的，等下一轮
   S = s2;
+  labelComputers(S.computers);
+  const action = S.next_action, target = S.computers.find(c => c.id === action?.target);
+  if (target && fullName(target)) {
+    for (const k of ["title", "button"]) if (action[k]) action[k] = action[k].replace(fullName(target), () => nameOf(target));
+  }
   if (p2 && current() && (!pairBusy || p2.sid !== P.sid)) P = p2;
   await autoActions();
   renderAll(); showPend();

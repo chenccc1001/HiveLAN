@@ -101,7 +101,8 @@ func (d *Daemon) indexPending(id string, rec sentRec) {
 	if !strings.HasPrefix(id, "web-") || rec.Sum == "" {
 		return
 	}
-	if rec.pending() {
+	// 已知属于其他安装的记录无法确认或放弃。早期无身份的未决记录仍须核对。
+	if rec.pending() && d.installID != "" && (rec.Install == "" || rec.Install == d.installID) {
 		d.webPending[rec.Sum] = id
 	} else if d.webPending[rec.Sum] == id {
 		delete(d.webPending, rec.Sum)

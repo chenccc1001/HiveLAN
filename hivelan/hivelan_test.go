@@ -27,6 +27,8 @@ func readyInfo(name string) *Info {
 		Agents: []AgentInfo{{Name: "codex", Installed: true, LoggedIn: "yes", Allowed: true}, {Name: "claude", Installed: false, Allowed: true}}}
 }
 
+func readyPeer(name string) *Info { i := readyInfo(name); i.RequestGeneration = "demo"; return i }
+
 func TestPickAutoNeverFallsBackToSelfSilently(t *testing.T) {
 	cs := []Computer{
 		{ID: "self", Name: "hivelan-main", Self: true, Online: true, Info: readyInfo("hivelan-main")},
@@ -46,7 +48,7 @@ func TestPickAutoNeverFallsBackToSelfSilently(t *testing.T) {
 }
 
 func TestPickPrefersIdleAndSkipsUntrusted(t *testing.T) {
-	busy, idle, untrusted := readyInfo("a"), readyInfo("b"), readyInfo("c")
+	busy, idle, untrusted := readyPeer("a"), readyPeer("b"), readyPeer("c")
 	busy.Load1 = 7
 	untrusted.TrustsYou = false
 	cs := []Computer{
@@ -69,8 +71,8 @@ func TestPickPrefersIdleAndSkipsUntrusted(t *testing.T) {
 
 func TestPickAmbiguousNames(t *testing.T) {
 	cs := []Computer{
-		{ID: "x1", Name: "hivelan-mac-x1", Online: true, Info: readyInfo("m"), Member: true},
-		{ID: "x2", Name: "hivelan-mac-x2", Online: true, Info: readyInfo("m"), Member: true},
+		{ID: "x1", Name: "hivelan-mac-x1", Online: true, Info: readyPeer("m"), Member: true},
+		{ID: "x2", Name: "hivelan-mac-x2", Online: true, Info: readyPeer("m"), Member: true},
 	}
 	if c, _, err := pick(cs, &DispatchRequest{Computer: "mac-x2"}); err != nil || c.ID != "x2" {
 		t.Fatalf("带编号的名字应能区分：%v", err)
@@ -376,7 +378,7 @@ func TestConfigRollbackOnSaveFailure(t *testing.T) {
 }
 
 func TestPickRequiresProject(t *testing.T) {
-	withP, idle := readyInfo("a"), readyInfo("b")
+	withP, idle := readyPeer("a"), readyPeer("b")
 	withP.Projects = []string{"web"}
 	withP.Load1 = 6
 	cs := []Computer{

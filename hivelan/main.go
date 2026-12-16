@@ -748,6 +748,12 @@ func (s statusResp) localBindingNotice() string {
 	if s.Unpairing || s.Bind == "unpairing" {
 		return bindingNotice("unpairing", false)
 	}
+	if s.Awaiting {
+		if s.Net.State == "needs_login" {
+			return "已收到新邀请，请先在网页上登录"
+		}
+		return "已收到新邀请，请回指挥电脑网页等待配对完成。"
+	}
 	// 旧后台可能不返回绑定编号，握手尚未结束时不能引导清理。
 	if s.Role == "helper" && s.MainID != "" && s.BoundSID == "" && !(s.Bind == "" && s.PairPending) {
 		return "旧配对已暂停接活，请运行 ~/.local/bin/hivelan unpair 清理后重新加为帮手"
@@ -1019,6 +1025,9 @@ func cmdDoctor() error {
 	default:
 		ok(false, "", "还在连接 → 等十几秒再运行 ~/.local/bin/hivelan doctor；一直这样的话，检查网络或代理软件")
 	}
+	if s.RecordsReady != nil && !*s.RecordsReady {
+		ok(false, "", "任务记录异常，请检查磁盘空间和权限后重启 HiveLAN")
+	}
 	if s.Maintenance != nil && *s.Maintenance {
 		info("这台电脑正在维护，暂时不接新活，也不能改设置。")
 	} else if s.Paused && s.Role != "main" && (s.Bind == "ok" || s.Bind == "") && !s.Unpairing {
@@ -1026,8 +1035,6 @@ func cmdDoctor() error {
 	}
 	if note := s.localBindingNotice(); note != "" {
 		info(note)
-	} else if s.Awaiting {
-		info("已收到新邀请，请回指挥电脑网页等待配对完成。")
 	} else if s.PairPending {
 		info("这台帮手还在等指挥电脑确认配对，暂时不能接活。")
 	}
@@ -1052,30 +1059,21 @@ func cmdDoctor() error {
 				case a.LoggedIn == "unknown":
 					info("本机 " + a.Name + " 的登录状态查不出来，第一次派活时就知道了")
 				default:
-					if s.Role != "helper" || x.Info.Paused || s.Paused || s.PairPending || s.Awaiting || s.Bind != "ok" || s.MainID == "" || (s.Maintenance != nil && *s.Maintenance) {
-						ok(true, "本机 "+a.Name+" 已登录", "")
-					} else if s.MeshPaused {
-						ok(true, "本机 "+a.Name+" 可以接指挥电脑的活", "")
-					} else {
-						ok(true, "本机 "+a.Name+" 可以接活", "")
-					}
+					ok(true, "本机 "+a.Name+" 已登录", "")
 				}
 			}
-			continue
-		}
-		others++
-		short := strings.TrimPrefix(x.Name, hostPrefix)
-		if note := bindingNotice(x.Bind, x.NeedsUpgrade); note != "" {
-			info(short + " " + note)
-			continue
-		}
-		if x.Online && x.Info != nil {
-			ok(true, fmt.Sprintf("能连上 %s（%d 毫秒）", short, x.LatencyMs), "")
-			if !x.Member && x.Info.Role != "main" {
-				info(short + " 不在你的组里（没配对）")
+			if s.Role == "main" || s.RecordsReady != nil && !*s.RecordsReady || s.Awaiting || s.PairPending || s.Bind != "ok" || s.MainID == "" || s.Net.State != "running" || s.Maintenance != nil && *s.Maintenance {
+				continue
 			}
 		} else {
-			ok(false, "", fmt.Sprintf("连不上 %s：%s", short, x.Error))
+			others++
+		}
+		short := computerLabel(x)
+		cap := x.capability()
+		if cap.Mode == "auto" {
+			ok(true, short+" 可以接活（"+strings.Join(cap.Agents, "、")+"）", "")
+		} else {
+			info(short + " " + cap.Reason)
 		}
 	}
 	if s.Net.State == "running" && others == 0 {

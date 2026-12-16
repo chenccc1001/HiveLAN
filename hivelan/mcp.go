@@ -167,8 +167,9 @@ func mcpCall(name string, args json.RawMessage) (string, error) {
 			if x.Self {
 				b.WriteString(" (this computer)")
 			}
-			if !x.Online || x.Info == nil {
-				fmt.Fprintf(&b, ": offline. %s\n", x.Error)
+			cap := x.capability()
+			if cap.Mode == "unavailable" {
+				fmt.Fprintf(&b, ": unavailable (%s)\n", cap.Reason)
 				continue
 			}
 			i := x.Info
@@ -176,25 +177,11 @@ func mcpCall(name string, args json.RawMessage) (string, error) {
 			if len(i.Projects) > 0 {
 				fmt.Fprintf(&b, ", projects: %s", strings.Join(i.Projects, ", "))
 			}
-			if i.Role == "main" {
-				b.WriteString("; this is the user's main (commanding) computer: it sends work, never accepts it\n")
-				continue
+			if len(cap.Agents) > 0 {
+				fmt.Fprintf(&b, "; auto: %s", strings.Join(cap.Agents, ", "))
 			}
-			if !x.Self && !x.Member {
-				b.WriteString("; not in your group (not paired): you cannot dispatch to it. To add a computer, the user clicks \"Add a computer\" in HiveLAN on the main computer\n")
-				continue
-			}
-			if !i.TrustsYou {
-				b.WriteString("; not available yet (its group list is still syncing; try again in a few seconds)\n")
-				continue
-			}
-			b.WriteString("; agents:")
-			for _, a := range i.Agents {
-				st := "ready"
-				if ok, why := i.ready(a.Name); !ok {
-					st = "unavailable (" + why + ")"
-				}
-				fmt.Fprintf(&b, " %s=%s", a.Name, st)
+			if len(cap.Explicit) > 0 {
+				fmt.Fprintf(&b, "; specify computer and agent: %s", strings.Join(cap.Explicit, ", "))
 			}
 			b.WriteString("\n")
 		}
