@@ -11,7 +11,7 @@ const api = (p, opt = {}) =>
   fetch(p, { ...opt, credentials: "same-origin", headers: { "X-HiveLAN-UI": KEY, "Content-Type": "application/json" } }).then(async (r) => {
     const j = await r.json().catch(() => ({}));
     if (r.status === 401) { expired(); throw new Error("页面过期了：在终端运行 ~/.local/bin/hivelan open 重新打开"); }
-    if (!r.ok) { const e = new Error(j.error || r.statusText); e.status = r.status; e.pendingId = j.pending_request_id; e.uncertain = !!j.uncertain; throw e; }
+    if (!r.ok) { const e = new Error(j.error || r.statusText); e.status = r.status; e.pendingId = j.pending_request_id; e.uncertain = !!j.uncertain || (r.status === 409 && (typeof j.error !== "string" || !j.error.trim())); throw e; }
     return j;
   });
 let writeSeq = 0; // 每次改东西 +1：改之前发出的查询，回来时作废（旧状态不能盖住刚改的）
@@ -445,7 +445,8 @@ function stepBody(k) {
       <div class="${t ? "on" : ""}">派一个小活过去：算 2 的 100 次方</div>
       <div class="${st === "running" || got ? "on" : ""}">「${nameById(P.paired.id, P.paired.name)}」的 ${AGN[t?.agent] || "AI"} 收到，开始干活</div>
       <div class="${got ? "on" : ""}">拿回结果${got ? "：" + (t.result || "").slice(0, 60) : ""}</div></div>
-      ${t && t.warning ? warnLine(t) : ""}
+      ${t ? jobWarnings(t) : ""}
+      ${st === "saving" && t.execution_status ? html`<div>执行结果：${ST[t.execution_status] || t.execution_status}</div>` : ""}
       ${st === "wrong" ? html`<div class="err">它回了，但答案不对。可能是 AI 没登录好或出了错。</div>${retryButtons(t)}` : ""}
       ${st === "failed" ? html`<div class="err">没跑通：${t.error || "失败"}</div>${retryButtons(t)}` : ""}
       ${(st === "failed" || st === "wrong") && !t.unsure ? html`<div class="hint"><button class="link" data-act="backlogin">回到上一步，检查 AI 登录</button></div>` : ""}
@@ -458,7 +459,7 @@ function stepBody(k) {
 
 // 试跑失败后的重试：同一个 AI 再试，或换那台电脑上另一个已登录的 AI
 function retryButtons(t) {
-  if (t.unsure) return html`<div class="hint">上次试跑时网络断了，那台电脑可能已经在跑。</div><button class="btn sm" data-act="retest" data-agent="${t.agent || ""}">用同一个 AI 再试（只确认上次的，不会重复跑）</button>`;
+  if (t.unsure) return html`<div class="hint">上次试跑时网络断了，那台电脑可能已经在跑。</div><button class="btn sm" data-act="retest" data-agent="${t.agent || ""}">确认上次试跑</button>`;
   const c = pairedComputer();
   const others = c && c.info ? (c.info.agents || []).filter((a) => ready(a) && a.name !== t.agent) : [];
   return html`<button class="btn sm" data-act="retest" data-agent="${t.agent || ""}">再试一次</button>
@@ -705,26 +706,39 @@ function migratePending() {
 }
 migratePending();
 let fBusy = false, clearing = 0;
-const notes = new Map(), resolved = new Set(); // 旧轮询和迟到回复不能复活已处理的编号
+let needNew = false;
+const memory = new Map(), notes = new Map(), resolved = new Map(); // 旧轮询和迟到回复不能复活已处理的编号
 function pendRecords() {
   try { return pendAll(); } catch { return {}; }
 }
 function pendIds() {
-  return [...new Set([...Object.keys(pendRecords()), ...legacy.keys(), ...(S?.unconfirmed || [])])].filter(id => !resolved.has(id));
+  return [...new Set([...memory.keys(), ...Object.keys(pendRecords()), ...legacy.keys(), ...(S?.unconfirmed || [])])].filter(id => !resolved.has(id));
 }
+// 后台列出的待确认编号属于当前安装。浏览器留下的旧记录不能借此补签身份。
+function pendingRecord(id) {
+  return memory.get(id) || pendRecords()[id] || legacy.get(id) ||
+    (S?.unconfirmed?.includes(id) ? { install_id: S.install_id } : {});
+}
+function canCheck(record) { return !!S?.install_id && record.install_id === S.install_id; }
 function showPend() {
   if (dead) return;
   const ids = pendIds(), busy = fBusy || clearing > 0 || !S;
-  $("pend").hidden = !ids.length;
-  $("fsubmit").hidden = !!ids.length;
-  $("fsubmit").disabled = busy || !!ids.length;
-  const records = pendRecords();
+  const blocked = !!ids.length || needNew;
+  $("pend").hidden = !blocked;
+  $("fsubmit").hidden = blocked;
+  $("fsubmit").disabled = busy || blocked;
   // 断网时浏览器可能还保留着后台看不到的编号，同样只显示当前一个。
   const action = S?.next_action;
   const confirm = action?.kind === "confirm" ? action : null;
   const id = ids.includes(confirm?.target) ? confirm.target : ids[0];
-  $("right").hidden = !!id;
-  const cards = !id ? html`` : html`<span data-request-id="${id}" id="pendMsg">${notes.get(id) || (records[id]?.conflict ? "编号冲突，对应另一个活，点「放弃确认」继续。" : confirm?.title || "上个活可能已经在运行，先确认一下，避免重复派活。")}</span>
+  $("right").hidden = blocked;
+  const record = id && pendingRecord(id);
+  const cards = !id ? (needNew ? html`上个活已派出，请核对表单内容。
+    <button class="btn sm" type="button" data-act="newTask">开始新任务</button>` : html``)
+    : !canCheck(record) ? html`这条记录来自旧安装，请先核对「最近的活」。
+      <button class="link" type="button" data-abandon="${id}" ${busy ? "disabled" : ""}>核对过了，移除浏览器提醒</button>
+      <details><summary>查看编号</summary>${id}</details>`
+    : html`<span data-request-id="${id}" id="pendMsg">${notes.get(id) || (record.conflict ? "编号冲突，对应另一个活，点「放弃确认」继续。" : confirm?.title || "上个活可能已经在运行，先确认一下，避免重复派活。")}</span>
     <button class="btn sm" type="button" id="pendCheck" data-confirm="${id}" ${busy ? "disabled" : ""}>${confirm?.button || "帮我确认"}</button>
     ${ids.length > 1 ? html`<span>另有${S?.unconfirmed?.length === 20 ? "至少" : ""} ${ids.length - 1} 个待确认</span>` : ""}
     <details><summary>更多</summary>编号：${id}
@@ -735,20 +749,33 @@ function formError(message, id = "") {
   $("ferr").dataset.requestId = id;
   $("ferr").textContent = id ? id + " · " + message : message;
 }
-async function applyResult({ id, state, h }) {
-  if (dead || !id || resolved.has(id) || !["sent", "not_sent", "abandoned", "conflict"].includes(state)) return;
+function superseded(id, state) {
+  return resolved.has(id) && !(state === "sent" && resolved.get(id) === "abandoned");
+}
+async function applyResult({ id, state, h, install_id, original }) {
+  if (dead || !id || superseded(id, state) || !["sent", "not_sent", "abandoned", "conflict"].includes(state)) return;
+  const record = pendingRecord(id);
+  if (install_id !== S?.install_id || (record.install_id && record.install_id !== install_id)) return;
+  h = record.h || h;
   notes.delete(id);
   if (state === "conflict") {
     notes.set(id, "编号冲突，对应另一个活，点「放弃确认」继续。");
   } else {
-    resolved.add(id);
+    resolved.set(id, state);
+    if (original && !superseded(original, state)) {
+      resolved.set(original, state);
+      memory.delete(original);
+      notes.delete(original);
+    }
+    if (state !== "abandoned") memory.delete(id);
     legacy.delete(id);
     if ($("ferr").dataset.requestId === id) formError("");
     if (state === "abandoned") toast(id + " 已放弃确认，已派出的活仍会继续");
     if (state === "not_sent") formError("确认了，这个活没有派出去。需要的话再派一次。", id);
     if (state === "sent") {
       refreshJobs();
-      if (h) {
+      if (!h) needNew = true;
+      else {
         const snap = JSON.stringify(formNow());
         clearing++; showPend();
         try { if (await digest(snap) === h && !dead && JSON.stringify(formNow()) === snap) clearForm(); }
@@ -772,19 +799,19 @@ window.addEventListener("storage", (e) => {
   if (!e?.key || e.key === PK) showPend();
 });
 const withPendLock = fn => navigator.locks?.request ? navigator.locks.request(PK, fn) : fn();
-function finishRequest(id, state, h) {
+function finishRequest(id, state, record, original) {
   return withPendLock(async () => {
-    if (resolved.has(id)) return;
-    const result = { id, state, h };
-    // 先广播终态，再移除编号，避免别页在清空表单前就能重派。
+    if (superseded(id, state) || !canCheck(record)) return;
+    const result = { id, state, original, h: record.h, install_id: record.install_id };
+    await applyResult(result);
+    // 跨页同步失败也不撤回本页确证。保留共享待确认记录，其他页面仍可查证。
     try {
       const value = JSON.stringify(result);
       localStorage.setItem(RK, value);
       lastResult = value;
-    } catch { notes.delete(id); return formError(storageErr, id); }
-    const saved = pendPut(id, state === "conflict" ? { h, conflict: true } : null);
-    await applyResult(result);
-    if (!saved) formError(storageErr, id);
+      if (pendPut(id, state === "conflict" ? { ...record, conflict: true } : null, original)) return;
+    } catch {}
+    formError("其他页面可能还没同步，请检查浏览器存储空间后刷新。", id);
   });
 }
 async function digest(s) {
@@ -797,7 +824,7 @@ const formNow = () => ({ computer: $("computer").value, agent: $("agent").value,
 function clearForm() { for (const id of ["prompt", "repo", "commit", "project"]) $(id).value = ""; $("review").checked = false; }
 $("f").addEventListener("submit", async (e) => {
   e.preventDefault();
-  if (dead || !S || fBusy || clearing || !$("prompt").value || pendIds().length) return showPend();
+  if (dead || !S || fBusy || clearing || needNew || !$("prompt").value || pendIds().length) return showPend();
   fBusy = true; showPend();
   try { await submitForm(); }
   catch (err) { if (!dead) formError(err.message); }
@@ -808,21 +835,24 @@ async function submitForm() {
   const body = formNow();
   if (credRe.test(body.repo)) return formError("仓库地址里带了账号或口令：去掉它们，用 https://github.com/… 这样的地址");
   const before = lastResult, sig = JSON.stringify(body), h = await digest(sig);
+  const { request_id: issued, install_id } = await post("/api/requests/new", { prefix: "web" });
+  if (!issued || !install_id || install_id !== S.install_id) return formError("取不到当前安装的编号，请刷新页面。");
+  const record = { h, install_id };
   // 锁只覆盖登记，网络慢时其他页仍能确认。排队期间另一页也可能已派完并删了编号。
   function register() {
     const current = resultValue();
     if (current !== before) { lastResult = current; return readResult(current); }
-    if (dead || clearing || pendIds().length || JSON.stringify(formNow()) !== sig) return;
-    const id = "web-" + (S.request_epoch ? S.request_epoch + "-" : "") + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-    if (!pendPut(id, { h })) return formError(storageErr);
-    return id;
+    if (dead || clearing || needNew || !canCheck(record) || pendIds().length || JSON.stringify(formNow()) !== sig) return;
+    if (!pendPut(issued, record)) return formError(storageErr);
+    memory.set(issued, record);
+    return issued;
   }
   const id = await withPendLock(register);
   if (!id || resolved.has(id)) return;
   try {
     const r = await post("/api/dispatch", { ...body, request_id: id });
     if (!r?.id) throw new Error("没收到完整的回执，点「帮我确认」");
-    await finishRequest(id, "sent", h);
+    await finishRequest(id, "sent", record);
     toast("派出去了");
   } catch (err) {
     if (dead || resolved.has(id)) return;
@@ -830,15 +860,18 @@ async function submitForm() {
     if (err.status === 409 && old) {
       await withPendLock(() => {
         // 同一笔写入替换临时编号，保留原编号已有的摘要和冲突标记。
-        const record = resolved.has(old) ? null : pendRecords()[old] || { h };
-        if (!pendPut(old, record, id)) return formError(storageErr, id);
-        if (old !== id) resolved.add(id);
-        if (record) notes.set(old, "已有相同的活，先确认这个编号。");
+        const original = resolved.has(old) ? null : pendRecords()[old] || record;
+        if (!pendPut(old, original, id)) return formError(storageErr, id);
+        if (old !== id) { resolved.set(id, "replaced"); memory.delete(id); }
+        if (original) {
+          memory.set(old, original);
+          notes.set(old, "已有相同的活，先确认这个编号。");
+        }
       });
     } else if (!err.uncertain && err.status && err.status < 500) {
-      await finishRequest(id, "not_sent", h);
+      await finishRequest(id, "not_sent", record);
       formError(err.message, id);
-    } else notes.set(id, err.message);
+    } else notes.set(id, err.status === 409 ? "没收到完整回执，请先确认上次的活。" : err.message);
   }
 }
 async function checkRequest(id, abandon) {
@@ -849,19 +882,23 @@ async function checkRequest(id, abandon) {
     await readResult(current);
     if (fBusy || clearing || !pendIds().includes(id)) return;
   }
-  if (abandon && !confirm("不等 " + id + " 的确认了？如果已经派出去，那边会照样做完；之后派的是新活。")) return;
-  if (legacy.has(id)) {
-    migratePending();
-    if (legacy.has(id)) return formError(storageErr, id);
+  const record = pendingRecord(id);
+  if (!canCheck(record)) {
+    if (abandon) {
+      if (legacy.has(id)) migratePending();
+      if (legacy.has(id) || !pendPut(id, null)) return formError(storageErr);
+      memory.delete(id);
+      resolved.set(id, "abandoned");
+    }
+    return showPend();
   }
-  const h = pendRecords()[id]?.h;
+  if (abandon && !confirm("不等 " + id + " 的确认了？如果已经派出去，那边会照样做完；之后派的是新活。")) return;
   fBusy = true; notes.set(id, abandon ? "正在放弃确认…" : "正在确认…"); showPend();
   try {
-    const r = await post("/api/requests/" + encodeURIComponent(id) + (abandon ? "/abandon" : "/confirm"));
-    if (resolved.has(id)) return;
-    const state = abandon ? "abandoned" : r.state;
+    const r = await post("/api/requests/" + encodeURIComponent(id) + (abandon ? "/abandon" : "/confirm"), { install_id: record.install_id });
+    const state = r.state || (abandon && r.ok ? "abandoned" : "");
     if (["sent", "not_sent", "conflict", "abandoned"].includes(state)) {
-      await finishRequest(id, state, h);
+      await finishRequest(id, state, record, state === "conflict" ? undefined : r.pending_request_id);
       if (state === "conflict" && r.error && !resolved.has(id)) notes.set(id, r.error + "（点「放弃确认」继续）");
       if (state === "sent") toast("确认了，这个活已经派出去了");
     } else notes.set(id, "还确认不了：" + (r.error || "过一会儿再点「帮我确认」"));
@@ -1006,6 +1043,7 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (d.copy) return copy(d.copy);
+  if (d.act === "newTask") { needNew = false; showPend(); return; }
   if (d.confirm || d.abandon) return checkRequest(d.confirm || d.abandon, !!d.abandon);
   try {
     if (["start", "reconnect", "cancel", "resume", "retest", "trytest", "resumeTest", "login"].includes(d.act)) return pairAction(t, d);

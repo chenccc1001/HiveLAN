@@ -33,7 +33,8 @@ class Server {
   confirms = [];
   abandons = [];
   jobs = [];
-  status = {};
+  status = { install_id: "demo-install" };
+  issued = 0;
   leaves = [];
   pair = { active: false };
   unexpected = [];
@@ -80,6 +81,9 @@ class Server {
         this.status.next_action = { kind: "setup" };
         this.pair = { active: true, sid: "B", target_id: q.target_id, say: "新邀请 B", expires: new Date(Date.now() + 1800000) };
         return reply(this.pair);
+      case "POST /api/requests/new":
+        if (q.prefix !== "web") break;
+        return reply({ request_id: "web-demo-" + ++this.issued, install_id: this.status.install_id });
       case "POST /api/dispatch": {
         const id = q.request_id;
         if (!id?.startsWith("web-") || !q.prompt) break;
@@ -95,6 +99,10 @@ class Server {
     }
     const match = route.match(/^POST \/api\/requests\/([^/]+)\/(confirm|abandon)$/);
     if (match) {
+      if (!q.install_id || q.install_id !== this.status.install_id) {
+        this.unexpected.push("缺安装身份");
+        return reply({}, 409);
+      }
       const [, id, action] = match;
       const rec = this.records.get(id) || { state: "not_sent" };
       this.records.set(id, rec);
@@ -145,6 +153,16 @@ function storage(data, notify = () => {}) {
 
 function browser(t) {
   const server = new Server(), local = new Map(), tabs = [], queue = [];
+  // 老版本 Node 没有 Web Locks，测试只用同一把排他锁。
+  let released = Promise.resolve();
+  const locks = globalThis.navigator?.locks || {
+    request(name, fn) {
+      assert.equal(name, pending);
+      const result = released.then(fn);
+      released = result.catch(() => {});
+      return result;
+    },
+  };
   t.after(() => assert.deepEqual(server.unexpected, []));
 
   // 写入立即可见，storage 事件稍后只发给其他页面。可在两者之间点击旧卡片。
@@ -177,7 +195,7 @@ function browser(t) {
       const target = { closest: () => target, dataset };
       return document.emit("click", { target });
     }
-    const tab = { ...events(), nodes, document, navigator: {}, location: { hash: "" }, TextEncoder,
+    const tab = { ...events(), nodes, document, navigator: { locks }, location: { hash: "" }, TextEncoder,
       sessionStorage: storage(session), fetch: server.fetch.bind(server), confirm: () => true,
       ResizeObserver: class { observe() {} }, setTimeout() {}, clearTimeout() {},
       setInterval(fn) { timers.push(fn); },
@@ -279,9 +297,15 @@ test("对照 浏览器无记录时能从后台找回待确认任务", async t =>
   server.records.set(r1, { job: { id: "job-first", request: { prompt: "整理示例" } } });
   const a = await open();
   assert.equal(a.nodes.fsubmit.hidden, true);
+  a.nodes.prompt.value = "保留这份草稿";
   await a.click("pendCheck");
   await a.poll();
   assert.deepEqual(server.confirms, [r1]);
+  assert.equal(a.nodes.fsubmit.hidden, true);
+  await a.nodes.f.emit("submit", { preventDefault() {} });
+  assert.deepEqual(server.dispatches, []);
+  await a.action("newTask", "pend");
+  assert.equal(a.nodes.prompt.value, "保留这份草稿");
   assert.equal(a.nodes.pend.hidden, true);
   assert.equal(a.nodes.fsubmit.hidden, false);
 });
@@ -318,7 +342,7 @@ test("409 替换临时编号，重新打开后只确认原编号", async t => {
 
 async function conflictCard(t) {
   const { open, server, local, deliver } = browser(t);
-  local.set(pending, JSON.stringify({ [r1]: { h: "a" }, [r2]: { h: "b" } }));
+  local.set(pending, JSON.stringify({ [r1]: { h: "a", install_id: "demo-install" }, [r2]: { h: "b", install_id: "demo-install" } }));
   server.records.set(r1, { outcome: "conflict" });
   server.records.set(r2, {});
   const a = await open(), b = await open();
@@ -635,4 +659,156 @@ test("移除帮手带上页面看到的换绑编号", async t => {
   const a = await open();
   await a.action("removeHelper", "groupList");
   assert.deepEqual(server.leaves, [{ path: "/api/helpers/remove", body: { id: helper.id, sid: "old", candidate_sid: "new" } }]);
+});
+
+// 第十三轮审查附录 C 的五个交错场景。
+test("清存储后确认", async t => {
+  const { open, server, local } = browser(t), a = await open();
+  a.nodes.prompt.value = "整理示例";
+  await a.click("fsubmit");
+  local.delete(pending);
+  await a.poll();
+  await a.click("pendCheck");
+  await a.poll();
+  await a.click("fsubmit");
+  assert.equal(server.dispatches.length, 1);
+});
+
+test("确认后放弃先回", async t => {
+  const { open, server, deliver } = browser(t), a = await open(), b = await open();
+  a.nodes.prompt.value = "整理示例";
+  await a.click("fsubmit");
+  await deliver();
+  const fetch = a.fetch, g = gate();
+  a.fetch = async (...x) => {
+    const r = await fetch(...x);
+    if (x[0].endsWith("/confirm")) await g.wait;
+    return r;
+  };
+  const confirmation = a.click("pendCheck");
+  await tick();
+  await b.click("fdiscard");
+  await deliver();
+  g.release();
+  await confirmation;
+  await a.poll();
+  await a.click("fsubmit");
+  assert.equal(server.dispatches.length, 1);
+});
+
+test("409 正文中断", async t => {
+  const { open, server, deliver } = browser(t), a = await open(), b = await open();
+  server.pendingId = r1;
+  const fetch = a.fetch;
+  a.fetch = async (...x) => {
+    const r = await fetch(...x);
+    if (r.status === 409) r.json = async () => { throw Error("正文中断"); };
+    return r;
+  };
+  a.nodes.prompt.value = b.nodes.prompt.value = "整理示例";
+  await a.click("fsubmit");
+  await deliver();
+  assert.doesNotMatch(b.nodes.ferr.textContent, /没有派出去/);
+  assert.equal(b.nodes.fsubmit.hidden, true);
+});
+
+test("正在解除", async t => {
+  const a = await browser(t).open(), fetch = a.fetch;
+  a.fetch = async (...x) => x[0] === "/api/status"
+    ? reply({ role: "helper", net: { state: "running" }, main_id: helper.id,
+      bind: "unpairing", unpairing: true, computers: [helper] }) : fetch(...x);
+  await a.poll();
+  assert.doesNotMatch(a.nodes.right.innerHTML, /直接对 AI/);
+});
+
+test("等待期间配额耗尽", async t => {
+  const { open, server } = browser(t), a = await open();
+  a.nodes.prompt.value = "整理示例";
+  await a.click("fsubmit");
+  a.localStorage.full = true;
+  await a.click("pendCheck");
+  await a.poll();
+  assert.equal(server.records.get(server.dispatches[0]).state, "sent");
+  assert.equal(a.nodes.prompt.value, "");
+  assert.equal(a.nodes.pend.hidden, true);
+  assert.match(a.nodes.ferr.textContent, /同步/);
+});
+
+for (const status of ["wrong", "failed", "saving"]) {
+  test("试跑带警告仍能刷新 " + status, async t => {
+    const { open, server } = browser(t);
+    const a = await open();
+    server.pair = { active: true, sid: "A", paired: helper, attempt: 1,
+      test: { status, agent: "codex", warning: "执行提示",
+        ...(status === "saving" ? { save_warning: "正在重试保存", execution_status: "failed" } : {}) } };
+    await a.poll();
+    const panel = a.nodes.right.innerHTML;
+    assert.match(panel, /执行提示/);
+    if (status === "saving") {
+      assert.match(panel, /正在重试保存/);
+      assert.match(panel, /失败/);
+      assert.doesNotMatch(panel, /data-act="retest"/);
+    } else assert.match(panel, /data-act="retest"/);
+  });
+}
+
+for (const install_id of [undefined, "previous-install"]) {
+  test(install_id ? "重装后只核对旧编号" : "旧记录没有安装身份时只核对", async t => {
+    const { open, server, local } = browser(t);
+    local.set(pending, JSON.stringify({ [r1]: { install_id, h: "demo" } }));
+    const a = await open();
+    assert.match(a.notice(), /最近的活/);
+    assert.doesNotMatch(a.notice(), /data-confirm/);
+    await a.document.emit("click", { target: { closest: () => ({ dataset: { abandon: r1 } }) } });
+    assert.deepEqual(server.confirms, []);
+    assert.deepEqual(server.abandons, []);
+    assert.deepEqual(JSON.parse(local.get(pending)), {});
+  });
+}
+
+test("取号与保存早于派活，409 正文中断后通过临时编号认领原任务", async t => {
+  const { open, server, local } = browser(t);
+  const a = await open(), fetch = a.fetch;
+  server.pendingId = r1;
+  let saved;
+  a.fetch = async (url, opt) => {
+    if (url === "/api/dispatch") {
+      const { request_id } = JSON.parse(opt.body);
+      saved = JSON.parse(local.get(pending))[request_id];
+      const response = await fetch(url, opt);
+      response.json = async () => { throw Error("正文中断"); };
+      return response;
+    }
+    if (url.endsWith("/confirm")) {
+      assert.equal(url, "/api/requests/" + server.dispatches[0] + "/confirm");
+      assert.equal(JSON.parse(opt.body).install_id, server.status.install_id);
+      server.records.get(r1).state = "sent";
+      return reply({ state: "sent", pending_request_id: r1 });
+    }
+    return fetch(url, opt);
+  };
+  a.nodes.prompt.value = "整理示例";
+  await a.click("fsubmit");
+  assert.equal(saved.install_id, server.status.install_id);
+  assert.ok(saved.h);
+  server.records.set(r1, {});
+  await a.poll();
+  await a.click("pendCheck");
+  await a.poll();
+  assert.equal(a.nodes.prompt.value, "");
+  assert.equal(a.nodes.pend.hidden, true);
+  assert.deepEqual(JSON.parse(local.get(pending)), {});
+  assert.equal(server.dispatches.length, 1);
+});
+
+test("放弃接口返回已派时清理原表单", async t => {
+  const { open, server } = browser(t);
+  const a = await open(), fetch = a.fetch;
+  a.nodes.prompt.value = "整理示例";
+  await a.click("fsubmit");
+  a.fetch = async (url, opt) => url.endsWith("/abandon") ? reply({ ok: true, state: "sent" }) : fetch(url, opt);
+  await a.click("fdiscard");
+  await a.click("fsubmit");
+  assert.equal(a.nodes.prompt.value, "");
+  assert.equal(server.dispatches.length, 1);
 });

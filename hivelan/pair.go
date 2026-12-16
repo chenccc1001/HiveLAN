@@ -1927,10 +1927,10 @@ func broadcastAddrs() []net.IP {
 // 登录状态查不出来（unknown）时不自动派，由用户在网页上点「用它试跑看看」。
 func (d *Daemon) autoTest(ctx context.Context, rec *PairRecord) {
 	if rec.TestAttempt != 0 {
-		// 派到一半后台重启了（没有活的编号、也没有失败原因）：过一分钟用同一个编号补派，不会派两遍
+		// 派到一半后台重启了（没有活的编号、也没有失败原因）：过一分钟确认原编号
 		if rec.TestID == "" && rec.TestErr == "" && time.Since(rec.TestAt) > time.Minute && rec.TestAgent != "" {
 			if _, err := d.startPairTest(ctx, rec.SID, rec.TestAttempt, rec.TestAgent); err != nil {
-				log.Printf("补派试跑没成功：%v", err)
+				log.Printf("确认试跑没成功：%v", err)
 			}
 		}
 		return // 已经试过（成功、失败都由网页上的按钮决定要不要再试）
@@ -1963,8 +1963,14 @@ func (d *Daemon) startPairTest(ctx context.Context, sid string, after int, agent
 	if cur == nil || cur.PairedID == "" || cur.SID != sid {
 		return Job{}, errors.New("还没配对好（或者页面过期了：刷新一下）")
 	}
-	if cur.TestUnsure && cur.TestID == "" && cur.TestAgent != agent {
-		return Job{}, errors.New("上一次试跑可能已经在那台电脑上跑了（当时没收到回执）：先用同一个 AI 点「再试一次」确认，不会重复跑")
+	if cur.TestAttempt != after {
+		return Job{}, errors.New("试跑进度已更新，请刷新页面")
+	}
+	if cur.TestUnsure && cur.TestID == "" {
+		if cur.TestAgent != agent {
+			return Job{}, errors.New("请先确认上次试跑")
+		}
+		return d.confirmPairTest(ctx, cur)
 	}
 	if cur.TestID != "" {
 		j, err := d.job(ctx, cur.PairedID, cur.TestID)
@@ -1975,38 +1981,29 @@ func (d *Daemon) startPairTest(ctx context.Context, sid string, after int, agent
 			return j, nil // 上一次还在跑
 		}
 	}
-	var rec PairRecord
-	wasUnsure := false
+	rec := *cur
+	if rec.TestRequest == "" || rec.TestID != "" || rec.TestAgent != agent {
+		id, err := d.issueRequest("pairtest")
+		if err != nil {
+			return Job{}, err
+		}
+		rec.TestRequest = id
+		rec.TestAttempt++
+	}
 	err := d.cfg.update(func(c *ConfigData) error {
-		if c.Pair == nil || c.Pair.PairedID == "" || c.Pair.SID != sid {
-			return errors.New("还没配对好")
-		}
 		p := c.Pair
-		if p.TestAttempt == after {
-			// 上一次已经有结果，或换了 AI：开新的一次；上一次没派出去：沿用同一个编号再派（对方认得出是同一个活）
-			if p.TestAttempt == 0 || p.TestID != "" || p.TestAgent != agent {
-				p.TestAttempt++
-				p.TestRequest = "pairtest-" + d.requestEpoch + "-" + randHex(8)
-				p.TestID, p.TestPassed, p.TestWarn, p.TestResult = "", false, "", ""
-			}
-			p.TestAgent, p.TestErr, p.TestAt = agent, "", time.Now()
+		if p == nil || p.PairedID != cur.PairedID || p.SID != sid || p.TestAttempt != after {
+			return errors.New("试跑进度已更新，请刷新页面")
 		}
+		p.TestRequest, p.TestAttempt = rec.TestRequest, rec.TestAttempt
+		p.TestID, p.TestPassed, p.TestWarn, p.TestResult = "", false, "", ""
+		// 派出前先保存编号，重启后只确认这一次。
+		p.TestAgent, p.TestErr, p.TestAt, p.TestUnsure = agent, "", time.Now(), true
 		rec = *p
-		if p.TestID == "" {
-			// 发出去之前就先记成"说不准"：万一发到一半这台重启了，回来也只能用同一个编号追认，不能换 AI
-			wasUnsure = p.TestUnsure
-			p.TestUnsure = true
-		}
 		return nil
 	})
 	if err != nil {
-		return Job{}, err // 记不下来就不发
-	}
-	if rec.TestID != "" {
-		return d.job(ctx, rec.PairedID, rec.TestID) // 别人刚派过
-	}
-	if rec.TestRequest == "" {
-		rec.TestRequest = fmt.Sprintf("pairtest-%s-%d", rec.SID, rec.TestAttempt)
+		return Job{}, err
 	}
 	j, err := d.dispatch(ctx, DispatchRequest{Computer: rec.PairedID, JobRequest: JobRequest{Agent: rec.TestAgent,
 		Prompt: pairPrompt, RequestID: rec.TestRequest}})
@@ -2014,8 +2011,10 @@ func (d *Daemon) startPairTest(ctx context.Context, sid string, after int, agent
 		_ = d.cfg.update(func(c *ConfigData) error { // 记下原因：网页显示出来，并给"再试一次"
 			if c.Pair != nil && c.Pair.SID == rec.SID && c.Pair.TestAttempt == rec.TestAttempt && c.Pair.TestID == "" {
 				c.Pair.TestErr = truncate(strings.TrimSuffix(err.Error(), errMaybeSent.Error()), 300)
-				// 不知道对方收没收到：只能用同一个编号追认。一旦说不准，之后的普通失败（比如暂时离线）也不能解除
-				c.Pair.TestUnsure = wasUnsure || errors.Is(err, errMaybeSent) // 对方明确没收到：恢复成发之前的状态
+				c.Pair.TestUnsure = errors.Is(err, errMaybeSent)
+				if errors.Is(err, errVoided) {
+					c.Pair.TestRequest = ""
+				}
 			}
 			return nil
 		})
@@ -2025,6 +2024,41 @@ func (d *Daemon) startPairTest(ctx context.Context, sid string, after int, agent
 		if c.Pair != nil && c.Pair.SID == rec.SID && c.Pair.TestAttempt == rec.TestAttempt {
 			c.Pair.TestID, c.Pair.TestUnsure = j.ID, false
 		}
+		return nil
+	})
+	return j, err
+}
+
+// 确认只查原编号。确认结果写回前再核对邀请，不能影响刚配对的新电脑。
+func (d *Daemon) confirmPairTest(ctx context.Context, cur *PairRecord) (Job, error) {
+	id := cur.TestRequest
+	if id == "" { // 早期版本按邀请编号和次数生成
+		id = fmt.Sprintf("pairtest-%s-%d", cur.SID, cur.TestAttempt)
+	}
+	out, err := d.confirmRequest(ctx, id)
+	if err != nil {
+		return Job{}, err
+	}
+	j, _ := out["job"].(Job)
+	err = d.cfg.update(func(c *ConfigData) error {
+		p := c.Pair
+		if p == nil || p.SID != cur.SID || p.PairedID != cur.PairedID || p.TestAttempt != cur.TestAttempt || !p.TestUnsure {
+			return errors.New("试跑进度已更新，请刷新页面")
+		}
+		switch {
+		case out["state"] == "sent" && j.ID != "":
+			p.TestID, p.TestErr = j.ID, ""
+		case out["state"] == "not_sent":
+			p.TestRequest, p.TestErr = "", "上次没有派出去，可以重新试跑。"
+		default:
+			p.TestErr, _ = out["error"].(string)
+			if p.TestErr == "" {
+				p.TestErr = "暂时查不到，请核对「最近的活」。"
+			}
+			return nil
+		}
+		p.TestUnsure = false
+		p.TestAttempt++ // 旧页面再次点「确认」不能变成新派活
 		return nil
 	})
 	return j, err
