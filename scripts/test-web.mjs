@@ -242,6 +242,34 @@ function browser(t) {
   return { server, local, open, deliver };
 }
 
+test("7、8 台帮手的第二圈紧邻第一圈两格，8 台时中心对称", async t => {
+  const tab = await browser(t).open();
+  for (const count of [7, 8]) {
+    const points = tab.hiveLayout(count, 640, false);
+    const first = points.slice(1, 7), outer = points.slice(7);
+    assert.equal(outer.length, count - 6);
+    assert.ok(outer.some(([x, y]) => x > 0 && y < 0));
+    for (const [x, y] of outer) {
+      // 还原画面纵横比，以蜂王到第一圈的中心距为相邻距离上限。
+      const adjacent = first.filter(([u, v]) =>
+        Math.hypot(x - u, (y - v) * 2 / Math.sqrt(3)) <= first[0][0]);
+      assert.equal(adjacent.length, 2);
+    }
+    if (count === 8) {
+      assert.equal(outer[0][0], -outer[1][0]);
+      assert.equal(outer[0][1], -outer[1][1]);
+    }
+  }
+});
+
+test("宽屏单台帮手与蜂王的左右外边界关于容器中线对称", async t => {
+  const { nodes } = await browser(t).open();
+  const slots = [...nodes.cells.innerHTML.matchAll(/left:calc\(50% \+ ([-\d.]+)px\);top:[^;]+;width:([\d.]+)px/g)];
+  assert.equal(slots.length, 2);
+  const left = Number(slots[0][1]), right = Number(slots[1][1]) + Number(slots[1][2]);
+  assert.ok(Math.abs(left + right) < .01);
+});
+
 async function confirmedElsewhere(t, edit = false) {
   const { open, server, deliver } = browser(t);
   const a = await open(), b = await open();

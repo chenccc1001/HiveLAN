@@ -320,6 +320,8 @@ function hiveCell(c, queen, pending, shortName) {
 
 // 第二圈从正上方开始等分。8 格和 10 格时成对留空，避免取整破坏镜像对称。
 function outerSlot(n, i) {
+  // 右上、左下的边中点各与第一圈两格相邻。
+  if (n <= 2) return [11, 5][i];
   if (n === 8) return [1, 2, 4, 5, 7, 8, 10, 11][i];
   if (n === 10) return i < 5 ? i + 1 : i + 2;
   return (9 + Math.round(i * 12 / n)) % 12;
@@ -379,6 +381,10 @@ function renderTopo() {
   const visible = narrow ? Math.min(workers.length, 6) : workers.length;
   const points = hiveLayout(visible, box.clientWidth - 16, narrow);
   const aspect = 2 / Math.sqrt(3);
+  // 宽屏单台帮手时，按两格的外边界整体居中。
+  const centerX = !narrow && visible === 1
+    ? (Math.min(...points.map(([x, , size]) => x - size / 2)) +
+       Math.max(...points.map(([x, , size]) => x + size / 2))) / 2 : 0;
   const above = Math.max(...points.map(([, y, size]) => size / 2 - y));
   const below = Math.max(...points.map(([, y, size]) => size / 2 + y));
   stage.style.height = (above + below) * aspect + "px";
@@ -386,7 +392,7 @@ function renderTopo() {
   const nodes = [hiveCell(main, true, role === "helper" && !main, label(main)),
     ...workers.map(c => hiveCell(c, false, pending(c), label(c)))];
   const cells = html`${markDefs}${points.map(([x, y, size], i) =>
-    html`<div class="slot" style="left:calc(50% + ${x - size / 2}px);top:${(y + above - size / 2) * aspect}px;width:${size}px;height:${size * aspect}px">${nodes[i]}</div>`)}`;
+    html`<div class="slot" style="left:calc(50% + ${x - centerX - size / 2}px);top:${(y + above - size / 2) * aspect}px;width:${size}px;height:${size * aspect}px">${nodes[i]}</div>`)}`;
   const extra = nodes.slice(points.length);
   if (extra.length) $("outerCells").style.setProperty("--worker-width", points[1][2] + "px");
   $("moreWorkers").hidden = !extra.length;
