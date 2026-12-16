@@ -100,7 +100,7 @@
   .slot { position:absolute }
   #moreWorkers { margin:0 var(--pad); text-align:center }
   #outerCells { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s2); padding:var(--s2) 0 }
-  #outerCells .node { position:relative; height:auto; aspect-ratio:0.866 }
+  #outerCells .node { position:relative; justify-self:center; max-width:var(--worker-width); height:auto; aspect-ratio:0.866 }
   .node {
     --base:var(--surface-raised); --edge:var(--outline);
     display:flex; align-items:center; justify-content:center; flex-direction:column;

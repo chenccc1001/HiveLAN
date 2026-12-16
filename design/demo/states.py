@@ -159,27 +159,40 @@ def generate(name, data):
 
 
 def check_layout(page, name, count):
-    # 用浏览器实测的中心点反推六边形轴坐标，能发现缩放、错行、重叠和跳圈。
     box = page.locator("#topo").bounding_box()
     queen = page.locator("#cells .queen").bounding_box()
-    assert abs(queen["x"] + queen["width"]/2 - box["x"] - box["width"]/2) <= 2, name
     cells = page.locator("#cells .node:not(.queen)").evaluate_all(
         "nodes => nodes.map(n => n.getBoundingClientRect().toJSON())")
-    assert abs(queen["y"] + queen["height"]/2 - box["y"] - box["height"]/2) <= 7, name
-    slots = []
+    assert len(cells) == count, name
+    assert abs(queen["width"] - min(192, (box["width"] - 16) / 3)) < 1, name
+    cx, cy = queen["x"] + queen["width"]/2, queen["y"] + queen["height"]/2
+    assert abs(cx - box["x"] - box["width"]/2) <= 2, name
+    assert abs(cy - box["y"] - box["height"]/2) <= 7, name
+    centers = [(0, 0, queen["width"])]
     for cell in cells:
-        for dim in ("width", "height"):
-            assert abs(cell[dim] - queen[dim]) <= 1, (name, dim, cell)
-        r = (cell["y"] - queen["y"]) / (.75 * queen["height"])
-        q = (cell["x"] - queen["x"]) / queen["width"] - r/2
-        assert abs(q - round(q)) < .04 and abs(r - round(r)) < .04, (name, q, r)
-        assert box["x"] <= cell["x"] and cell["x"] + cell["width"] <= box["x"] + box["width"], name
-        slots.append((round(q), round(r)))
-    assert len(set(slots)) == count, name
-    assert slots[:6] == [(1,-1), (1,0), (0,1), (-1,1), (-1,0), (0,-1)][:count], name
-    for i, (q, r) in enumerate(slots, 1):
-        radius = max(abs(q), abs(r), abs(q+r))
-        assert 3*radius*(radius-1) < i <= 3*radius*(radius+1), (name, i, radius)
+        w = cell["width"]
+        assert 0 < w <= queen["width"] * .8 and abs(w - cells[0]["width"]) < 1, name
+        assert abs(cell["height"] - w * 2 / 3**.5) < 1, name
+        assert box["x"] <= cell["x"] and cell["x"] + w <= box["x"] + box["width"], name
+        assert box["y"] <= cell["y"] and cell["bottom"] <= box["y"] + box["height"], name
+        x, y = cell["x"] + w/2 - cx, cell["y"] + cell["height"]/2 - cy
+        # 沿正六边形的三条边法线投影，至少有一个方向留出间隙。
+        for u, v, width in centers:
+            dx, dy = abs(x-u), abs(y-v)
+            assert max(dx, (dx + dy * 3**.5)/2) > (w + width)/2 + 1, (name, x, y, u, v)
+        centers.append((x, y, w))
+    for ring in (centers[1:7], centers[7:]):
+        if not ring:
+            continue
+        if len(ring) == 1:
+            assert ring[0][0] > 0 and abs(ring[0][1]) < 1, name
+        if len(ring) == 2:
+            assert all(abs(y) < 1 for x, y, w in ring), name
+        if len(ring) in (2, 3, 4, 6):
+            assert abs(sum(x for x, y, w in ring)) < 1 and abs(sum(y for x, y, w in ring)) < 1, name
+        # 外圈可能同时占据边中点与顶角，用六边形轴坐标判断是否同圈。
+        radii = [max(abs(x) + abs(y)/3**.5, 2*abs(y)/3**.5) for x, y, w in ring]
+        assert max(radii) - min(radii) < 1, name
 
 
 # 等待中的步骤不需要主按钮。反向断言可发现「等待确认」误出清理入口。
