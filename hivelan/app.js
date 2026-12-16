@@ -319,23 +319,31 @@ function hiveCell(c, queen, pending, shortName) {
   </div>`;
 }
 
-// 每圈从右上角开始，沿六条边顺时针走，已有格子的轴坐标不随数量变化。
-function hiveLayout(count) {
-  const points = [[0, 0]];
-  const steps = [[0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1], [1, 0]];
-  let radius = 0;
-  while (points.length <= count) {
-    radius++;
-    let q = radius, r = -radius;
-    for (const [dq, dr] of steps) {
-      for (let i = 0; i < radius && points.length <= count; i++) {
-        points.push([q + r / 2, r * .75]);
-        q += dq;
-        r += dr;
-      }
+// 从正右方起，按每圈实际台数等分六条边，取最近的格位。四台用两对斜角。
+function hiveLayout(count, available) {
+  const queen = Math.min(192, available / 3);
+  let rings = 1;
+  while (3 * rings * (rings + 1) < count) rings++;
+  const gap = Math.min(queen * .05, (available - queen) / (12 * rings));
+  // 工蜂很小时，第二圈边中点会靠近蜂王的尖角，给外圈预留额外距离。
+  const pitch = (available - queen) / (2 * rings);
+  const clearance = pitch < queen / 4 ? queen / 6 : 0;
+  const worker = Math.min(queen * .76, pitch - clearance / rings - gap);
+  const points = [[0, 0, queen]];
+  const corners = [[1,0], [.5,.75], [-.5,.75], [-1,0], [-.5,-.75], [.5,-.75]];
+  for (let ring = 1; count > 0; ring++) {
+    const n = Math.min(count, 6 * ring);
+    // 每圈半径都补上蜂王比工蜂宽出的半格，边上的格子等距排列。
+    const radius = (queen - worker) / 2 + ring * (worker + gap) + (ring > 1 ? clearance : 0);
+    for (let i = 0; i < n; i++) {
+      const slot = n === 4 ? [1, 2, 4, 5][i] * ring : Math.round(i * 6 * ring / n);
+      const side = Math.floor(slot / ring), t = slot / ring - side;
+      const [x, y] = corners[side], [u, v] = corners[(side + 1) % 6];
+      points.push([(x + (u - x) * t) * radius, (y + (v - y) * t) * radius, worker]);
     }
+    count -= n;
   }
-  return { points, radius };
+  return points;
 }
 
 function renderTopo() {
@@ -360,18 +368,17 @@ function renderTopo() {
 
   // 窄屏只画第一圈，外圈放进原生折叠区，刷新时保留展开状态。
   const visible = box.clientWidth <= 576 ? Math.min(workers.length, 6) : workers.length;
-  const { points, radius } = hiveLayout(visible);
-  const columns = 2 * radius + 1;
-  const width = Math.min(192, (box.clientWidth - 16) / columns);
-  const height = width * 2 / Math.sqrt(3);
-  stage.style.width = columns * width + "px";
-  stage.style.height = (1.5 * radius + 1) * height + "px";
+  const points = hiveLayout(visible, box.clientWidth - 16);
+  const aspect = 2 / Math.sqrt(3);
+  const halfHeight = Math.max(...points.map(([, y, size]) => Math.abs(y) + size / 2));
+  stage.style.height = 2 * halfHeight * aspect + "px";
   const label = computerLabels();
   const nodes = [hiveCell(main, true, role === "helper" && !main, label(main)),
     ...workers.map(c => hiveCell(c, false, pending(c), label(c)))];
-  const cells = html`${markDefs}${points.map(([x, y], i) =>
-    html`<div class="slot" style="left:${(x + radius) * width}px;top:${(y + radius * .75) * height}px;width:${width}px;height:${height}px">${nodes[i]}</div>`)}`;
+  const cells = html`${markDefs}${points.map(([x, y, size], i) =>
+    html`<div class="slot" style="left:calc(50% + ${x - size / 2}px);top:${(y + halfHeight - size / 2) * aspect}px;width:${size}px;height:${size * aspect}px">${nodes[i]}</div>`)}`;
   const extra = nodes.slice(points.length);
+  if (extra.length) $("outerCells").style.setProperty("--worker-width", points[1][2] + "px");
   $("moreWorkers").hidden = !extra.length;
   $("moreCount").textContent = `还有 ${extra.length} 台`;
   for (const [target, view] of [[stage, cells], [$("outerCells"), html`${extra}`]]) {
