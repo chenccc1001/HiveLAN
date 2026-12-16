@@ -39,7 +39,21 @@ JOBS = [
      "result": "发现 1 处问题：第 42 行把空字符串当成了 0。其余逻辑没问题。"},
 ]
 
+# 蜂王由 CPU 决定水位，四只工蜂依次为空、30%、70%、满格。
+QUEEN = pc("QUEEN001", "指挥电脑", "macOS 26", 10, 5, 32, 35, agents(), self=True)
+QUEEN["info"].update(running=1, max_jobs=4)
+FULL_QUEEN = dict(QUEEN, info=dict(QUEEN["info"], load1=9.5))
+WORKERS = [
+    pc("WORKER0" + str(i), name, "macOS 26", 10, load, 16, 40, agents())
+    for i, (name, load) in enumerate([("书房电脑", 0), ("客厅电脑", 3), ("工作电脑", 7), ("笔记本", 2)])
+]
+WORKERS[1]["info"].update(running=1, max_jobs=4)
+WORKERS[2]["info"].update(running=1)
+WORKERS[3]["info"].update(running=1, max_jobs=1)
+
 SCENES = {
+    "load-full": dict(status=status([FULL_QUEEN, *WORKERS], WORKERS), jobs=[], pair={"active": False}),
+    "load": dict(status=status([QUEEN, *WORKERS], WORKERS), jobs=[], pair={"active": False}),
     # 第一次打开：只有一个大按钮
     "start": dict(status=status([MAIN], []), jobs=[], pair={"active": False}),
     # 加第二台：第 3 步，替那台登录 Codex，显示验证码
