@@ -24,7 +24,7 @@ cmd_login() {
         offline) die "连不上工蜂 $name，请检查它是否在线。" ;;
     esac
 
-    say "请先在 ChatGPT 安全设置里开启设备码登录。工作区账号请联系管理员开启。"
+    say "请先用浏览器打开 https://chatgpt.com/settings/security ，在“应用安全”里打开“为 Codex 启用设备代码登录”（App 里没有这个开关）。工作区账号请联系管理员开启。"
     started=$SECONDS
     info=$(remote_hive "$name" codex-login-start) || die "工蜂 $name 未能开始登录，请稍后重试。"
     [ "$info" != busy ] || die "工蜂 $name 正在等待授权，请完成上一次登录或等验证码过期。"
