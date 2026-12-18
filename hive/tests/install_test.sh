@@ -33,6 +33,7 @@ cat >hive/bin/hive <<'STUB'
 #!/bin/bash
 set -u
 case "$1" in
+    help) [ -s "$(dirname "$0")/../lib/common.sh" ] ;;
     init)
         cd "$HOME/.hive" || exit 1
         if [ ! -e config ]; then
@@ -119,7 +120,9 @@ command_line="'$entry' status"
 [ ! -e "$HOME/.codex" ] && [ ! -e "$HOME/.ssh" ] || die "不应触碰默认设置"
 printf 'KEEP=yes\n' >>"$root/config" || die "模拟用户设置"
 cp "$root/config" "$work/before" || die "备份设置"
+touch "$root/lib/legacy.sh" || die "模拟旧模块"
 run_install || die "重复安装"
+[ ! -e "$root/lib/legacy.sh" ] || die "蜂王升级后保留了旧模块"
 cmp "$work/before" "$root/config" || die "重复安装改动了设置"
 (
     source "$root/config" &&

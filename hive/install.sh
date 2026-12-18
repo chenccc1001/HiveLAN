@@ -98,13 +98,9 @@ WRAPPER
 
 mkdir -p "$root" && chmod 700 "$root" &&
     printf '%s\n' "$rule" >"$marker" || die "无法创建蜂王目录。"
-for dir in bin lib; do
-    [ ! -L "$root/$dir" ] && mkdir -p "$root/$dir" || die "无法创建 $dir。"
-    for file in "$src/$dir/"*; do
-        [ -f "$file" ] && install -m 700 "$file" "$root/$dir/" || die "无法安装 $dir。"
-    done
-done
-install -m 600 "$src/VERSION" "$src/MAIN.md" "$root/" || die "无法保存版本和教程。"
+(set -o pipefail; COPYFILE_DISABLE=1 tar -C "$src" -cf - bin/hive lib VERSION | hive_stage "$root") ||
+    die "无法安装蜂王程序。"
+install -m 600 "$src/MAIN.md" "$root/" || die "无法保存教程。"
 "$root/bin/hive" init || die "蜂王初始化失败。"
 config=$root/config
 [ -f "$config" ] || die "初始化没有生成设置文件。"

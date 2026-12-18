@@ -210,12 +210,11 @@ _enroll_ssh_config() {
 
 _enroll_copy() (
     set -o pipefail
-    COPYFILE_DISABLE=1 tar -C "$HIVE_ROOT" -cf - bin lib VERSION |
-        hive_ssh_stdin "$1" '
-            umask 077
-            cd "$HOME/.hive" && [ "$(cat role)" = worker ] &&
-                tar -xf - && chmod 700 bin/hive
-        '
+    local script
+    script="$(declare -f hive_stage)"'
+        [ "$(cat "$HOME/.hive/role")" = worker ] && hive_stage "$HOME/.hive"'
+    COPYFILE_DISABLE=1 tar -C "$HIVE_ROOT" -cf - bin/hive lib VERSION |
+        hive_ssh_stdin "$1" "/bin/bash -c $(shell_quote "$script")"
 )
 
 # 这段函数只在工蜂的 bash 中执行。加入时已经写入蜂王公钥。

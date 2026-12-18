@@ -9,7 +9,7 @@ export WORKER="$tmp/worker" HIVE_SSH_SHIM="$tmp/bin/ssh-shim" PATH="$tmp/bin:/us
 mkdir -p "$HOME" "$WORKER/.hive/bin" "$tmp/bin" "$CODEX_HOME" || exit 1
 export QUEEN="$HOME"
 mkdir -p "$HIVE_HOME/workers" "$WORKER/.hive/lib"
-cp "$root/bin/hive" "$WORKER/.hive/bin/" && cp "$root"/lib/{common,worker,worker_agents,depot}.sh "$WORKER/.hive/lib/" || exit 1
+cp "$root/bin/hive" "$WORKER/.hive/bin/" && cp "$root"/lib/*.sh "$WORKER/.hive/lib/" || exit 1
 source "$root/lib/common.sh" && source "$root/lib/agents.sh" || exit 1
 # 用测试小包替换固定的字节数与校验值，保留实际分派、解包和传输流程。
 sed -E 's/n=[0-9]+ sha=[0-9a-f]{64}/n=$TEST_N sha=$TEST_SHA/' "$root/lib/depot.sh" >"$WORKER/.hive/lib/depot.sh"

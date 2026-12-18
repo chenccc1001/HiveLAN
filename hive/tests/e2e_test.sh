@@ -226,7 +226,14 @@ done
     [ ! -e "$b/.hive/ssh_config" ] || fail "移除后未刷新连接配置"
 passed "remove a"
 echo 旧版 >"$b/.hive/VERSION" || exit 1
+echo 'exit 99' >"$b/.hive/lib/legacy.sh" || exit 1
+"$b/.hive/bin/hive" help >/dev/null || fail "入口加载了多余模块"
+mv "$q/lib/worker.sh" "$LAB/worker.sh" || exit 1
+if "$hive" update >"$LAB/update" 2>&1; then fail "缺少模块仍能更新"; fi
+[ -f "$b/.hive/lib/legacy.sh" ] && [ "$(cat "$b/.hive/VERSION")" = 旧版 ] || fail "损坏的包覆盖了工蜂程序"
+mv "$LAB/worker.sh" "$q/lib/worker.sh" || exit 1
 "$hive" update >"$LAB/update" || fail update
+[ ! -e "$b/.hive/lib/legacy.sh" ] || fail "工蜂升级后保留了旧模块"
 has "$LAB/update" "已更新工蜂 b"
 cmp "$q/VERSION" "$b/.hive/VERSION" && cmp "$q/lib/worker.sh" "$b/.hive/lib/worker.sh" &&
     [ ! -e "$a/.hive" ] && [ ! -e "$b/.hive/ssh_config" ] || fail "更新范围"

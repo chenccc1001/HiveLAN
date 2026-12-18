@@ -16,9 +16,8 @@ if [ "${1:-}" = _worker ]; then
     export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 fi
 source "$HIVE_ROOT/lib/common.sh" || exit 1
-for module in "$HIVE_ROOT"/lib/*.sh; do
-    [ "$module" = "$HIVE_ROOT/lib/common.sh" ] && continue
-    source "$module" || die "加载模块失败，请重新安装 hive。"
+for module in agents depot enroll orca worker worker_agents; do
+    source "$HIVE_ROOT/lib/$module.sh" || die "加载模块失败，请重新安装 hive。"
 done
 
 cmd_help() {

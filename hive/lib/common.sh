@@ -5,6 +5,32 @@ die()  { printf '出错了：%s\n' "$*" >&2; exit 1; }
 
 hive_home() { printf '%s\n' "${HIVE_HOME:-$HOME/.hive}"; }
 
+# 蜂王和工蜂共用。先在同一卷解包，确认新入口能加载完整模块，再切换。
+hive_stage() (
+    umask 077
+    cd "$1" || exit 1
+    [ ! -L lib ] && [ ! -L bin ] && [ ! -d bin/hive ] && [ ! -d VERSION ] || exit 1
+    local stage
+    stage=$(mktemp -d .upgrade.XXXXXXXX) || exit 1
+    trap 'find "$stage" -depth -delete' EXIT
+    tar -xf - -C "$stage" && [ -s "$stage/VERSION" ] &&
+        chmod 600 "$stage/VERSION" && chmod 700 "$stage/bin/hive" "$stage/lib" "$stage"/lib/*.sh &&
+        "$stage/bin/hive" help >/dev/null && mkdir -p bin || exit 1
+
+    if [ -d lib ]; then
+        # macOS 的 mv 不能覆盖非空目录。用系统自带的脚本桥调用 RENAME_SWAP，
+        # 旧目录换到暂存区，随暂存区一起清理。
+        /usr/bin/osascript -l JavaScript -e '
+            function run(args) {
+                ObjC.bindFunction("renamex_np", ["int", ["char *", "char *", "unsigned int"]])
+                if ($.renamex_np(args[0], "lib", 2) !== 0) throw Error("无法交换模块目录")
+            }' "$stage/lib" || exit 1
+    else
+        [ ! -e lib ] && mv "$stage/lib" lib || exit 1
+    fi
+    mv -f "$stage/bin/hive" bin/hive && mv -f "$stage/VERSION" VERSION
+)
+
 hive_alive() {
     [[ $1 =~ ^[1-9][0-9]*$ ]] && kill -0 "$1" 2>/dev/null
 }
