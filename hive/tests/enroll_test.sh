@@ -221,7 +221,28 @@ for name in a b; do
 done
 hive list >"$tmp/list" && contains "$tmp/list" '已登录' || fail "登录状态"
 hive status a >"$tmp/status" && contains "$tmp/status" '负载' || fail "负载"
-echo new >"$tmp/app/VERSION"
+# 逐段比较版本，拒绝无效值。自动更新失败仍能用原版本，下一次会重试。
+remote="$tmp/a/.hive"
+echo 0.10.0 >"$tmp/app/VERSION"
+echo 0.9.99 >"$remote/VERSION"
+hive add a >"$tmp/log" 2>&1 && cmp "$tmp/app/VERSION" "$remote/VERSION" || fail "重复添加未升级"
+touch "$remote/lib/legacy.sh"
+for version in 0.10.0 0.10.1 1.0.0 invalid; do
+    echo "$version" >"$remote/VERSION"
+    hive status a >"$tmp/log" 2>&1 && [ "$(cat "$remote/VERSION")" = "$version" ] &&
+        [ -f "$remote/lib/legacy.sh" ] || fail "不应更新 $version"
+done
+echo 0.10.1 >"$tmp/app/VERSION"
+echo 0.10.0 >"$remote/VERSION"
+mkdir "$HIVE_HOME/update-a.lock" && touch "$HIVE_HOME/update-a.lock/$$" || exit 1
+: >"$HIVE_HOME/connection.log"
+hive status a >"$tmp/log" 2>&1 && contains "$tmp/log" '已登录' || fail "更新失败阻断状态查询"
+absent "$tmp/log" '自动更新'
+contains "$HIVE_HOME/connection.log" '自动更新未完成'
+[ -e "$remote/lib/legacy.sh" ] || fail "并发更新未互斥"
+unlink "$HIVE_HOME/update-a.lock/$$" && rmdir "$HIVE_HOME/update-a.lock" || exit 1
+hive status a >"$tmp/log" 2>&1 && cmp "$tmp/app/VERSION" "$remote/VERSION" || fail "状态查询未重试更新"
+echo 0.10.2 >"$tmp/app/VERSION"
 hive update || fail "更新"
 for name in a b; do cmp "$tmp/app/VERSION" "$tmp/$name/.hive/VERSION" || fail "版本"; done
 say "通过：查找设备、连接失败撤回、重复认领、单向连接、状态和更新"

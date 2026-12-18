@@ -210,12 +210,53 @@ _enroll_ssh_config() {
 
 _enroll_copy() (
     set -o pipefail
-    local script
+    local script lock
+    lock="$(hive_home)/update-$1.lock"
+    hive_lock "$lock" || return 1
+    trap "hive_unlock $(shell_quote "$lock")" EXIT
     script="$(declare -f hive_stage)"'
         [ "$(cat "$HOME/.hive/role")" = worker ] && hive_stage "$HOME/.hive"'
     COPYFILE_DISABLE=1 tar -C "$HIVE_ROOT" -cf - bin/hive lib VERSION |
         hive_ssh_stdin "$1" "/bin/bash -c $(shell_quote "$script")"
 )
+
+# 远端内容只按三段十进制版本号比较，不作为 shell 表达式执行。
+_enroll_sync() (
+    local name=$1 current remote i pattern='^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$'
+    local -a queen worker
+    current=$(cat "$HIVE_ROOT/VERSION") && [[ $current =~ $pattern ]] || return 1
+    remote=$(hive_ssh "$name" '
+        cd "$HOME/.hive" && [ "$(cat role)" = worker ] || exit 1
+        if [ -s VERSION ]; then cat VERSION; fi
+    ') || return 1
+    if [ -z "$remote" ]; then
+        _enroll_copy "$name" || return 2
+        return 0
+    fi
+    [[ $remote =~ $pattern ]] || return 1
+    IFS=. read -r -a queen <<< "$current"
+    IFS=. read -r -a worker <<< "$remote"
+    for i in 0 1 2; do
+        (( 10#${queen[i]} < 10#${worker[i]} )) && return 0
+        if (( 10#${queen[i]} > 10#${worker[i]} )); then
+            _enroll_copy "$name" || return 1
+            return 0
+        fi
+    done
+    return 0
+)
+
+# 在第一次调用工蜂协议前完成检查。失败保留现有程序，仍尝试原操作。
+_enroll_auto_update() {
+    local log rc
+    [ -f "$(hive_home)/workers/$1.conf" ] || return 0
+    log="$(hive_home)/connection.log"
+    _enroll_sync "$1" >>"$log" 2>&1 && return 0
+    rc=$?
+    printf '%s 工蜂 %s 自动更新未完成。\n' "$(now_iso)" "$1" >>"$log"
+    # 首次安装失败时还没有可用的工蜂程序。
+    [ "$rc" != 2 ] || [ "${2:-}" != add ]
+}
 
 # 这段函数只在工蜂的 bash 中执行。加入时已经写入蜂王公钥。
 _enroll_remote_keys() {
@@ -321,7 +362,7 @@ _enroll_add() (
     _enroll_write_conf "$tmp/conf" && mv -f "$tmp/conf" "$conf" || die "保存工蜂资料失败。"
     _enroll_keys "$name" add || die "工蜂 $name 还没准备好，请确认它没睡眠，然后说“重试”。"
     trap "rm -rf $(shell_quote "$tmp")" EXIT
-    _enroll_copy "$name" || die "工蜂 $name 还没准备好，请确认它没睡眠，然后说“重试”。"
+    _enroll_auto_update "$name" add || die "工蜂 $name 还没准备好，请确认它没睡眠，然后说“重试”。"
     agents_install "$name" || {
         [ "$?" != 2 ] || exit 1
         die "工蜂 $name 还没准备好，请检查两台电脑的网络，再告诉我“重试”。"
@@ -341,6 +382,7 @@ _enroll_show() {
         say "$name  离线或无法连接  $OS/$ARCH"
         return 0
     fi
+    if [ "$mode" = status ]; then _enroll_auto_update "$name"; fi
     login=$(agents_status "$name") || login=
     case "$login" in
         logged_in) login=已登录 ;;

@@ -176,6 +176,8 @@ MOCK
 }
 
 enroll a arm64
+echo 0.0.0 >"$a/.hive/VERSION"
+echo 'exit 1' >"$a/.hive/lib/worker.sh"
 "$hive" login a >"$LAB/login" || fail "login a"
 has "$LAB/login" XXXX-XXXXX
 has "$LAB/login" '已登录'
@@ -183,6 +185,7 @@ has "$LAB/login" '工蜂 a'
 has "$LAB/login" 'worker-a@peer-a'
 has "$LAB/login" "$q/keys/queen_ed25519"
 [ -f "$a/.codex/authorized" ] && [ ! -e "$a/.hive/login/output" ] || fail "设备码登录"
+cmp "$q/VERSION" "$a/.hive/VERSION" || fail "登录前未更新"
 passed "login a"
 enroll b x86_64
 

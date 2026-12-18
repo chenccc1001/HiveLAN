@@ -34,6 +34,7 @@ cmd_login() {
     set -u
     local name=${1:-} info url code started status
     [ "$#" -eq 1 ] && valid_name "$name" || die "请告诉我要登录哪台工蜂。"
+    _enroll_auto_update "$name"
     case "$(agents_status "$name")" in
         logged_in) say "工蜂 $name 已登录，正在帮你接到 Orca。"; orca_hint "$name"; return ;;
         not_installed) die "工蜂 $name 还没安装 Codex，请先完成添加工蜂的步骤。" ;;

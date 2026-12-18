@@ -86,6 +86,7 @@ cmd_practice() (
     if [ ! -f "$home/practice-path" ]; then
         printf '%s\n' "$q" >"$home/practice-path" || die "没能记住蜂王的练习文件夹。"
     fi
+    _enroll_auto_update "$name"
     record="$q/.hive-orca-$name.txt"
     if [ ! -e "$record" ]; then
         w=$(hive_ssh "$name" 'mktemp -d "$HOME/工蜂练习.XXXXXX"') &&

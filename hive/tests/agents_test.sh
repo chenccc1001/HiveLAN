@@ -11,6 +11,10 @@ export QUEEN="$HOME"
 mkdir -p "$HIVE_HOME/workers" "$WORKER/.hive/lib"
 cp "$root/bin/hive" "$WORKER/.hive/bin/" && cp "$root"/lib/*.sh "$WORKER/.hive/lib/" || exit 1
 source "$root/lib/common.sh" && source "$root/lib/agents.sh" || exit 1
+HIVE_ROOT=$root
+source "$root/lib/enroll.sh" || exit 1
+echo worker >"$WORKER/.hive/role"
+cp "$root/VERSION" "$WORKER/.hive/" || exit 1
 # 用测试小包替换固定的字节数与校验值，保留实际分派、解包和传输流程。
 sed -E 's/n=[0-9]+ sha=[0-9a-f]{64}/n=$TEST_N sha=$TEST_SHA/' "$root/lib/depot.sh" >"$WORKER/.hive/lib/depot.sh"
 source "$WORKER/.hive/lib/depot.sh"

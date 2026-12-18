@@ -101,6 +101,8 @@ Host hive-<name>
 | `hive remove <name> [--force]` | 备份后删除工蜂上蜂王的授权行及工蜂的 `~/.hive`，更新蜂王记录。离线强制删除只清本机记录。项目和 Orca 记录另管 |
 | `hive update` | 只拷贝新版 HiveLAN 程序 |
 
+添加、登录、准备练习和查看负载时，蜂王会先检查工蜂版本。按主、次、补丁版本号逐段比较，仅当工蜂还没有版本记录或版本落后时自动同步。升级失败记在蜂王的 `connection.log` 中，仍尝试原操作。首次安装失败时添加无法继续。两端都在暂存目录中检查入口，然后整体替换 `lib/`，最后更新版本号。
+
 ## 6. 软件准备与传输
 
 - 蜂王从已装 Orca.app 的 `Contents/Resources/orcad-template/targets/darwin-<架构>/` 读 `.runtime-node` 和 `orcad.js` 中同一目标的固定记录。Intel 对应 x64。版本从归档名提取，可执行文件摘要必须相符。未知格式、冲突或缺失时停止，不猜版本。

@@ -76,6 +76,10 @@ HOME="$HOME/$1" /bin/zsh -fc "$2"
 SH
 chmod +x "$HIVE_SSH_SHIM" && mkdir "$HOME/a" "$HOME/b" || exit 1
 practice() { "$root/bin/hive" practice "$@"; }
+for A in a b; do
+    mkdir -p "$HOME/$A/.hive" || exit 1
+    echo worker >"$HOME/$A/.hive/role"
+done
 for args in 'a H' 'a H E relative'; do
     if practice $args 2>/dev/null; then fail "接受不完整参数"; fi
 done
@@ -83,6 +87,7 @@ if practice '' H E 2>/dev/null || practice a '' E 2>/dev/null || practice a H E 
     BAD=1 practice a H E 2>/dev/null; then fail "空值或相对路径通过"; fi
 for A in a b; do
     practice "$A" "ssh-$A" "env-$A" >out || fail "准备练习"
+    cmp "$root/VERSION" "$HOME/$A/.hive/VERSION" || fail "练习前未同步"
     Q=$(head -1 out); W=$(tail -1 out)
     [[ -f "$Q/入门指引.md" && -d $W && $W = "$HOME/$A/"* ]] || fail "目录不符"
     practice "$A" "ssh-$A" "env-$A" "$Q" >again && cmp out again || fail "重试丢目录"
