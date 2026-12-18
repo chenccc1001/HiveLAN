@@ -96,7 +96,8 @@ install_tools() {
     if [[ -n $marker ]]; then rm -f "$marker" && marker=''; fi
     if [[ -n $label ]]; then admin softwareupdate -i "$label" >/dev/null 2>&1 || :; fi
     if ! tools_ready; then
-        say '请在弹窗里点“安装”，等安装完成再回到终端按回车。'
+        say '马上会弹出苹果的“命令行开发者工具”安装窗口：点“安装”，再点“同意”，等它装完（约 1 GB，可能要十几分钟），然后回到这个终端按回车。'
+        say '如果还弹出“正在下载字体”之类的小窗口，和这次安装无关，直接点“取消”跳过即可。'
         run xcode-select --install >/dev/null 2>&1 || :
         confirm
         tools_ready || die 'Git 还没装好，请在系统设置的“软件更新”里安装命令行开发者工具后重试。'
