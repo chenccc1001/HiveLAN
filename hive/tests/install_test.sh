@@ -71,7 +71,10 @@ printf 'hive-a/example\n%s\nextra\n' "$revision" >hive/SOURCE
 expect_failure "没通过检查"
 [ ! -e "$root" ] || die "检查失败时不应写入蜂王目录"
 printf 'hive-a/example\n%s\n' "$revision" >hive/SOURCE
-run_install || die "首次安装"
+run_install >"$work/installed" || die "首次安装"
+grep -Fq '现在读已安装的技能 ~/.agents/skills/hive/SKILL.md 并接着做' "$work/installed" || die "缺少安装后指引"
+grep -Fq '先读 [hive/SKILL.md]' "$src/../SKILL.md" || die "仓库入口未指向新说明"
+if grep -Eq 'HIVE-JOIN-OK|hive (token|add|send|update)|把令牌交给' "$src/README.md"; then die "仍有旧接入流程"; fi
 mode "$root" 700
 mode "$entry" 700
 mode "$root/bin/hive" 700

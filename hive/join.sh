@@ -1,7 +1,7 @@
 #!/bin/bash
 # 全新 Mac 只下载这一个文件，不能依赖蜂王的 lib。系统安装流程尚未真机实测。
 say() { printf '%s\n' "$*"; }
-die() { printf '%s\n' "$*" >&2; exit 1; }
+die() { printf '%s\n' "$*" >&"${terminal_err:-2}"; exit 1; }
 
 # 演练只调用假根目录下明确提供的替身，缺少替身时禁止退回系统命令。
 run() {
@@ -17,7 +17,7 @@ admin() {
         say "请再输入一次这台 Mac 的登录密码并按回车。" >&3  # 3 号是终端输出，调用处可能把 1、2 丢弃
         local tty=/dev/tty
         [[ -z $root ]] || tty=$root/confirm
-        run sudo -v <"$tty" || return 1
+        run sudo -v <"$tty" >&3 2>&4 || return 1
     fi
     run sudo -n "$@"
 }
@@ -59,6 +59,10 @@ preflight() {
     login=$(run id -un) || die "找不到当前登录名，请用自己的账号打开终端。"
     [[ -n $login && $login != root ]] || die "请用自己的账号打开终端，直接粘贴邀请。"
     (( ${#login} <= 20 )) || die "这台电脑的账号名太长，请换用名字较短的账号。"
+    # 和蜂王识别设备名时使用同一套规则。
+    case $login in
+        -*|*[!A-Za-z0-9_.-]*) die "请换用这台电脑上的其他账号。账号名只能用英文字母、数字、下划线、点和短横线，不能以短横线开头。" ;;
+    esac
     hex=$(printf %s "$login" | od -An -v -tx1 | tr -d '[:space:]') || die "读不到这台电脑的账号名，请重新登录后再试。"
     hostname="hive-$name--$hex"
     [[ ! -e $home/.hive/config && ! -e $home/.hive/keys/queen_ed25519 ]] ||
@@ -68,11 +72,13 @@ preflight() {
 }
 
 cleanup() {
+    local result=$?
     if [[ -n $keeper ]]; then
         kill "$keeper" 2>/dev/null
         wait "$keeper" 2>/dev/null
     fi
     if [[ -n $work ]]; then rm -rf "$work"; fi
+    if (( result == 0 )) || [[ ! -s $diagnostic ]]; then rm -f "$diagnostic"; fi
 }
 
 keep_sudo() {
@@ -95,7 +101,7 @@ download() {
     local file=$1 expected=$2 url="$base/tailscale-$version/$1" source actual
     for source in "https://gh-proxy.com/$url" "$url"; do
         run curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 20 \
-            --max-time 300 -o "$work/$file" "$source" 2>/dev/null || continue
+            --max-time 300 -o "$work/$file" "$source" || continue
         actual=$(shasum -a 256 "$work/$file") || continue
         [[ ${actual%% *} == "$expected" ]] && return 0
     done
@@ -113,10 +119,10 @@ resume_tailscale() {
     [[ -x $cli && -x ${cli}d && -f $plist ]] || return 1
     # 能读到状态就说明后台在响应。是否已入网由 join_network 另外判断。
     backend_state >/dev/null && return 0
-    admin launchctl enable "$service" >/dev/null 2>&1 || :
-    admin launchctl print "$service" >/dev/null 2>&1 ||
-        admin launchctl bootstrap system "$plist" >/dev/null 2>&1 || :
-    admin launchctl kickstart "$service" >/dev/null 2>&1 || :
+    admin launchctl enable "$service" >/dev/null || :
+    admin launchctl print "$service" >/dev/null ||
+        admin launchctl bootstrap system "$plist" >/dev/null || :
+    admin launchctl kickstart "$service" >/dev/null || :
     for ((i=0; i<5; i++)); do
         run sleep 1
         backend_state >/dev/null && return 0
@@ -140,7 +146,7 @@ install_tailscale() {
         die "连接程序打不开。请回蜂王说‘加入失败’。"
     if ! admin mkdir -p "$root/usr/local/bin" ||
         ! admin install -m 755 "$work/tailscale" "$cli" ||
-        ! admin "$work/tailscaled" install-system-daemon >/dev/null; then
+        ! admin "$work/tailscaled" install-system-daemon; then
         die "没能安装连接程序，请用管理员账号再试一次。"
     fi
 }
@@ -186,18 +192,18 @@ join_network() {
 }
 
 remote_on() {
-    admin systemsetup -getremotelogin 2>/dev/null | grep -qi 'Remote Login: On' ||
-        admin launchctl print system/com.openssh.sshd >/dev/null 2>&1
+    admin systemsetup -getremotelogin | grep -qi 'Remote Login: On' ||
+        admin launchctl print system/com.openssh.sshd >/dev/null
 }
 
 enable_remote() {
     if remote_on; then return; fi
-    admin systemsetup -setremotelogin on >/dev/null 2>&1 || :
+    admin systemsetup -setremotelogin on >/dev/null || :
     remote_on && return
-    admin launchctl enable system/com.openssh.sshd >/dev/null 2>&1 &&
-        admin launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist >/dev/null 2>&1
+    admin launchctl enable system/com.openssh.sshd >/dev/null &&
+        admin launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist >/dev/null
     remote_on && return
-    run open 'x-apple.systempreferences:com.apple.Sharing-Settings.extension' >/dev/null 2>&1 || :
+    run open 'x-apple.systempreferences:com.apple.Sharing-Settings.extension' >/dev/null || :
     say '请在“系统设置 → 通用 → 共享”打开“远程登录”，确认允许当前账号登录。完成后回到这个窗口按回车。'
     confirm
     remote_on || die "远程登录还没打开。请在“系统设置 → 通用 → 共享”打开“远程登录”，再粘贴一次邀请。"
@@ -229,7 +235,8 @@ authorize() {
 }
 
 main() {
-    exec 3>&1
+    exec 3>&1 4>&2
+    terminal_err=4
     set -u -o pipefail
     export LC_ALL=C
     PATH=/usr/bin:/bin:/usr/sbin:/sbin
@@ -247,16 +254,19 @@ main() {
         *) die "演练设置有误，请检查后重试。" ;;
     esac
     cli="$root/usr/local/bin/tailscale"
+    # 只把中文提示和密码交互送到终端。失败时保留本次排查记录。
+    diagnostic=$(mktemp "$home/.hive-join.XXXXXXXX" 2>/dev/null) || die "无法保存安装记录，请检查个人文件夹能否写入。"
+    trap cleanup EXIT
+    exec 2>>"$diagnostic"
     parse_args "$@"
     preflight
-    trap cleanup EXIT
     trap 'exit 1' HUP INT TERM
     work=$(mktemp -d "$root/tmp/hive-join.XXXXXXXX") || die "无法建立临时目录，请检查磁盘空间。"
     say "如果看到 Password，请输入这台 Mac 的登录密码并按回车。输入时屏幕不会显示字符。"
-    run sudo -v || die "没有取得管理员权限，请用管理员账号重试。"
-    keep_sudo & keeper=$!
+    run sudo -v 2>&4 || die "没有取得管理员权限，请用管理员账号重试。"
+    keep_sudo >&2 & keeper=$!
     say "正在准备连接这台电脑……"
-    install_tailscale
+    install_tailscale >&2
     join_network
     unset authkey
     enable_remote

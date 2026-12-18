@@ -20,11 +20,11 @@ _enroll_key() {
 }
 
 cmd_init() (
-    [ "$#" -eq 0 ] || die "用法：hive init"
+    [ "$#" -eq 0 ] || die "准备主力机时不需要其他信息。"
     umask 077
     local home tmp raw=${HIVE_RAW_BASE:-} release=${HIVE_RELEASE_BASE:-} version=${HIVE_TS_VERSION:-}
     home=$(hive_home)
-    [ ! -f "$home/role" ] || die "这里已经是工蜂，请在蜂王上运行 hive init。"
+    [ ! -f "$home/role" ] || die "这里已经是工蜂，请回主力机说“继续设置”。"
     mkdir -p "$home" && chmod 700 "$home" &&
         mkdir -p "$home/keys" "$home/secrets" "$home/workers" "$home/tasks" ||
         die "创建蜂王目录失败，请检查写入权限。"
@@ -42,7 +42,7 @@ cmd_init() (
             die "写入蜂王配置失败。"
     fi
     _enroll_ssh_config "$home/ssh_config" "" || die "生成蜂王连接配置失败。"
-    say "蜂王准备好了。首次使用请在弹窗里粘贴钥匙。"
+    say "主力机已准备好。"
 )
 
 # curl 只从标准输入读凭据，禁用用户的 curlrc，避免调试日志泄露令牌。
@@ -50,10 +50,10 @@ _enroll_api() {
     local token=$1 endpoint=$2
     local LC_ALL=C
     shift 2
-    case $token in ''|*[!a-zA-Z0-9._-]*) die "令牌格式不正确，请重新运行 hive token。" ;; esac
+    case $token in ''|*[!a-zA-Z0-9._-]*) die "粘贴的内容不对，请告诉我“重新授权”，再把完整的钥匙粘到弹窗里。" ;; esac
     printf 'user = "%s:"\n' "$token" |
         curl -q -fsS --connect-timeout 10 --max-time 30 --config - \
-            "$@" "https://api.tailscale.com/api/v2/$endpoint"
+            "$@" "https://api.tailscale.com/api/v2/$endpoint" 2>>"$(hive_home)/download.log"
 }
 
 cmd_token() (
@@ -144,9 +144,9 @@ _enroll_wait() {
     deadline=$((SECONDS + 180))
     say "正在等工蜂 $1 上线，最多等三分钟。请在新电脑上完成入网。"
     while :; do
-        TAILSCALE_BE_CLI=1 "$cli" status --json >"$2" || die "读取设备失败，请检查 Tailscale 是否已登录。"
+        TAILSCALE_BE_CLI=1 "$cli" status --json >"$2" 2>>"$(hive_home)/connection.log" || die "读取设备失败，请检查 Tailscale 是否已登录。"
         _enroll_find_peer "$2" "$1" && return 0
-        [ "$SECONDS" -lt "$deadline" ] || die "还没找到 $1，请检查新电脑是否入网，再运行 hive add $1。"
+        [ "$SECONDS" -lt "$deadline" ] || die "还没找到 $1，请确认新电脑显示“准备好了”，再告诉我“好了”。"
         sleep 3 || exit 1
     done
 }
@@ -304,7 +304,7 @@ _enroll_add() (
     _enroll_keys "$name" add || die "工蜂 $name 还没准备好，请确认它没睡眠，然后说“重试”。"
     trap "rm -rf $(shell_quote "$tmp")" EXIT
     _enroll_copy "$name" || die "工蜂 $name 还没准备好，请确认它没睡眠，然后说“重试”。"
-    agents_install "$name" || die "工蜂 $name 还没准备好，请根据上面的提示重试。"
+    agents_install "$name" || die "工蜂 $name 还没准备好，请检查两台电脑的网络，再告诉我“重试”。"
     _enroll_disable_expiry "$PEER_DEVICE" "$tmp/devices" ||
         warn "工蜂 $name 已连上，以后可能需要重新连接。"
     say "工蜂 $name 准备好了，正在检查 Codex 登录。"
@@ -342,11 +342,11 @@ _enroll_list() {
         _enroll_show "$1" "${name%.conf}"
         found=1
     done
-    if [ "$found" = 0 ]; then say "还没有工蜂，请先运行 hive invite <工蜂名>。"; fi
+    if [ "$found" = 0 ]; then say "还没有工蜂，请告诉我“再接入一台电脑”。"; fi
 }
 
 cmd_list() {
-    [ "$#" -eq 0 ] || die "用法：hive list"
+    [ "$#" -eq 0 ] || die "查看全部工蜂时不用指定名字。"
     _enroll_list list
 }
 
@@ -354,7 +354,7 @@ cmd_status() {
     case $# in
         0) _enroll_list status ;;
         1) load_config; _enroll_show status "$1" ;;
-        *) die "用法：hive status [工蜂名]" ;;
+        *) die "请一次只指定一台工蜂，或查看全部。" ;;
     esac
 }
 
@@ -365,23 +365,23 @@ cmd_remove() {
     if [ "$#" -eq 2 ] && [ "$2" = --force ]; then
         force=yes
     elif [ "$#" -ne 1 ]; then
-        die "用法：hive remove <工蜂名> [--force]"
+        die "请告诉我要移除哪台工蜂。"
     fi
     load_config
     worker_conf "$name"
     home=$(hive_home)
     if ! _enroll_keys "$name" remove; then
         [ "$force" = yes ] ||
-            die "工蜂 $name 离线或清理失败。本机记录已保留，只在本机删除请用 hive remove $name --force。"
+            die "工蜂 $name 离线或清理失败。本机记录已保留，如需只删本机记录，请告诉我“只在主力机移除 $name”。"
         warn "没能确认远程清理。$name 可能仍允许蜂王连接，请在这台电脑上清理连接设置，并从 Tailscale 中移除它。"
     fi
     rm -f "$home/workers/$name.conf" || die "删除本机工蜂记录失败。"
-    _enroll_ssh_config "$home/ssh_config" "" || die "更新蜂王连接配置失败，请运行 hive init。"
+    _enroll_ssh_config "$home/ssh_config" "" || die "更新蜂王连接配置失败，请告诉我“重新设置主力机”。"
     say "已从蜂王移除 ${name}，保留工蜂的 ~/hive/ 项目目录。"
 }
 
 cmd_update() {
-    [ "$#" -eq 0 ] || die "用法：hive update"
+    [ "$#" -eq 0 ] || die "更新全部工蜂时不用指定名字。"
     load_config
     local name conf failed=0
     for conf in "$(hive_home)"/workers/*.conf; do
@@ -395,5 +395,5 @@ cmd_update() {
             failed=1
         fi
     done
-    [ "$failed" = 0 ] || die "部分工蜂未更新，请在它们上线后重试 hive update。"
+    [ "$failed" = 0 ] || die "部分工蜂未更新，请在它们上线后告诉我“重新更新工蜂”。"
 }

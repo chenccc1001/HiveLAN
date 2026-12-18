@@ -196,7 +196,7 @@ worker_main() {
     shift
     case $action in
         list) worker_list "$@" ;;
-        offset) [ "$#" = 4 ] && worker_asset "$@" ;;
+        offset) { [ "$#" = 4 ] || [ "$#" = 5 ]; } && worker_asset "$@" ;;
         receive) [ "$#" = 6 ] && worker_asset "$@" ;;
         codex-status) worker_codex_status "$@" ;;
         codex-login-start) worker_codex_login_start "$@" ;;

@@ -1,0 +1,43 @@
+#!/bin/bash
+# 模拟两个来源多次中断，确认各自的断点不会串用。
+set -u
+root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+export HOME="$tmp" HIVE_HOME="$tmp/.hive"
+source "$root/lib/common.sh" && source "$root/lib/depot.sh" || exit 1
+asset() {
+    sha=$(printf 123456 | shasum -a 256)
+    sha=${sha%% *}
+    part="$HIVE_HOME/cache/$sha.part"
+    urls='first second' n=6 label=练习
+}
+sleep() { /bin/sleep 0.05; }
+curl() {
+    local bytes=0
+    while [ "$1" != -o ]; do shift; done
+    if [ -f "$2" ]; then bytes=$(stat -f %z "$2"); fi
+    echo "$3 $bytes" >>"$tmp/log"
+    case $mode:$3 in
+        start:first) echo "curl: timeout" >&2; return 28 ;;
+        resume:second) printf 3456 >>"$2"; return ;;
+        reset:first) if [ "$bytes" = 2 ]; then return 33; fi; printf 123456 >"$2"; return ;;
+    esac
+    if [ "$bytes" = 0 ]; then printf 1 >>"$2"; else printf 2 >>"$2"; fi
+    return 18
+}
+mode=start
+if depot_get a test 2>"$tmp/error"; then die "中断误报成功"; fi
+if grep -q 'curl:' "$tmp/error"; then die "显示下载诊断"; fi
+grep -q 'curl: timeout' "$HIVE_HOME/download.log" || die "未保留下载诊断"
+mode=resume
+depot_get a test >/dev/null || die "未优先续传"
+[ "$(tail -1 "$tmp/log")" = 'second 2' ] || die "未从第二个来源的断点继续"
+rm -rf "$HIVE_HOME/cache"
+mode=both
+if depot_get a test 2>/dev/null; then die "中断误报成功"; fi
+[ "$(tail -1 "$tmp/log")" = 'second 1' ] || die "断点串用"
+mode=reset
+depot_get a test >/dev/null || die "不支持续传时未重试"
+[ "$(tail -2 "$tmp/log")" = "$(printf 'first 2\nfirst 0')" ] || die "断点清理失败"
+echo "通过：同源优先续传、不同来源隔离和不支持续传时重试"

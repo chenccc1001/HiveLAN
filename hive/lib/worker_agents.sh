@@ -62,12 +62,14 @@ worker_codex_login_start() (
     mkdir -p "$dir" && chmod 700 "$dir" || die "无法创建工蜂的登录目录。"
     hive_lock "$dir/lock.d" || {
         [ -d "$dir/lock.d" ] || die "无法打开登录锁。"
-        echo busy
+        if [ -s "$dir/code" ]; then cat "$dir/code"; else echo busy; fi
         return 0
     }
     trap "hive_unlock $(shell_quote "$dir/lock.d")" EXIT
     export PATH="$HOME/.local/bin:$PATH"
     command -v codex >/dev/null 2>&1 || die "请先安装 Codex。"
+    rm -f "$dir/code" || return 1
+    if [ "$(worker_codex_status)" = logged_in ]; then echo logged_in; return 0; fi
     : >"$dir/output" || die "无法写入登录信息。"
     started=$SECONDS
     # 断开 SSH 后继续等待授权。只向蜂王返回校验过的网址和验证码。
@@ -76,7 +78,13 @@ worker_codex_login_start() (
         codex login --device-auth >"$dir/output" 2>&1 &
         pid=$!
         while kill -0 "$pid" 2>/dev/null; do
-            # 取到验证码后前台立即删除输出文件。30 秒还没取到就停止。
+            # 首次回包可能丢失。只保留本轮核实过的两项，结束即删除。
+            if [ -s "$dir/output" ]; then
+                info=$(_codex_device_info "$dir/output") || info=
+                if [ -n "$info" ]; then
+                    printf '%s\n' "$info" >"$dir/code.tmp" && mv "$dir/code.tmp" "$dir/code" && rm "$dir/output"
+                fi
+            fi
             if (( SECONDS - started >= 900 )) ||
                 { (( SECONDS - started >= 30 )) && [ -e "$dir/output" ]; }; then
                 kill "$pid" 2>/dev/null
@@ -85,20 +93,13 @@ worker_codex_login_start() (
             sleep 1
         done
         wait "$pid" || :
-        if [ -e "$dir/output" ]; then rm "$dir/output"; fi
+        rm -f "$dir/output" "$dir/code" "$dir/code.tmp"
     ) </dev/null >/dev/null 2>&1 &
     monitor=$!
     mv "$dir/lock.d/$$" "$dir/lock.d/$monitor" || die "无法保存登录进程编号。"
     trap - EXIT
     while (( SECONDS - started < 30 )); do
-        if [ -s "$dir/output" ]; then
-            info=$(_codex_device_info "$dir/output" 2>/dev/null) || info=
-            if [ -n "$info" ]; then
-                rm "$dir/output" || die "无法清理临时验证码。"
-                printf '%s\n' "$info"
-                return 0
-            fi
-        fi
+        if [ -s "$dir/code" ]; then cat "$dir/code"; return; fi
         kill -0 "$monitor" 2>/dev/null || break
         sleep 0.2
     done

@@ -38,7 +38,7 @@ hive_unlock() {
 load_config() {
     local file
     file="$(hive_home)/config"
-    [ -f "$file" ] || die "请先运行 hive init 初始化蜂王。"
+    [ -f "$file" ] || die "请先告诉我“设置主力机”。"
     source "$file" || die "读取蜂王配置失败，请检查 config。"
 }
 
@@ -57,9 +57,9 @@ valid_task_id() {
 
 worker_conf() {
     local file
-    valid_name "${1:-}" || die "工蜂名不正确，请运行 hive list 查看。"
+    valid_name "${1:-}" || die "工蜂名不正确，请告诉我“查看工蜂”。"
     file="$(hive_home)/workers/$1.conf"
-    [ -f "$file" ] || die "找不到工蜂 $1，请先运行 hive add $1。"
+    [ -f "$file" ] || die "找不到工蜂 $1，请告诉我“再接入一台电脑”。"
     source "$file" || die "读取工蜂 $1 的配置失败。"
 }
 
@@ -74,7 +74,7 @@ hive_ssh_stdin() {
     if [ -n "${HIVE_SSH_SHIM:-}" ]; then
         "$HIVE_SSH_SHIM" "$1" "$2"
     else
-        ssh -T -F "$(hive_home)/ssh_config" -o BatchMode=yes "hive-$1" -- "$2"
+        ssh -E "$(hive_home)/connection.log" -T -F "$(hive_home)/ssh_config" -o BatchMode=yes "hive-$1" -- "$2"
     fi
 }
 

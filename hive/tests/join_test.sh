@@ -54,6 +54,11 @@ case $cmd in
     install) [[ $4 == "$r/usr/local/bin/tailscale" ]] && touch "$4" && chmod 755 "$4" ;;
     tailscaled)
         [[ $1 == install-system-daemon ]] || exit 2
+        if [[ -e $r/service_error ]]; then
+            echo 'launchctl: failed' >&2
+            echo 'install failed'
+            exit 1
+        fi
         mkdir -p "$r/Library/LaunchDaemons"
         touch "$r/loaded" "$r/running"
         touch "$r/Library/LaunchDaemons/com.tailscale.tailscaled.plist" "$r/usr/local/bin/tailscaled"
@@ -135,6 +140,7 @@ invoke() {
     if grep -Eq '^(xcode-select|git|softwareupdate) |SHA256SUMS' "$log"; then fail '调用开发工具或下载校验清单'; fi
     if grep -Eq 'curl:|hive add|公钥|后台程序|完全磁盘访问' "$tmp/out"; then fail '用户看到了内部细节'; fi
     if grep -Fq "$secret" "$tmp/out" "$log"; then echo '失败：钥匙泄露' >&2; exit 1; fi
+    if grep -Fq "$secret" "$r/home"/.hive-join.* 2>/dev/null; then fail '排查记录含钥匙'; fi
     [[ -z $(ls -A "$r/tmp") ]] || fail "临时文件未清理"
     return "$rc"
 }
@@ -171,6 +177,12 @@ OS=Linux reject Mac "${args[@]}"
 ARCH=other reject 芯片 "${args[@]}"
 LOGIN_NAME=abcdefghijklmnopqrstu reject 账号名太长 "${args[@]}"
 LOGIN_NAME=一二三四五六七 reject 账号名太长 "${args[@]}"
+for bad_login in 示例 -abc 'a b' 'a@b'; do
+    LOGIN_NAME=$bad_login reject '请换用这台电脑上的其他账号' "${args[@]}"
+    if grep -q '^sudo' "$log" || grep -q '密码' "$tmp/out"; then fail '先检查账号再要密码'; fi
+done
+LOGIN_NAME=Ab_1.x-y invoke "${args[@]}" || fail '兼容的账号被拒绝'
+reset_root
 mkdir -p "$r/home/.hive"
 touch "$r/home/.hive/config"
 reject 这是蜂王 "${args[@]}"
@@ -194,6 +206,12 @@ for mode in bad error; do
 done
 echo '通过：坏包或断网自动换源，两源都失败时不安装，不调用开发工具'
 
+reset_root
+touch "$r/service_error"
+reject 没能安装连接程序 "${args[@]}"
+if grep -q 'failed' "$tmp/out"; then fail '安装错误泄露到终端'; fi
+grep -q 'launchctl: failed' "$r/home"/.hive-join.* && grep -q 'install failed' "$r/home"/.hive-join.* || fail '未保留安装诊断'
+rm "$r/service_error"
 reset_root
 touch "$r/expired" "$r/delay"
 reject 加入失败 "${args[@]}"

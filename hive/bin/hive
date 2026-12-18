@@ -47,5 +47,5 @@ case $command_name in
     _worker) worker_main "$@" ;;
     init|token|invite|add|login|list|status|progress|remove|update)
         "cmd_$command_name" "$@" ;;
-    *) die "没有这个命令，请运行 hive help 查看用法。" ;;
+    *) die "暂时不支持这个操作，请告诉我你想让哪台电脑做什么。" ;;
 esac
