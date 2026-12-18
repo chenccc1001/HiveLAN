@@ -3,6 +3,7 @@
 所有生成脚本都从这里取部件，保证整套图是同一只蜜蜂、同一种线条。
 路径一律相对于本文件，不写任何本机绝对路径。
 """
+from contextlib import contextmanager
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parent
@@ -16,7 +17,25 @@ GREY = "#5b6275"     # 次要文字
 MUTED = "#b8b2a7"    # 未进行的文字
 RING = "#c9c2b6"     # 未进行的圆圈描边
 LINE = "#d9d3c9"     # 连接线
-DARK_TEXT = "#f3ede3"  # 深色模式字标文字
+DARK_TEXT = "#f3ede3"  # 深色版的线稿和字（字标、页尾、三张辅助插图的深色版）
+
+# ---- 深色版配色（*-dark.svg，见文件末尾 dark_mode()）----
+# 浅色 → 深色的整体换色表。没列出的颜色（蜂蜜橙、品牌图标、窗口三色点）不变。
+DARK = {
+    CREAM: "#161b22",      # 大卡片底：GitHub 深色页面上一层的灰（canvas-subtle），对话气泡、深色圈里的数字跟着变
+    "#ffffff": "#1c2129",  # 内层小卡、对话窗口：比大卡片亮一档，卡片层次和浅色版一样是“底 < 卡”
+    NAVY: DARK_TEXT,       # 线稿、主文字 → 浅米（对 #1c2129 约 14:1）
+    GREY: "#a9a398",       # 次要文字 → 暖灰（对 #1c2129 约 6.5:1，和浅色版的灰蓝对米色差不多）
+    MUTED: "#6c727c",
+    RING: "#545a64",
+    LINE: "#3a3f48",       # 未激活的连接线
+    "#ebe5db": "#2e343d",  # 手机版时间线
+}
+DARK_EDGE = HONEY          # 深色版大卡片的描边：一圈淡淡的蜂蜜色，和页面顶上米色的主动画呼应
+DARK_CELL = "#2a2620"      # 深色版蜂巢格内底：暖一点的深色，蜜蜂和蜂蜜在格子里有自己的底
+DARK_DEVICE = "#1c2129"    # 深色版笔记本外壳（和内层小卡同色，像浅色版那样只靠线条勾出来）
+DARK_SCREEN = "#12161c"    # 深色版笔记本屏幕：比外壳暗，像熄着的屏
+DARK_TERM = "#0d1117"      # 深色版终端屏
 
 FONT = ('-apple-system, &quot;PingFang SC&quot;, &quot;Hiragino Sans GB&quot;, '
         '&quot;Microsoft YaHei&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif')
@@ -36,6 +55,27 @@ BEE_DEFS = '''<path id="hl-wings" fill="#fffbf6" fill-opacity=".93" d="M26 22C34
 <g id="hl-royal"><path d="M1 29L7 26C16 15 39 15 41 28C41 41 15 43 7 32Z" fill="#eda94a"/><path stroke="none" d="M15 21Q9 29 15 37L20 39Q14 29 20 19Z M25 18Q19 29 25 39L30 38Q24 29 30 18Z"/><circle cx="43" cy="28" r="9.5" fill="#fffbf6"/><circle cx="46" cy="27" r="1.9" stroke="none"/></g>
 <path id="hl-tiara" fill="#eda94a" d="M35 16L32 5 40 10 43 3 47 10 54 5 51 16Z"/>'''
 
+
+def _bee_defs_dark():
+    """深色版的蜜蜂部件：每个部件自带颜色。蜜蜂是“实物”，深色页上仍是米色身子 + 深蓝条纹和眼睛；
+    触角和尾针在身体外面、贴着深色底，改成浅米，否则看不见。"""
+    ink, cream = keep(NAVY), keep(CREAM)
+    t = BEE_DEFS
+    for old, new in (
+        ('<path id="hl-wings" fill="#fffbf6"', f'<path id="hl-wings" fill="{cream}" stroke="{ink}"'),
+        ('<path id="hl-flight" fill="#fffbf6"', f'<path id="hl-flight" fill="{cream}" stroke="{ink}"'),
+        ('<g id="hl-feelers" fill="none">', f'<g id="hl-feelers" fill="none" stroke="{DARK_TEXT}">'),
+        ('<g id="hl-body"><path d="M6 27L1 29 6 31Z"/>',
+         f'<g id="hl-body" fill="{ink}" stroke="{ink}"><path fill="{DARK_TEXT}" stroke="{DARK_TEXT}" d="M6 27L1 29 6 31Z"/>'),
+        ('<circle id="hl-smile"', f'<circle id="hl-smile" fill="{ink}"'),
+        ('<g id="hl-royal">', f'<g id="hl-royal" fill="{ink}" stroke="{ink}">'),
+        ('<path id="hl-tiara"', f'<path id="hl-tiara" stroke="{ink}"'),
+    ):
+        assert t.count(old) == 1, old
+        t = t.replace(old, new)
+    return t.replace('fill="#fffbf6"', f'fill="{cream}"')
+
+
 CELL_DEFS = f'''<path id="cell" d="{CELL_D}"/>
 <clipPath id="hc"><path d="{CLIP_D}"/></clipPath>'''
 
@@ -53,7 +93,7 @@ def marks():
 
 
 def defs(with_marks=True, extra=""):
-    return BEE_DEFS + "\n" + CELL_DEFS + "\n" + (marks() if with_marks else "") + extra
+    return (_bee_defs_dark() if _dark else BEE_DEFS) + "\n" + CELL_DEFS + "\n" + (marks() if with_marks else "") + extra
 
 
 def worker(t=BEE_T, flight=False, cls=""):
@@ -72,8 +112,8 @@ def queen(t=QUEEN_T):
 
 def bubble(brand="codex", scale=2.1):
     """装着品牌图标的小气泡，尖角朝下，中心在 (0,0)。"""
-    return (f'<g transform="scale({scale:g})"><path d="M-2 6a7 7 0 1 1 4 0l-2 3Z" fill="#fffbf6" '
-            f'stroke="#1d2233" stroke-width=".8"/><use href="#mk-{brand}" x="-5" y="-5.5" '
+    return (f'<g transform="scale({scale:g})"><path d="M-2 6a7 7 0 1 1 4 0l-2 3Z" fill="{keep(CREAM)}" '
+            f'stroke="{keep(NAVY)}" stroke-width=".8"/><use href="#mk-{brand}" x="-5" y="-5.5" '
             f'width="10" height="10" stroke="none"/></g>')
 
 
@@ -88,8 +128,8 @@ def honey_cell(level=None, cls="", inner="", outline_opacity=".42"):
             f'<use href="#cell" fill="none" stroke="#1d2233" stroke-opacity="{outline_opacity}"/>')
 
 
-def board(cx, cy, w, h, opacity=".09", keep=None):
-    """淡淡的背景蜂巢格（半径 64，横距 120 纵距 104，和主动画对齐）。keep(x,y) 返回 False 的格子不画。"""
+def board(cx, cy, w, h, opacity=".09", only=None):
+    """淡淡的背景蜂巢格（半径 64，横距 120 纵距 104，和主动画对齐）。only(x,y) 返回 False 的格子不画。"""
     out = []
     for j in range(-8, 9):
         y = cy + 104 * j
@@ -97,16 +137,19 @@ def board(cx, cy, w, h, opacity=".09", keep=None):
             continue
         for i in range(-12, 13):
             x = cx + 120 * i + (60 if j % 2 else 0)
-            if -80 <= x <= w + 80 and (keep is None or keep(x, y)):
+            if -80 <= x <= w + 80 and (only is None or only(x, y)):
                 out.append(f'<use href="#cell" x="{x}" y="{y}"/>')
+    if _dark:   # 深色底上纹理显得花，透明度减半
+        opacity = f"{float(opacity) / 2:.3g}".lstrip("0")
     return (f'<g stroke="#5b6275" fill="none" opacity="{opacity}" stroke-width="2" '
             f'stroke-linejoin="round">{"".join(out)}</g>')
 
 
 def card(w, h):
+    edge = f'stroke="{DARK_EDGE}" stroke-opacity=".3"' if _dark else 'stroke="#1d2233" stroke-opacity=".06"'
     return (f'<rect width="{w}" height="{h}" rx="16" fill="#fffbf6"/>'
             f'<rect x=".5" y=".5" width="{w-1}" height="{h-1}" rx="15.5" fill="none" '
-            f'stroke="#1d2233" stroke-opacity=".06"/>')
+            f'{edge}/>')
 
 
 def check(cx, cy, r, fill=HONEY, sw=None):
@@ -162,8 +205,8 @@ def bee(x, y, s=BEE_SMALL, kind="worker", cls=""):
         w = "hl-flight" if kind == "flight" else "hl-wings"
         inner = f'<use href="#{w}"/><use href="#hl-feelers"/><use href="#hl-body"/><use href="#hl-smile"/>'
     c = f' class="{cls}"' if cls else ""
-    return (f'<g{c} transform="translate({x - ax * s:g} {y - ay * s:g}) scale({s:g})" fill="{NAVY}" '
-            f'stroke="{NAVY}" stroke-width="{LW_BEE / s:.3g}" stroke-linejoin="round" stroke-linecap="round">'
+    return (f'<g{c} transform="translate({x - ax * s:g} {y - ay * s:g}) scale({s:g})" fill="{keep(NAVY)}" '
+            f'stroke="{keep(NAVY)}" stroke-width="{LW_BEE / s:.3g}" stroke-linejoin="round" stroke-linecap="round">'
             f'{inner}</g>')
 
 
@@ -180,7 +223,7 @@ def cell(x, y, s=CELL_SMALL, level=None, cls="", who="worker", bee_cls="", opaci
         c = f' class="{cls}"' if cls else ""
         honey = f'<g clip-path="url(#hc)"><g{c}{lv}>{WAVE}</g></g>'
     b = bee(x, y + 2 * s, s * 1.38, who, bee_cls) if who else ""
-    return (f'<g {t}><use href="#cell" fill="{CREAM}" stroke="none"/>{honey}</g>{b}'
+    return (f'<g {t}><use href="#cell" fill="{DARK_CELL if _dark else CREAM}" stroke="none"/>{honey}</g>{b}'
             f'<g {t}><use href="#cell" fill="none" stroke="{outline}" stroke-opacity="{opacity}" '
             f'stroke-width="{LW / s:.3g}" stroke-linejoin="round"/></g>')
 
@@ -196,6 +239,10 @@ def laptop(cx, top, w=184, h=120, inner="", screen=CREAM, clip_id=None):
     clip_id 给定时，会生成一个与屏幕内框同形的 clipPath，方便屏幕里的内容裁剪。
     返回 (svg, 屏幕内框 (x, y, w, h))。
     """
+    body = CREAM
+    if _dark:
+        body = DARK_DEVICE
+        screen = {CREAM: DARK_SCREEN, NAVY: DARK_TERM}.get(screen, screen)
     x = cx - w / 2
     ix, iy, iw, ih = screen_box(cx, top, w, h)
     ov = 20                       # 底座两边多出的宽度
@@ -204,11 +251,11 @@ def laptop(cx, top, w=184, h=120, inner="", screen=CREAM, clip_id=None):
     fine = f'stroke="{NAVY}" stroke-opacity=".3" stroke-width="{LW_FINE}"'
     clip = (f'<clipPath id="{clip_id}"><rect x="{ix:g}" y="{iy:g}" width="{iw:g}" height="{ih:g}" rx="{R_SCREEN}"/></clipPath>'
             if clip_id else "")
-    svg = (f'{clip}<rect x="{x:g}" y="{top:g}" width="{w:g}" height="{h:g}" rx="{R_DEVICE}" fill="{CREAM}" {dev}/>'
+    svg = (f'{clip}<rect x="{x:g}" y="{top:g}" width="{w:g}" height="{h:g}" rx="{R_DEVICE}" fill="{body}" {dev}/>'
            f'<rect x="{ix:g}" y="{iy:g}" width="{iw:g}" height="{ih:g}" rx="{R_SCREEN}" fill="{screen}" {fine}/>'
            f'{inner}'
            f'<path d="M{cx - w/2 - ov:g} {by:g}H{cx + w/2 + ov:g}v4q0 8 -10 8H{cx - w/2 - ov + 10:g}q-10 0 -10 -8Z" '
-           f'fill="{CREAM}" {dev}/>'
+           f'fill="{body}" {dev}/>'
            f'<path d="M{cx - 22:g} {by:g}v2.5q0 2 2 2h40q2 0 2 -2v-2.5" fill="none" {fine}/>')
     return svg, (ix, iy, iw, ih)
 
@@ -282,9 +329,47 @@ def svg_doc(w, h, title, desc, body, css="", defs_xml=""):
 
 
 def write(name, svg):
+    if _dark:
+        name, svg = name.replace(".svg", "-dark.svg"), recolor(svg)
     p = ASSETS / name
     p.write_text(svg, encoding="utf-8")
     n = len(svg.encode("utf-8"))
     print(f"{name}: {n} bytes")
     assert n <= 60_000, f"{name} 超过 60KB"
     return p
+
+
+# ==================================================================
+# 深色版：同一个 build 函数在 dark_mode() 里再跑一遍，就得到 *-dark.svg。
+#   with dark_mode():
+#       who_for.build()          # → who-for-dark.svg
+# 部件函数（bee / bubble / cell / laptop / card / board）在深色模式下：
+#   - 蜜蜂、任务气泡是“实物”，颜色不随页面反转，写成 keep(颜色)；
+#   - 蜂巢格、笔记本、大卡片描边直接写深色版的颜色（DARK_CELL 等）；
+# 其余颜色在 write() 里按 DARK 表整体换掉。不在 dark_mode() 里时 keep() 原样返回颜色，
+# 所以浅色版输出一个字节都不变。
+# 脚本里自己写的颜色若在深色下要保持原样（比如终端里的米色字条），也用 keep()。
+# ==================================================================
+_dark = False
+
+
+@contextmanager
+def dark_mode(on=True):
+    global _dark
+    old, _dark = _dark, on
+    try:
+        yield
+    finally:
+        _dark = old
+
+
+def keep(color):
+    """深色版里保持原色（不参与 DARK 换色）；浅色版原样返回。"""
+    return f"keep:{color}" if _dark else color
+
+
+def recolor(svg):
+    """按 DARK 表把浅色 SVG 换成深色；keep: 前缀的颜色保持原样。"""
+    import re
+    return re.sub(r"(keep:)?(#[0-9a-fA-F]{6})\b",
+                  lambda m: m.group(2) if m.group(1) else DARK.get(m.group(2).lower(), m.group(2)), svg)

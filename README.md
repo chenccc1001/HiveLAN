@@ -16,9 +16,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/chenccc1001/HiveLAN/releases"><img alt="内测版本" src="https://img.shields.io/github/v/release/chenccc1001/HiveLAN?filter=hive-*&label=%E5%86%85%E6%B5%8B&labelColor=1d2233&color=eda94a&style=flat-square" /></a>
-  <img alt="系统：macOS" src="https://img.shields.io/badge/%E7%B3%BB%E7%BB%9F-macOS-f3e6cc?labelColor=1d2233&style=flat-square&logo=apple&logoColor=white" />
-  <a href="LICENSE"><img alt="MIT 许可" src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF-MIT-f3e6cc?labelColor=1d2233&style=flat-square" /></a>
+  <a href="https://github.com/chenccc1001/HiveLAN/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/v/release/chenccc1001/HiveLAN?filter=hive-*&label=%E5%86%85%E6%B5%8B&labelColor=3a4158&color=eda94a&style=flat-square" /><img alt="内测版本" src="https://img.shields.io/github/v/release/chenccc1001/HiveLAN?filter=hive-*&label=%E5%86%85%E6%B5%8B&labelColor=1d2233&color=eda94a&style=flat-square" /></picture></a>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/%E7%B3%BB%E7%BB%9F-macOS-f3e6cc?labelColor=3a4158&style=flat-square&logo=apple&logoColor=white" /><img alt="系统：macOS" src="https://img.shields.io/badge/%E7%B3%BB%E7%BB%9F-macOS-f3e6cc?labelColor=1d2233&style=flat-square&logo=apple&logoColor=white" /></picture>
+  <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF-MIT-f3e6cc?labelColor=3a4158&style=flat-square" /><img alt="MIT 许可" src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF-MIT-f3e6cc?labelColor=1d2233&style=flat-square" /></picture></a>
   &nbsp;<sup><a href="README_EN.md">English</a></sup>
 </p>
 
@@ -28,6 +28,8 @@
 
 <p align="center">
   <picture>
+    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/assets/who-for-mobile-dark.svg?v=1" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/who-for-dark.svg?v=1" />
     <source media="(max-width: 600px)" srcset="docs/assets/who-for-mobile.svg?v=1" />
     <img src="docs/assets/who-for.svg?v=3" width="100%" alt="让几台电脑分头干活，用上闲置的 Mac，给主力电脑减轻负担。" />
   </picture><br />
@@ -49,6 +51,8 @@
 
 <p align="center">
   <picture>
+    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/assets/start-steps-mobile-dark.svg?v=1" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/start-steps-dark.svg?v=1" />
     <source media="(max-width: 600px)" srcset="docs/assets/start-steps-mobile.svg?v=1" />
     <img src="docs/assets/start-steps.svg?v=4" width="100%" alt="在主力电脑发一句话，到另一台 Mac 粘贴一行邀请，再回主力电脑看蜂王派出第一个任务。" />
   </picture>
@@ -150,6 +154,8 @@ Codex 会请你点几次批准，然后弹出邀请窗口。点「复制邀请�
 
 <p align="center">
   <picture>
+    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/assets/chat-demo-mobile-dark.svg?v=1" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/chat-demo-dark.svg?v=1" />
     <source media="(max-width: 600px)" srcset="docs/assets/chat-demo-mobile.svg?v=1" />
     <img src="docs/assets/chat-demo.svg?v=4" width="100%" alt="「main-蜂王」派工蜂找卡，工蜂报回卡片名，蜂王核对成功。接着，你可以在同一个窗口交代下一件事。" />
   </picture><br />

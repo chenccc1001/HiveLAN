@@ -13,7 +13,7 @@
 """
 from hive_art import (FONT, NAVY, HONEY, GREY, LINE, CREAM, REDUCE, LW, LW_FINE, BEE_HERO,
                       FS_BODY, defs, board, card, bee, laptop, screen_box, bubble, check,
-                      latin_hyphen, text_w, text_w_en, svg_doc, write)
+                      latin_hyphen, text_w, text_w_en, svg_doc, write, dark_mode)
 
 W, H = 1200, 404
 WX, WY, WW = 24, 24, 800              # 对话窗口
@@ -260,7 +260,14 @@ def build_en():
     write("chat-demo-en-mobile.svg", _render(Layout(mobile=True, lang="en")))
 
 
+def build_all():
+    """浅色 4 张 + 深色 4 张（*-dark.svg）。"""
+    for dark in (False, True):
+        with dark_mode(dark):
+            build()
+            build_mobile()
+            build_en()
+
+
 if __name__ == "__main__":
-    build()
-    build_mobile()
-    build_en()
+    build_all()

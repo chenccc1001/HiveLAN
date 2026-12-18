@@ -14,17 +14,9 @@ if __name__ == "__main__":
     (hive_story.ASSETS / "hive-story-en.svg").write_text(hive_story.svg_en, encoding="utf-8")
     print(f"hive-story-en.svg: {len(hive_story.svg_en.encode())} bytes")
     wordmark.build()
-    who_for.build()
-    who_for.build_mobile()
-    who_for.build("en")
-    who_for.build_mobile("en")
-    start_steps.build()
-    start_steps.build_mobile()
-    start_steps.build("en")
-    start_steps.build_mobile("en")
-    chat_demo.build()
-    chat_demo.build_mobile()
-    chat_demo.build_en()
+    who_for.build_all()       # 浅色 + 深色
+    start_steps.build_all()   # 浅色 + 深色
+    chat_demo.build_all()     # 浅色 + 深色
     buttons.build()
     footer.build()
     social.build()

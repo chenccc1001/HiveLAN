@@ -9,7 +9,7 @@
 """
 from hive_art import (FONT, NAVY, HONEY, GREY, LINE, CREAM, REDUCE, LW, LW_FINE, BEE_SMALL,
                       FS_LABEL, FS_BODY, W_CURRENT, defs, board, card, cell, bee, laptop, screen_box,
-                      bubble, check, latin_hyphen, text_w_en, svg_doc, write)
+                      bubble, check, latin_hyphen, text_w_en, svg_doc, write, keep, dark_mode)
 
 W, H = 1200, 404
 PW, PH, PY = 352, 276, 24
@@ -87,9 +87,9 @@ def _scene(lang="zh"):
     tx = ix + 22
     term = (f'<text x="{tx:g}" y="{iy+52:g}" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="30" '
             f'font-weight="700" fill="{HONEY}">$</text>'
-            + "".join(pill(x, iy + 34, w, CREAM, ".6", f"k{j}")
+            + "".join(pill(x, iy + 34, w, keep(CREAM), ".6", f"k{j}")
                       for j, (x, w) in enumerate(((tx + 30, 62), (tx + 100, 76), (tx + 184, 30))))
-            + pill(tx + 30, iy + 70, 110, CREAM, ".35", "ok")
+            + pill(tx + 30, iy + 70, 110, keep(CREAM), ".35", "ok")
             + f'<g class="ok">{check(tx+164, iy+76, 13, sw=3)}</g>'
             + f'<rect x="{tx+30:g}" y="{iy+100:g}" width="15" height="24" rx="2" fill="{HONEY}"/>')
     p2 = laptop(c2, TOP, LW_, LH_, inner=term, screen=NAVY)[0] + perch(c2, "flight")
@@ -253,8 +253,15 @@ def build_mobile(lang="zh"):
 M_HEAD_EN, M_PH_EN, M_GAP_EN = 76, 232, 28
 
 
+def build_all():
+    """浅色 4 张 + 深色 4 张（*-dark.svg）。"""
+    for dark in (False, True):
+        with dark_mode(dark):
+            build()
+            build_mobile()
+            build("en")
+            build_mobile("en")
+
+
 if __name__ == "__main__":
-    build()
-    build_mobile()
-    build("en")
-    build_mobile("en")
+    build_all()

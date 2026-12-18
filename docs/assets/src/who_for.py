@@ -9,7 +9,7 @@
 英文版 who-for-en.svg / who-for-en-mobile.svg：同一套插画，只换标签（两行）。
 """
 from hive_art import (FONT, NAVY, HONEY, GREY, CREAM, REDUCE, LW, LW_FINE, BEE_HERO, FS_LABEL, W_LABEL,
-                      defs, board, card, cell, bee, laptop, screen_box, bubble, arrow_head, text_w_en, svg_doc, write)
+                      defs, board, card, cell, bee, laptop, screen_box, bubble, arrow_head, text_w_en, svg_doc, write, dark_mode)
 
 W, H = 1200, 400
 CW, CH, CY = 360, 340, 30
@@ -193,8 +193,15 @@ def build_mobile(lang="zh"):
     write("who-for-mobile.svg", svg)
 
 
+def build_all():
+    """浅色 4 张 + 深色 4 张（*-dark.svg）。"""
+    for dark in (False, True):
+        with dark_mode(dark):
+            build()
+            build_mobile()
+            build("en")
+            build_mobile("en")
+
+
 if __name__ == "__main__":
-    build()
-    build_mobile()
-    build("en")
-    build_mobile("en")
+    build_all()
