@@ -43,9 +43,13 @@ case "$1" in
     *) exit 1 ;;
 esac
 STUB
-git init -q && git add hive && git -c user.name=hive -c user.email=hive@localhost -c commit.gpgsign=false commit -qm test || die "准备 Git"
-revision=$(git rev-parse HEAD) || die "读取版本"
-git remote add origin https://github.com/hive-a/example.git || die "准备远端地址"
+echo 教程 >hive/MAIN.md
+revision=$(printf '%040d' 1)
+printf 'hive-a/example\n%s\n' "$revision" >hive/SOURCE
+mkdir "$work/bin"
+printf '#!/bin/bash\ntouch "$HOME/git-called"\nexit 1\n' >"$work/bin/git"
+chmod +x "$work/bin/git"
+export PATH="$work/bin:$PATH"
 run_install() { /bin/bash hive/install.sh "$@"; }
 expect_failure() {
     if run_install >"$work/error" 2>&1 || ! grep -Fq "$1" "$work/error"; then
@@ -57,40 +61,45 @@ mode() { [ "$(stat -f '%Lp' "$1")" = "$2" ] || die "权限 $1"; }
 expect_failure "安装官方"
 chmod +x "$fake" || die "模拟 App"
 FAKE_STATE=NeedsLogin expect_failure "完成登录"
-git update-ref refs/remotes/other/main "$revision" || die "模拟其他远端"
-expect_failure "还没推送"
+for source in 'hive-a/example;bad' 'hive-a/..' 'hive-a' 'a/b/c'; do
+    printf '%s\n%s\n' "$source" "$revision" >hive/SOURCE
+    expect_failure "没通过检查"
+done
+printf 'hive-a/example\nabc\n' >hive/SOURCE
+expect_failure "没通过检查"
+printf 'hive-a/example\n%s\nextra\n' "$revision" >hive/SOURCE
+expect_failure "没通过检查"
 [ ! -e "$root" ] || die "检查失败时不应写入蜂王目录"
-git update-ref refs/remotes/origin/main "$revision" || die "模拟已推送"
+printf 'hive-a/example\n%s\n' "$revision" >hive/SOURCE
 run_install || die "首次安装"
 mode "$root" 700
 mode "$entry" 700
 mode "$root/bin/hive" 700
-for file in "$root/config" "$rule" "$root/VERSION" "$skill"; do mode "$file" 600; done
-for file in VERSION lib/common.sh bin/hive; do cmp "hive/$file" "$root/$file" || die "$file"; done
-grep -Fq "'$entry' send " "$skill" || die "说明书缺少完整路径"
+for file in "$root/config" "$rule" "$root/VERSION" "$root/MAIN.md" "$skill"; do mode "$file" 600; done
+for file in VERSION MAIN.md lib/common.sh bin/hive; do cmp "hive/$file" "$root/$file" || die "$file"; done
+grep -Fq "'$entry' token" "$skill" || die "说明书缺少完整路径"
 if grep -Eq '`(hive |~/.local/bin/hive)' "$skill"; then die "说明书还在使用未展开的入口"; fi
-command_line=$(awk -F'`' '{for (i=2;i<=NF;i+=2) if ($i ~ / status$/) print $i}' "$skill")
+command_line="'$entry' status"
 [ "$(PATH=/usr/bin:/bin /bin/bash -c "$command_line")" = ok ] || die "照说明书调用入口"
 [ ! -e "$HOME/.codex" ] && [ ! -e "$HOME/.ssh" ] || die "不应触碰默认设置"
 printf 'KEEP=yes\n' >>"$root/config" || die "模拟用户设置"
 cp "$root/config" "$work/before" || die "备份设置"
-host=github.com
-git remote set-url origin "git@$host:hive-a/example.git" || die "更换地址格式"
 run_install || die "重复安装"
 cmp "$work/before" "$root/config" || die "重复安装改动了设置"
 (
     source "$root/config" &&
     [ "$HIVE_RAW_BASE" = "https://raw.githubusercontent.com/hive-a/example/$revision" ] &&
     [ "$HIVE_RELEASE_BASE" = "https://github.com/hive-a/example/releases/download" ] &&
+    [ "$HIVE_JOIN_SHA256" = "$(shasum -a 256 <hive/join.sh | cut -d' ' -f1)" ] &&
     [ "$HIVE_ROLE/$HIVE_TS_VERSION/$KEEP" = "queen/$(cat hive/TS_VERSION)/yes" ]
 ) || die "下载地址或原有设置"
-git -c user.name=hive -c user.email=hive@localhost commit --allow-empty -qm 本地改动 || die "模拟未推送更新"
-expect_failure "还没推送"
-cmp "$work/before" "$root/config" || die "未推送更新不应更改原有下载地址"
-git remote set-url origin 'https://github.com/hive-a/example;bad' || die "模拟无效地址"
-expect_failure "检查 GitHub"
+printf 'hive-a/example\nbad\n' >hive/SOURCE
+expect_failure "没通过检查"
 cmp "$work/before" "$root/config" || die "无效地址损坏原设置"
-echo "通过：App 命令行模式、未推送拦截、安装、完整路径、文件权限、重复安装和下载地址"
+[ ! -e "$HOME/git-called" ] || die "安装时调用了 Git"
+mv hive/MAIN.md "$work/tutorial"
+cmp "$work/tutorial" "$root/MAIN.md" || die "教程依赖解压目录"
+echo "通过：无需 Git、来源检查、安装、教程、完整路径、权限、重复安装和下载地址"
 if command -v codex >/dev/null 2>&1; then
     codex --version || die "Codex 版本"
     check_policy() {
@@ -104,10 +113,11 @@ if command -v codex >/dev/null 2>&1; then
             [ "$result" = '{"matchedRules":[]}' ] || die "误放行 $*"
         fi
     }
-    for sub in init token invite add login list status send tasks show more fetch remove update; do
+    for sub in init token invite add login list status progress remove update; do
         check_policy miss hive "$sub"
         check_policy allow "$entry" "$sub"
     done
+    for sub in send tasks show more fetch; do check_policy miss "$entry" "$sub"; done
     check_policy miss hive _worker
     check_policy miss "$entry" _worker
     check_policy miss "$entry" unknown
@@ -116,7 +126,7 @@ if command -v codex >/dev/null 2>&1; then
     check_policy miss /tmp/hive send
     check_policy miss ssh hive-a
     check_policy miss bash -c 'hive list'
-    echo "通过：Codex 仅放行完整路径的 14 个子命令，14 个裸名调用及 8 个其他反例均未匹配"
+    echo "通过：Codex 仅放行完整路径的 10 个子命令，旧入口均未匹配"
 else
     echo "跳过规则实测：未安装 Codex CLI"
 fi

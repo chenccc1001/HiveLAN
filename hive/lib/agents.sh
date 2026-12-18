@@ -1,7 +1,9 @@
 # 蜂王端。工蜂负责保存登录凭据，蜂王只接收一次性验证码。
 agents_install() {
-    valid_name "${1:-}" || die "请指定有效的工蜂名。"
-    remote_hive "$1" codex-install || die "工蜂上的 Codex 安装失败，请检查上面的提示。"
+    local HOST USER OS ARCH ADDED
+    worker_conf "$1"
+    [ "$OS" = darwin ] || die "目前只能添加 Mac。"
+    orca_preflight "$ARCH" && push_asset "$1" "codex-$ARCH" && push_asset "$1" "node-$ARCH"
 }
 
 agents_status() {

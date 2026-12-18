@@ -1,0 +1,118 @@
+# 蜂王按工蜂的机型准备软件。节点间只传文件和校验信息，不在工蜂上下载。
+asset() {
+    local cpu path
+    version=0.179.0 n=0 node_sha=- label=Codex
+    case $1 in
+        codex-arm64) cpu=arm64 target=aarch64-apple-darwin n=146070789 sha=0877c27c872a62c2eddf45f7d55653fea678608c65bf58393450a11d54eaf93f ;;
+        codex-x86_64) cpu=x64 target=x86_64-apple-darwin n=157476698 sha=435e2cfd63a5e50002163291f85cc0652fd6891bede8051c634fabd685caf02a ;;
+        node-arm64|node-x86_64) label="Orca 需要的文件"; orca_node_asset "${1#node-}" || return 1 ;;
+        *) return 1 ;;
+    esac
+    if [ "$node_sha" = - ]; then
+        path="@openai/codex/-/codex-$version-darwin-$cpu.tgz"
+        urls="https://registry.npmmirror.com/$path https://registry.npmjs.org/$path"
+    fi
+    part="$(hive_home)/cache/$sha.part"
+}
+
+progress() {
+    local dir="$(hive_home)/progress" tmp
+    valid_name "$1" && mkdir -p "$dir" && tmp=$(mktemp "$dir/.progress.XXXXXXXX") &&
+        printf '%s\n' "$2${3:+，$3%。}" >"$tmp" && mv -f "$tmp" "$dir/$1"
+}
+
+cmd_progress() {
+    [ "$#" = 1 ] && valid_name "$1" || die "请告诉我要查看哪台电脑。"
+    cat "$(hive_home)/progress/$1" 2>/dev/null || die "还没有工蜂 $1 的添加记录。"
+}
+
+depot_get() (
+    local url try file candidate hash pid size total rc
+    asset "$2" || return 1
+    file=${part%.part}
+    mkdir -p "${file%/*}" && hive_lock "$file.lock" || die "主力机正在准备这份文件，请稍后再试。"
+    trap "rm -f $(shell_quote "$file.headers"); hive_unlock $(shell_quote "$file.lock")" EXIT
+    for candidate in "$file" "$part"; do
+        if [ -f "$candidate" ] && hash=$(shasum -a 256 <"$candidate") && [ "${hash%% *}" = "$sha" ]; then
+            [ "$candidate" = "$file" ] || mv -f "$part" "$file" || return 1
+            echo "$file"; return 0
+        fi
+    done
+    for url in $urls; do
+        for try in 1 2; do
+            progress "$1" "正在主力机上准备 ${label}。"
+            curl -qfsSL --proto '=https' --http1.1 --connect-timeout 15 --speed-time 20 --speed-limit 1024 \
+                -C - -D "$file.headers" -o "$part" "$url" &
+            pid=$!
+            while kill -0 "$pid" 2>/dev/null; do
+                sleep 1
+                size=$(stat -f %z "$part" 2>/dev/null) || continue
+                total=$n
+                if [ "$total" = 0 ] && [ -f "$file.headers" ]; then
+                    total=$(awk 'tolower($1)=="content-length:"{n=$2} tolower($1)=="content-range:"{sub(/^.*\//,"",$3); n=$3} END{print n+0}' "$file.headers")
+                fi
+                [[ $total =~ ^[1-9][0-9]{0,10}$ ]] && (( size <= total )) && progress "$1" "正在主力机上准备 ${label}" "$((size*100/total))"
+            done
+            wait "$pid"; rc=$?
+            [ -f "$part" ] || continue
+            if hash=$(shasum -a 256 <"$part") && [ "${hash%% *}" = "$sha" ]; then
+                mv -f "$part" "$file" && echo "$file"; return
+            fi
+            (( rc == 0 )) && break
+        done
+        rm -f "$part" || return 1
+    done
+    die "主力机没能准备好 ${label}，请稍后重试。"
+)
+
+push_asset() (
+    set -o pipefail
+    local off file reply done=no
+    asset "$2" || return 1
+    off=$(remote_hive "$1" offset "$2" "$version" "$sha" "$node_sha" </dev/null) || return 1
+    [ "$off" != READY ] || return 0
+    [[ $off =~ ^(0|[1-9][0-9]{0,10})$ ]] || return 1
+    file=$(depot_get "$1" "$2") && n=$(stat -f %z "$file") && (( n > 0 && off <= n )) || return 1
+    progress "$1" "正在把 ${label} 传给工蜂 $1" "$((off*100/n))"
+    tail -c "+$((off+1))" "$file" | remote_hive "$1" receive "$2" "$version" "$sha" "$node_sha" "$off" "$n" | (
+        while IFS= read -r reply; do
+            [ "$done" = no ] || exit 1
+            if [ "$reply" = OK ]; then done=yes; continue; fi
+            [[ $reply =~ ^[0-9]{1,11}$ ]] && (( 10#$reply <= n )) || exit 1
+            if (( 10#$reply == n )); then progress "$1" "文件已传完，正在检查。"
+            else progress "$1" "正在把 ${label} 传给工蜂 $1" "$((10#$reply*100/n))"; fi
+        done
+        [ "$done" = yes ]
+    )
+)
+
+# offset 与 receive 共用：键、版本、包摘要、程序摘要，接收时再附起点和总长度。
+worker_asset() (
+    local version=$2 sha=$3 node_sha=$4 off=${5:-} n=${6:-0} kind size pid hash rc
+    [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $sha =~ ^[0-9a-f]{64}$ ]] || return 1
+    case "$1" in
+        codex-*) kind=codex; asset "$1" && [ "$sha" = "$3" ] && [ "$version" = "$2" ] || return 1 ;;
+        node-arm64|node-x86_64) kind=orca_node; [[ $node_sha =~ ^[0-9a-f]{64}$ ]] || return 1 ;;
+        *) return 1 ;;
+    esac
+    part="$(hive_home)/cache/$sha.part"
+    mkdir -p "${part%/*}" || return 1
+    size=0
+    if [ -f "$part" ]; then size=$(stat -f %z "$part") || return 1; fi
+    if [ "$#" = 4 ]; then
+        if "worker_${kind}_ready" "$1" >&2; then echo READY
+        else echo "$size"; fi
+        return 0
+    fi
+    [[ $size = "$off" && $n = "$6" && $n =~ ^[1-9][0-9]{0,10}$ ]] && (( size <= n )) || return 1
+    ( while sleep 1 && kill -0 $$ 2>/dev/null; do stat -f %z "$part" || exit; done ) &
+    pid=$!
+    cat >>"$part"; rc=$?
+    kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+    size=$(stat -f %z "$part") && echo "$size" || return 1
+    (( rc == 0 && size >= n )) || return 1
+    if (( size != n )) || ! hash=$(shasum -a 256 <"$part") || [ "${hash%% *}" != "$sha" ]; then
+        rm -f "$part"; die "收到的文件不完整，请重试。"
+    fi
+    "worker_${kind}_install" "$1" "$part" >&2 && rm -f "$part" && echo OK
+)

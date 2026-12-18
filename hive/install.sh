@@ -49,10 +49,9 @@ if [ "$action" = uninstall ]; then
 fi
 
 [ "$(uname -s)" = Darwin ] || die "蜂王目前只支持 macOS。"
-git --version >/dev/null 2>&1 || die "请运行 xcode-select --install，装好命令行开发者工具后重试。"
 src=$(cd "$(dirname "$0")" && pwd -P) || die "找不到安装包。"
-for file in bin/hive lib/common.sh VERSION SKILL.md rules/hive.rules; do
-    [ -f "$src/$file" ] || die "安装包缺少 $file，请重新下载完整仓库。"
+for file in bin/hive lib/common.sh VERSION TS_VERSION SOURCE join.sh MAIN.md SKILL.md rules/hive.rules; do
+    [ -f "$src/$file" ] || die "安装包不完整，请重新下载。"
 done
 # shellcheck source=lib/common.sh
 source "$src/lib/common.sh" || die "无法读取蜂王工具。"
@@ -67,26 +66,14 @@ TAILSCALE_BE_CLI=1 "$app" status --json >"$tmp/status" 2>/dev/null &&
     [ "$(json_get "$tmp/status" BackendState 2>/dev/null)" = Running ] ||
     die "请打开 Tailscale，完成登录并连接后重试。"
 
-# 只接受 GitHub 的两个路径段，绝不将远端凭据或任意 shell 文本写入 config。
-remote=$(git -C "$src" config --get remote.origin.url) || die "找不到 origin，请从 GitHub 克隆完整仓库再安装。"
-host=github.com
-case "$remote" in
-    https://github.com/*|ssh://git@"$host"/*) repo=${remote#*github.com/} ;;
-    git@"$host":*) repo=${remote#*:} ;;
-    *) die "请将 origin 设为不带令牌的 GitHub 仓库地址。" ;;
-esac
-repo=${repo%/}
-repo=${repo%.git}
-[[ $repo =~ ^[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+$ && ${repo#*/} != . && ${repo#*/} != .. ]] ||
-    die "请检查 GitHub 仓库地址。"
-revision=$(git -C "$src" rev-parse --verify HEAD) || die "找不到当前仓库版本。"
-[[ $revision =~ ^[a-f0-9]+$ ]] || die "仓库版本有误。"
-published=$(git -C "$src" branch -r --contains "$revision" --list 'origin/*') ||
-    die "无法检查远端分支，请先运行 git fetch origin 后重试。"
-[[ -n $published ]] ||
-    die "在 origin 的远端分支中找不到当前提交，可能还没推送，工蜂会下载不到 join.sh。请运行 git fetch origin，切换到已推送的版本后重试。"
-git -C "$src" cat-file -e "$revision:hive/join.sh" 2>/dev/null ||
-    die "当前提交没有 hive/join.sh，请切换到包含入网脚本的版本后重试。"
+# 包内来源只允许两行，写入设置前先检查。
+{ IFS= read -r repo && IFS= read -r revision && ! IFS= read -r extra && [ -z "$extra" ]; } <"$src/SOURCE" &&
+    [[ $repo =~ ^[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+$ && ${repo#*/} != . && ${repo#*/} != .. && $revision =~ ^[a-f0-9]{40}$ ]] ||
+    die "这份安装包没通过检查，请重新下载。"
+join_sha=$(shasum -a 256 <"$src/join.sh") || die "无法检查安装包。"
+join_sha=${join_sha%% *}
+tsver=$(cat "$src/TS_VERSION") && [[ $tsver =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+    die "无法读取 Tailscale 版本。"
 raw=https://raw.githubusercontent.com/$repo/$revision
 release=https://github.com/$repo/releases/download
 
@@ -111,19 +98,19 @@ for dir in bin lib; do
         [ -f "$file" ] && install -m 700 "$file" "$root/$dir/" || die "无法安装 $dir。"
     done
 done
-install -m 600 "$src/VERSION" "$root/VERSION" || die "无法写入版本。"
+install -m 600 "$src/VERSION" "$src/MAIN.md" "$root/" || die "无法保存版本和教程。"
 "$root/bin/hive" init || die "蜂王初始化失败。"
 config=$root/config
 [ -f "$config" ] || die "初始化没有生成设置文件。"
 new=$(mktemp "$root/config.XXXXXX") || die "无法准备设置文件。"
-tsver=$(tr -d '[:space:]' <"$src/TS_VERSION") && [[ $tsver =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
-    die "无法读取 Tailscale 版本。"
-awk -v raw="$raw" -v release="$release" -v tsver="$tsver" '
+awk -v join_sha="$join_sha" -v raw="$raw" -v release="$release" -v tsver="$tsver" '
+    /^HIVE_JOIN_SHA256=/ { if (!j++) print "HIVE_JOIN_SHA256=" join_sha; next }
     /^HIVE_RAW_BASE=/ { if (!r++) print "HIVE_RAW_BASE=" raw; next }
     /^HIVE_RELEASE_BASE=/ { if (!d++) print "HIVE_RELEASE_BASE=" release; next }
     /^HIVE_TS_VERSION=/ { if (!v++) print "HIVE_TS_VERSION=" tsver; next }
     { print }
     END {
+        if (!j) print "HIVE_JOIN_SHA256=" join_sha
         if (!r) print "HIVE_RAW_BASE=" raw
         if (!d) print "HIVE_RELEASE_BASE=" release
         if (!v) print "HIVE_TS_VERSION=" tsver
@@ -134,5 +121,4 @@ mkdir -p "${entry%/*}" "${skill%/*}" "${rule%/*}" &&
     install -m 700 "$tmp/entry" "$entry" &&
     install -m 600 "$tmp/skill" "$skill" &&
     install -m 600 "$tmp/rules" "$rule" || die "无法安装入口、说明书或规则。"
-echo "蜂王已安装，可以直接继续设置，不用重启 Codex。这次对话里运行 hive 可能要点几次“批准”，下次打开 Codex 起就不用了。"
-echo "首次使用请在 Tailscale 后台生成 API 访问令牌，交给蜂王保存。"
+echo "主力机已装好 HiveLAN。首次使用时，请把刚生成的那串字符粘贴到弹窗里，不要发到聊天里。"

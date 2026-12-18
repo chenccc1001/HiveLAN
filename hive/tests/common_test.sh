@@ -56,7 +56,7 @@ cp "$tmp/bin/ssh" "$tmp/bin/tailscale" || exit 1
 chmod +x "$tmp/bin/"* || exit 1
 export PATH="$tmp/bin:$PATH"
 [ "$(tailscale_cli)" = "$tmp/bin/tailscale" ] || fail "查找命令"
-[ "$(hive_ssh a 'echo test')" = "$(printf '<%s>\n' -F "$HIVE_HOME/ssh_config" -o BatchMode=yes hive-a -- 'echo test')" ] || fail "SSH 参数"
+[ "$(hive_ssh a 'echo test')" = "$(printf '<%s>\n' -T -F "$HIVE_HOME/ssh_config" -o BatchMode=yes hive-a -- 'echo test')" ] || fail "SSH 参数"
 [ "$(bash -c "$(hive_git_ssh)")" = "$(printf '<%s>\n' -F "$HIVE_HOME/ssh_config" -o BatchMode=yes)" ] || fail "Git 连接参数"
 
 export HIVE_SSH_SHIM="$tmp/shim"
