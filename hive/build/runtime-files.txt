@@ -1,0 +1,14 @@
+hive/install.sh
+hive/join.sh
+hive/MAIN.md
+hive/SKILL.md
+hive/VERSION
+hive/TS_VERSION
+hive/bin/hive
+hive/lib/agents.sh
+hive/lib/common.sh
+hive/lib/depot.sh
+hive/lib/enroll.sh
+hive/lib/orca.sh
+hive/lib/worker.sh
+hive/rules/hive.rules

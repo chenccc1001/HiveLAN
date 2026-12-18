@@ -30,12 +30,19 @@ for cmd in curl open ssh-shim tailscale ssh sudo; do
     ln -s "$src/tests/e2e/mock" "$LAB/bin/$cmd" || exit 1
 done
 
-# 在首次安装前生成两种机型的假包。只改临时副本中的固定值，仍走完整校验。
-cd "$LAB/src" && cp -R "$src" hive || exit 1
+# 从与发布工作流相同的文件清单打包，测试替身留在包外。
+ln -s "$src/tests/e2e/codex" "$LAB/codex" || exit 1
+mkdir "$LAB/build" && cd "$LAB/build" && cp -R "$src" hive || exit 1
 REV=$(printf '%040d' 1)
 VERSION=$(cat hive/TS_VERSION) || exit 1
 export REV VERSION
 printf 'hive-a/example\n%s\n' "$REV" >hive/SOURCE
+COPYFILE_DISABLE=1 tar -czf "$LAB/hive.tar.gz" -T hive/build/runtime-files.txt hive/SOURCE ||
+    fail "生成安装包"
+cd "$LAB/src" && tar -xzf "$LAB/hive.tar.gz" || fail "解开安装包"
+[ ! -e hive/tests ] && [ ! -e hive/build ] && [ ! -e hive/windows ] || fail "安装包包含开发文件"
+
+# 在首次安装前生成两种机型的假包。只改临时副本中的固定值，仍走完整校验。
 depot="$LAB/src/hive/lib/depot.sh"
 join="$LAB/src/hive/join.sh"
 sed -i '' 's|app=/Applications/Orca.app|app="$HOME/Applications/Orca.app"|' hive/lib/orca.sh || exit 1
@@ -55,7 +62,7 @@ for arch in arm64 x86_64; do
     vendor="package/vendor/$target"
     mkdir -p "$vendor/bin" "$vendor/codex-path" || exit 1
     printf '{"version":"%s","target":"%s"}\n' "$version" "$target" >"$vendor/codex-package.json"
-    printf '#!/bin/bash\nif [ "$1" = --version ]; then echo "codex-cli %s"; exit; fi\nexec "$LAB/src/hive/tests/e2e/codex" "$@"\n' "$version" >"$vendor/bin/codex"
+    printf '#!/bin/bash\nif [ "$1" = --version ]; then echo "codex-cli %s"; exit; fi\nexec "$LAB/codex" "$@"\n' "$version" >"$vendor/bin/codex"
     touch "$vendor/bin/codex-code-mode-host" "$vendor/codex-path/rg"
     chmod +x "$vendor/bin/"* "$vendor/codex-path/rg"
     tar -czf "$pkg" "$vendor" || exit 1
