@@ -121,6 +121,134 @@ def check(cx, cy, r, fill=HONEY, sw=None):
 REDUCE = "@media (prefers-reduced-motion:reduce){"
 
 
+# ==================================================================
+# 线稿规范（辅助插图 who-for / start-steps / chat-demo / footer 共用）
+# 数值都是画布单位（画布宽 1200）。详见 src/README.md「线稿规范」。
+# ==================================================================
+LW = 2.5          # 主轮廓：设备外框、窗口外框、蜂巢格
+LW_FINE = 1.5     # 细节：屏幕内框、分隔线、转轴缝
+LW_BEE = 2.2      # 蜜蜂描边：两档尺寸换算后一样粗
+DEVICE_OPACITY = ".85"   # 设备轮廓用 85% 深蓝，比蜜蜂轻一档
+CELL_OPACITY = ".42"     # 蜂巢格轮廓（和主动画一致）
+R_CARD, R_PANEL, R_DEVICE, R_SCREEN = 16, 14, 12, 6   # 圆角：大卡 / 小卡 / 设备 / 屏幕
+BEE_HERO = 1.5    # 主角蜜蜂（约 80 宽）：笔记本屏幕里唯一的角色
+BEE_SMALL = 1.0   # 格内 / 趴着 / 头像蜜蜂（约 55 宽）
+CELL_SMALL = .72  # 装格内蜂的蜂巢格（半径约 46，正好装下 BEE_SMALL）
+FS_LABEL = 28     # 标签：卡片标题、步骤名（1012 宽页面上约 23px，比 GitHub 的 H2 24px 小一点）
+FS_BODY = 28      # 内容：对话气泡、屏幕里的字、窗口标题、名字（和标签同一字号，靠字重和颜色分层）
+W_LABEL, W_CURRENT = 500, 600   # 标签中等字重；只有当前步骤加粗
+LATIN = ('&quot;SF Pro Text&quot;, BlinkMacSystemFont, &quot;Helvetica Neue&quot;, '
+         'Helvetica, Arial, sans-serif')
+
+_BEE_ANCHOR = {"worker": (23.9, 24.6), "flight": (23.9, 24.6), "sleepy": (23.9, 24.6),
+               "queen": (27.6, 22.4)}
+
+
+def bee(x, y, s=BEE_SMALL, kind="worker", cls=""):
+    """一只线稿蜜蜂，(x, y) 是身体中心，s 是缩放（BEE_HERO / BEE_SMALL）。
+
+    kind: worker 工蜂 / flight 飞行中 / queen 戴王冠的蜂王 / sleepy 睡着（闭眼 .eyeC，睁眼 .eyeO）。
+    描边按 LW_BEE 反算，所以两档蜜蜂的线一样粗；自带颜色，不依赖外层 INK。
+    """
+    ax, ay = _BEE_ANCHOR[kind]
+    if kind == "queen":
+        inner = ('<use href="#hl-wings" transform="translate(11 2) scale(.88)"/>'
+                 '<use href="#hl-royal"/><use href="#hl-tiara"/>')
+    elif kind == "sleepy":
+        inner = ('<use href="#hl-wings"/><use href="#hl-feelers"/><use href="#hl-body"/>'
+                 '<path class="eyeC" fill="none" d="M34.6 27.6q3.4 2.6 6.8 0"/>'
+                 '<use class="eyeO" href="#hl-smile"/>')
+    else:
+        w = "hl-flight" if kind == "flight" else "hl-wings"
+        inner = f'<use href="#{w}"/><use href="#hl-feelers"/><use href="#hl-body"/><use href="#hl-smile"/>'
+    c = f' class="{cls}"' if cls else ""
+    return (f'<g{c} transform="translate({x - ax * s:g} {y - ay * s:g}) scale({s:g})" fill="{NAVY}" '
+            f'stroke="{NAVY}" stroke-width="{LW_BEE / s:.3g}" stroke-linejoin="round" stroke-linecap="round">'
+            f'{inner}</g>')
+
+
+def cell(x, y, s=CELL_SMALL, level=None, cls="", who="worker", bee_cls="", opacity=CELL_OPACITY, outline=NAVY):
+    """米色蜂巢格（中心 x, y，缩放 s），可装蜂蜜和一只蜜蜂。
+
+    level：蜂蜜高度（translateY，74 空 / 26 半格 / -21 满）；cls：驱动蜂蜜的动画类名（写在蜂蜜层上）。
+    who：格里的蜜蜂（worker / queen / sleepy / None）。轮廓线宽按 LW 反算。
+    """
+    t = f'transform="translate({x:g} {y:g}) scale({s:g})"'
+    honey = ""
+    if level is not None or cls:
+        lv = f' transform="translate(0 {level})"' if level is not None and not cls else ""
+        c = f' class="{cls}"' if cls else ""
+        honey = f'<g clip-path="url(#hc)"><g{c}{lv}>{WAVE}</g></g>'
+    b = bee(x, y + 2 * s, s * 1.38, who, bee_cls) if who else ""
+    return (f'<g {t}><use href="#cell" fill="{CREAM}" stroke="none"/>{honey}</g>{b}'
+            f'<g {t}><use href="#cell" fill="none" stroke="{outline}" stroke-opacity="{opacity}" '
+            f'stroke-width="{LW / s:.3g}" stroke-linejoin="round"/></g>')
+
+
+def screen_box(cx, top, w=184, h=120):
+    """笔记本屏幕内框 (x, y, w, h)，和 laptop() 一致。"""
+    return cx - w / 2 + 9, top + 9, w - 18, h - 18
+
+
+def laptop(cx, top, w=184, h=120, inner="", screen=CREAM, clip_id=None):
+    """统一的线稿笔记本（屏幕 w×h，比例约 1.53）。HiveLAN 里"一台 Mac"都画成它：
+    主力电脑在旁边放蜂王，另一台 Mac 放工蜂。inner 画在屏幕里（坐标仍是画布坐标）。
+    clip_id 给定时，会生成一个与屏幕内框同形的 clipPath，方便屏幕里的内容裁剪。
+    返回 (svg, 屏幕内框 (x, y, w, h))。
+    """
+    x = cx - w / 2
+    ix, iy, iw, ih = screen_box(cx, top, w, h)
+    ov = 20                       # 底座两边多出的宽度
+    by = top + h                  # 底座顶边
+    dev = f'stroke="{NAVY}" stroke-opacity="{DEVICE_OPACITY}" stroke-width="{LW}" stroke-linejoin="round" stroke-linecap="round"'
+    fine = f'stroke="{NAVY}" stroke-opacity=".3" stroke-width="{LW_FINE}"'
+    clip = (f'<clipPath id="{clip_id}"><rect x="{ix:g}" y="{iy:g}" width="{iw:g}" height="{ih:g}" rx="{R_SCREEN}"/></clipPath>'
+            if clip_id else "")
+    svg = (f'{clip}<rect x="{x:g}" y="{top:g}" width="{w:g}" height="{h:g}" rx="{R_DEVICE}" fill="{CREAM}" {dev}/>'
+           f'<rect x="{ix:g}" y="{iy:g}" width="{iw:g}" height="{ih:g}" rx="{R_SCREEN}" fill="{screen}" {fine}/>'
+           f'{inner}'
+           f'<path d="M{cx - w/2 - ov:g} {by:g}H{cx + w/2 + ov:g}v4q0 8 -10 8H{cx - w/2 - ov + 10:g}q-10 0 -10 -8Z" '
+           f'fill="{CREAM}" {dev}/>'
+           f'<path d="M{cx - 22:g} {by:g}v2.5q0 2 2 2h40q2 0 2 -2v-2.5" fill="none" {fine}/>')
+    return svg, (ix, iy, iw, ih)
+
+
+def latin_hyphen(s):
+    """把带 ASCII 连字符的英文片段（如 main-、示例卡-7Q2mK8 里的 -7Q2mK8）换成西文字体的 tspan。
+    PingFang 里的 '-' 渲染得像长破折号，和正文里的名字看起来不一样。"""
+    import re
+    return re.sub(r'[A-Za-z0-9]*-[A-Za-z0-9]*',
+                  lambda m: f'<tspan font-family="{LATIN}">{m.group(0)}</tspan>', s)
+
+
+def text_w(s, fs=FS_BODY):
+    """粗略估算文字宽度（中文 1em，西文按字形宽窄）。"""
+    w = 0
+    for ch in s:
+        if ord(ch) > 0x2e80:
+            w += 1
+        elif ch == " ":
+            w += .3
+        elif ch in "il.-":
+            w += .32
+        elif ch.isupper() or ch.isdigit():
+            w += .64
+        else:
+            w += .55
+    return w * fs
+
+
+def arrow_head(x, y, angle_deg, size=9):
+    """开口箭头（两笔），尖端在 (x, y)，朝 angle_deg 方向。"""
+    import math
+    a = math.radians(angle_deg)
+    pts = []
+    for d in (150, -150):
+        b = a + math.radians(d)
+        pts.append((x + size * math.cos(b), y + size * math.sin(b)))
+    return f'M{pts[0][0]:.1f} {pts[0][1]:.1f}L{x:g} {y:g}L{pts[1][0]:.1f} {pts[1][1]:.1f}'
+
+
 def svg_doc(w, h, title, desc, body, css="", defs_xml=""):
     style = f"<style>\n{css}\n</style>" if css else ""
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-labelledby="title desc">

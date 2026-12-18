@@ -27,7 +27,7 @@
 ## Who is it for?
 
 <p align="center">
-  <img src="docs/assets/who-for.svg?v=2" width="100%" alt="Split work across Macs, give an idle laptop a job, or take some load off your main Mac." /><br />
+  <img src="docs/assets/who-for.svg?v=3" width="100%" alt="Split work across Macs, give an idle laptop a job, or take some load off your main Mac." /><br />
   <sub>HiveLAN works only with Codex on macOS for now. Other AI icons in the picture are illustrative.</sub>
 </p>
 
@@ -45,7 +45,7 @@ Codex on your main Mac is the **queen**. It hands out tasks and checks results. 
 > Beta. Setup and connection have been tested in a simulated environment; the full process on two real Macs is still untested. If you get stuck, tell Codex on your main Mac first, or [report an issue](https://github.com/chenccc1001/HiveLAN/issues). Setup prompts and illustrations are in Chinese; the steps below translate what you'll see.
 
 <p align="center">
-  <img src="docs/assets/start-steps.svg?v=3" width="100%" alt="Send a message on your main Mac, paste the invitation on the other Mac, then return to watch the first task." />
+  <img src="docs/assets/start-steps.svg?v=4" width="100%" alt="Send a message on your main Mac, paste the invitation on the other Mac, then return to watch the first task." />
 </p>
 
 Three steps: send a message on your main Mac, paste one line on the other Mac, then come back to watch the first task.
@@ -143,7 +143,7 @@ This only appears if the other Mac isn't signed in to Codex yet.
 ## Everyday tasks
 
 <p align="center">
-  <img src="docs/assets/chat-demo.svg?v=3" width="100%" alt="In main-蜂王, the queen checks the card name sent back by the worker. You can now give the next task in the same chat." /><br />
+  <img src="docs/assets/chat-demo.svg?v=4" width="100%" alt="In main-蜂王, the queen checks the card name sent back by the worker. You can now give the next task in the same chat." /><br />
   <sub>Illustration. The real conversation happens in the 「main-蜂王」 chat in Orca.</sub>
 </p>
 
@@ -184,7 +184,12 @@ Once tasks finish, say “Remove worker a” using your worker's name. Your file
 
 </details>
 
----
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/footer-dark.svg?v=1" />
+    <img src="docs/assets/footer-light.svg?v=1" width="100%" alt="" />
+  </picture>
+</p>
 
 [Back to start](#start) · [Setup guide (Chinese)](hive/README.md) · [Design notes (Chinese)](docs/00-设计-v3.md) · [Report an issue](https://github.com/chenccc1001/HiveLAN/issues)
 

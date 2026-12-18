@@ -27,7 +27,7 @@
 ## 适合谁
 
 <p align="center">
-  <img src="docs/assets/who-for.svg?v=2" width="100%" alt="让几台电脑分头干活，用上闲置的 Mac，给主力电脑减轻负担。" /><br />
+  <img src="docs/assets/who-for.svg?v=3" width="100%" alt="让几台电脑分头干活，用上闲置的 Mac，给主力电脑减轻负担。" /><br />
   <sub>目前只支持 Mac 上的 Codex，图中其他 AI 图标仅作示意。</sub>
 </p>
 
@@ -45,7 +45,7 @@
 > 内测中。安装和接入已在模拟环境测过，两台真 Mac 的全流程尚未实测。卡住了先告诉主力电脑上的 Codex，也欢迎[反馈问题](https://github.com/chenccc1001/HiveLAN/issues)。
 
 <p align="center">
-  <img src="docs/assets/start-steps.svg?v=3" width="100%" alt="在主力电脑发一句话，到另一台 Mac 粘贴一行邀请，再回主力电脑看蜂王派出第一个任务。" />
+  <img src="docs/assets/start-steps.svg?v=4" width="100%" alt="在主力电脑发一句话，到另一台 Mac 粘贴一行邀请，再回主力电脑看蜂王派出第一个任务。" />
 </p>
 
 一共三步：主力电脑发一句话，另一台粘贴一行，再回主力电脑看第一次派活。
@@ -143,7 +143,7 @@ Codex 会请你点几次批准，然后弹出邀请窗口。点「复制邀请�
 ## 以后怎么用
 
 <p align="center">
-  <img src="docs/assets/chat-demo.svg?v=3" width="100%" alt="「main-蜂王」派工蜂找卡，工蜂报回卡片名，蜂王核对成功。接着，你可以在同一个窗口交代下一件事。" /><br />
+  <img src="docs/assets/chat-demo.svg?v=4" width="100%" alt="「main-蜂王」派工蜂找卡，工蜂报回卡片名，蜂王核对成功。接着，你可以在同一个窗口交代下一件事。" /><br />
   <sub>示意动画。真实对话在 Orca 的「main-蜂王」窗口里。</sub>
 </p>
 
@@ -184,7 +184,12 @@ Codex 会请你点几次批准，然后弹出邀请窗口。点「复制邀请�
 
 </details>
 
----
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/footer-dark.svg?v=1" />
+    <img src="docs/assets/footer-light.svg?v=1" width="100%" alt="" />
+  </picture>
+</p>
 
 [回到开始](#开始) · [详细步骤](hive/README.md) · [设计说明](docs/00-设计-v3.md) · [反馈问题](https://github.com/chenccc1001/HiveLAN/issues)
 
