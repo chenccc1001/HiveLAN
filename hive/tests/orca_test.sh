@@ -81,4 +81,5 @@ grep -Fq '.hive-orca-a.txt' "$root/MAIN.md" && grep -Fq 'orcadDeployment.sshTarg
 [ "$(grep -c '关闭编辑页.*未连接且不在连接中时点该行 Connect' "$root/SKILL.md")" = 2 ] || fail "自动或手动复用漏了连接"
 for guide in SKILL.md MAIN.md; do
     grep -q 'ORCA_CLI_COMMAND.*未设置才用.*command -v orca' "$root/$guide" || fail "$guide 缺少命令定位"
+    grep -q "普通文件夹，不用 Git 项目.*开发工具" "$root/$guide" || fail "$guide 漏了练习目录提醒"
 done
