@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="560" viewBox="0 0 1200 560" role="img" aria-labelledby="title desc">
 <title id="title">HiveLAN：一台电脑指挥，几台电脑一起干活</title>
-<desc id="desc">四步动画。开始时只有中间一台电脑，蜂巢格装满蜂蜜，里面的蜜蜂满头大汗，头顶叠着五个对话气泡，里面是 Codex、Claude、Antigravity 的图标，代表它独自运行的智能体；另外六个空格子（代表其他电脑）零散地分布在远处。一、连接蜂巢：六个格子被拉过来，卡进蜂王周围的空位，围成蜂巢。二、填入工蜂：五个格子里依次出现工蜂，有一格暂时空着。三、派发任务：四个气泡一个个飞到工蜂头顶，一只分到两个，两只各分到一个，两只待命；分到越多蜂蜜越满。剩下一个气泡做完后消失，中间的蜂蜜随之流走，蜜蜂也平静下来。四、蜂王登基：中间的蜂蜜全部流光，格子变成深蓝色，里面出现戴金色王冠的蜂王。底部步骤条高亮当前步骤，完成的打勾；停留几秒后循环。</desc>
+<desc id="desc">四步动画。开始时只有中间一台电脑，蜂巢格装满蜂蜜，里面的蜜蜂满头大汗，头顶叠着五个对话气泡，里面是 Codex、Claude、Antigravity 的图标，代表它独自运行的智能体；另外六个空格子（代表其他电脑）零散地分布在远处。一、连接蜂巢：六个格子被拉过来，卡进蜂王周围的空位，围成蜂巢。二、填入工蜂：五个格子里依次出现工蜂，有一格暂时空着。三、派发任务：四个气泡一个个飞到工蜂头顶，一只分到两个，两只各分到一个，两只待命；分到越多蜂蜜越满。剩下一个气泡做完后消失，中间的蜂蜜随之流走，蜜蜂也平静下来。四、蜂王登基：中间的蜂蜜全部流光，格子变成深蓝色，里面出现戴金色王冠的蜂王。左上角图例：六边形格子代表一台电脑，蜜蜂代表 AI 助手，气泡代表正在跑的智能体，蜂蜜多少代表电脑负荷。底部步骤条高亮当前步骤，完成的打勾；停留几秒后循环。</desc>
 <defs>
 <path id="hl-wings" fill="#fffbf6" fill-opacity=".93" d="M26 22C34 2 17 2 20 13L24 22Z M25 22C15 1 1 13 12 20Q17 23 25 22Z"/>
 <path id="hl-flight" fill="#fffbf6" fill-opacity=".93" d="M26 22C35 2 20 0 21 11L24 22Z M25 22C21 -5 3 5 13 16Q17 20 25 22Z"/>
@@ -46,7 +46,7 @@
 </defs>
 </symbol>
 <style>
-@keyframes mA{0%,5%{transform:translate(300px,146px);animation-timing-function:cubic-bezier(.45,0,.2,1)}17%,97.8%{transform:translate(540px,146px)}98.2%,100%{transform:translate(300px,146px)}}.cA{transform:translate(300px,146px);animation:mA 20s infinite}
+@keyframes mA{0%,5%{transform:translate(420px,146px);animation-timing-function:cubic-bezier(.45,0,.2,1)}17%,97.8%{transform:translate(540px,146px)}98.2%,100%{transform:translate(420px,146px)}}.cA{transform:translate(420px,146px);animation:mA 20s infinite}
 @keyframes mB{0%,7%{transform:translate(1020px,146px);animation-timing-function:cubic-bezier(.45,0,.2,1)}20.5%,97.8%{transform:translate(660px,146px)}98.2%,100%{transform:translate(1020px,146px)}}.cB{transform:translate(1020px,146px);animation:mB 20s infinite}
 @keyframes mC{0%,4.5%{transform:translate(840px,250px);animation-timing-function:cubic-bezier(.45,0,.2,1)}15%,97.8%{transform:translate(720px,250px)}98.2%,100%{transform:translate(840px,250px)}}.cC{transform:translate(840px,250px);animation:mC 20s infinite}
 @keyframes mD{0%,6%{transform:translate(180px,354px);animation-timing-function:cubic-bezier(.45,0,.2,1)}19%,97.8%{transform:translate(480px,250px)}98.2%,100%{transform:translate(180px,354px)}}.cD{transform:translate(180px,354px);animation:mD 20s infinite}
@@ -129,4 +129,5 @@
 <g class="s4c"><circle cx="797" cy="528" r="8" fill="#1d2233"/><text x="797" y="531.8" text-anchor="middle" font-size="10.5" font-weight="600" fill="#fffbf6">4</text><text x="811" y="533" font-weight="600" fill="#1d2233">蜂王登基</text></g>
 <g class="s4d"><circle cx="797" cy="528" r="8" fill="#eda94a"/><path d="M793.4 528.2l2.5 2.6 4.8-5.2" fill="none" stroke="#fffbf6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text x="811" y="533" fill="#5b6275">蜂王登基</text></g>
 </g>
+<g font-family="-apple-system, &quot;PingFang SC&quot;, &quot;Microsoft YaHei&quot;, sans-serif" font-size="13.5" fill="#5b6275"><rect x="16" y="18" width="196" height="122" rx="12" fill="#fffbf6" fill-opacity=".92" stroke="#1d2233" stroke-opacity=".06"/><g transform="translate(36 42) scale(.2)"><use href="#cell" fill="#fffbf6" stroke="#1d2233" stroke-opacity=".5" stroke-width="7"/></g><text x="56" y="47">蜂巢 = 一台电脑</text><g transform="translate(36 72) scale(.52) translate(-23 -26)" fill="#1d2233" stroke="#1d2233" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#hl-wings"/><use href="#hl-feelers"/><use href="#hl-body"/><use href="#hl-smile"/></g><text x="56" y="77">蜜蜂 = AI 助手</text><g transform="translate(36 99) scale(1.35)"><path d="M-2 6a7 7 0 1 1 4 0l-2 3Z" fill="#fffbf6" stroke="#1d2233" stroke-width=".8"/><use href="#mk-codex" x="-5" y="-5.5" width="10" height="10"/></g><text x="56" y="107">气泡 = 正在跑的 agent</text><g transform="translate(36 132) scale(.2)"><use href="#cell" fill="#fffbf6"/><g clip-path="url(#hc)"><path transform="translate(0 -21)" d="M-60 0C-14 -13 12 13 60 0V140H-60Z" fill="#eda94a"/></g><use href="#cell" fill="none" stroke="#1d2233" stroke-opacity=".5" stroke-width="7"/></g><text x="56" y="137">蜂蜜 = 电脑负荷</text></g>
 </svg>
