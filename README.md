@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/hive-story.svg" alt="连接蜂巢、填入工蜂、派发任务、蜂王登基" width="100%" />
+  <img src="docs/assets/hive-story.svg?v=4" alt="连接蜂巢、填入工蜂、派发任务、蜂王登基" width="100%" />
 </p>
 
 <h1 align="center">HiveLAN</h1>
