@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="480" viewBox="0 0 1200 480" role="img" aria-labelledby="title desc">
+  <title id="title">连接蜂巢：分散的电脑拼成一个蜂巢</title>
+  <desc id="desc">左边七个六边形格子散落各处，彼此只有淡淡的虚线；箭头右边，它们拼成一个紧密的蜂巢，中间深色一格是蜂王。</desc>
+  <defs>
+    <path id="cell" d="M0.00 -52.00 45.03 -26.00 45.03 26.00 0.00 52.00 -45.03 26.00 -45.03 -26.00Z" stroke-width="2" stroke-linejoin="round"/>
+  </defs>
+  <rect width="1200" height="480" rx="16" fill="#fffbf6"/>
+  <g stroke="#5b6275" stroke-width="1.5" stroke-dasharray="4 7" stroke-linecap="round" fill="none" opacity=".45">
+    <path d="M249.4 179.7L162.6 124.3"/>
+    <path d="M287.2 153.4L280.8 124.6"/>
+    <path d="M353.1 184.0L424.9 146.0"/>
+    <path d="M245.3 236.6L158.7 275.4"/>
+    <path d="M350.9 243.7L419.1 286.3"/>
+    <path d="M297.0 271.9L295.0 312.1"/>
+  </g>
+  <g transform="translate(112 92) rotate(-14)"><use href="#cell" fill="#ffe7c7" stroke="#1d2233" stroke-opacity=".55"/></g>
+  <g transform="translate(268 66) rotate(18)"><use href="#cell" fill="#ffe7c7" stroke="#1d2233" stroke-opacity=".55"/></g>
+  <g transform="translate(478 118) rotate(-9)"><use href="#cell" fill="#ffe7c7" stroke="#1d2233" stroke-opacity=".55"/></g>
+  <g transform="translate(104 300) rotate(11)"><use href="#cell" fill="#ffe7c7" stroke="#1d2233" stroke-opacity=".55"/></g>
+  <g transform="translate(470 318) rotate(-20)"><use href="#cell" fill="#ffe7c7" stroke="#1d2233" stroke-opacity=".55"/></g>
+  <g transform="translate(292 372) rotate(24)"><use href="#cell" fill="#ffe7c7" stroke="#1d2233" stroke-opacity=".55"/></g>
+  <g transform="translate(300 212) rotate(8)"><use href="#cell" fill="#1d2233" stroke="#1d2233"/><path fill="#eda94a" stroke="#eda94a" stroke-width="1.2" stroke-linejoin="round" transform="translate(-47.3 -12.45) scale(1.1)" d="M35 16L32 5 40 10 43 3 47 10 54 5 51 16Z"/></g>
+  <g stroke="#eda94a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M562 220H632M614 202L634 220 614 238"/>
+  </g>
+  <g transform="translate(854.97 142.00)"><use href="#cell" fill="#ffe7c7" stroke="#1d2233" stroke-opacity=".55"/></g>
+  <g transform="translate(945.03 142.00)"><use href="#cell" fill="#ffe7c7" stroke="#1d2233" stroke-opacity=".55"/></g>
+  <g transform="translate(990.07 220.00)"><use href="#cell" fill="#ffe7c7" stroke="#1d2233" stroke-opacity=".55"/></g>
+  <g transform="translate(809.93 220.00)"><use href="#cell" fill="#ffe7c7" stroke="#1d2233" stroke-opacity=".55"/></g>
+  <g transform="translate(945.03 298.00)"><use href="#cell" fill="#ffe7c7" stroke="#1d2233" stroke-opacity=".55"/></g>
+  <g transform="translate(854.97 298.00)"><use href="#cell" fill="#ffe7c7" stroke="#1d2233" stroke-opacity=".55"/></g>
+  <g transform="translate(900.00 220.00)"><use href="#cell" fill="#1d2233" stroke="#1d2233"/><path fill="#eda94a" stroke="#eda94a" stroke-width="1.2" stroke-linejoin="round" transform="translate(-47.3 -12.45) scale(1.1)" d="M35 16L32 5 40 10 43 3 47 10 54 5 51 16Z"/></g>
+  <text x="300" y="452" text-anchor="middle" font-family="-apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" fill="#5b6275">分散的电脑</text>
+  <text x="900" y="452" text-anchor="middle" font-family="-apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" fill="#5b6275">连接蜂巢</text>
+</svg>

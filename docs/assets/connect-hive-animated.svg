@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="480" viewBox="0 0 1200 480" role="img" aria-labelledby="title desc">
+  <title id="title">连接蜂巢（动画）</title>
+  <desc id="desc">七个散落的六边形格子平滑地移动到一起，拼成一个紧密的蜂巢，中间深色一格是蜂王；停留几秒后循环。</desc>
+  <defs>
+    <path id="cell" d="M0.00 -52.00 45.03 -26.00 45.03 26.00 0.00 52.00 -45.03 26.00 -45.03 -26.00Z" stroke-width="2" stroke-linejoin="round"/>
+    <style>
+      @keyframes fade-lines{0%,10%{opacity:.45}20%,92%{opacity:0}100%{opacity:.45}}
+      @keyframes lab-a{0%,12%{opacity:1}22%,92%{opacity:0}100%{opacity:1}}
+      @keyframes lab-b{0%,40%{opacity:0}50%,86%{opacity:1}92%,100%{opacity:0}}
+      .lines{animation:fade-lines 9s linear infinite}
+      .la{animation:lab-a 9s linear infinite}.lb{opacity:0;animation:lab-b 9s linear infinite}
+      @keyframes mA{0%,12%{transform:translate(232.00px,98.00px) rotate(-14deg);opacity:1;animation-timing-function:cubic-bezier(.45,0,.2,1)}45%,86%{transform:translate(554.97px,142.00px) rotate(0deg);opacity:1}92%{transform:translate(554.97px,142.00px) rotate(0deg);opacity:0}93%{transform:translate(232.00px,98.00px) rotate(-14deg);opacity:0}100%{transform:translate(232.00px,98.00px) rotate(-14deg);opacity:1}}
+      .cA{transform:translate(232.00px,98.00px) rotate(-14deg);animation:mA 9s infinite}
+      @media (prefers-reduced-motion:reduce){.cA{animation:none;transform:translate(554.97px,142.00px) rotate(0deg)}}
+      @keyframes mB{0%,12%{transform:translate(515.00px,80.00px) rotate(18deg);opacity:1;animation-timing-function:cubic-bezier(.45,0,.2,1)}45%,86%{transform:translate(645.03px,142.00px) rotate(0deg);opacity:1}92%{transform:translate(645.03px,142.00px) rotate(0deg);opacity:0}93%{transform:translate(515.00px,80.00px) rotate(18deg);opacity:0}100%{transform:translate(515.00px,80.00px) rotate(18deg);opacity:1}}
+      .cB{transform:translate(515.00px,80.00px) rotate(18deg);animation:mB 9s infinite}
+      @media (prefers-reduced-motion:reduce){.cB{animation:none;transform:translate(645.03px,142.00px) rotate(0deg)}}
+      @keyframes mC{0%,12%{transform:translate(952.00px,112.00px) rotate(-9deg);opacity:1;animation-timing-function:cubic-bezier(.45,0,.2,1)}45%,86%{transform:translate(690.07px,220.00px) rotate(0deg);opacity:1}92%{transform:translate(690.07px,220.00px) rotate(0deg);opacity:0}93%{transform:translate(952.00px,112.00px) rotate(-9deg);opacity:0}100%{transform:translate(952.00px,112.00px) rotate(-9deg);opacity:1}}
+      .cC{transform:translate(952.00px,112.00px) rotate(-9deg);animation:mC 9s infinite}
+      @media (prefers-reduced-motion:reduce){.cC{animation:none;transform:translate(690.07px,220.00px) rotate(0deg)}}
+      @keyframes mD{0%,12%{transform:translate(214.00px,322.00px) rotate(11deg);opacity:1;animation-timing-function:cubic-bezier(.45,0,.2,1)}45%,86%{transform:translate(509.93px,220.00px) rotate(0deg);opacity:1}92%{transform:translate(509.93px,220.00px) rotate(0deg);opacity:0}93%{transform:translate(214.00px,322.00px) rotate(11deg);opacity:0}100%{transform:translate(214.00px,322.00px) rotate(11deg);opacity:1}}
+      .cD{transform:translate(214.00px,322.00px) rotate(11deg);animation:mD 9s infinite}
+      @media (prefers-reduced-motion:reduce){.cD{animation:none;transform:translate(509.93px,220.00px) rotate(0deg)}}
+      @keyframes mE{0%,12%{transform:translate(935.00px,318.00px) rotate(-20deg);opacity:1;animation-timing-function:cubic-bezier(.45,0,.2,1)}45%,86%{transform:translate(645.03px,298.00px) rotate(0deg);opacity:1}92%{transform:translate(645.03px,298.00px) rotate(0deg);opacity:0}93%{transform:translate(935.00px,318.00px) rotate(-20deg);opacity:0}100%{transform:translate(935.00px,318.00px) rotate(-20deg);opacity:1}}
+      .cE{transform:translate(935.00px,318.00px) rotate(-20deg);animation:mE 9s infinite}
+      @media (prefers-reduced-motion:reduce){.cE{animation:none;transform:translate(645.03px,298.00px) rotate(0deg)}}
+      @keyframes mF{0%,12%{transform:translate(712.00px,366.00px) rotate(24deg);opacity:1;animation-timing-function:cubic-bezier(.45,0,.2,1)}45%,86%{transform:translate(554.97px,298.00px) rotate(0deg);opacity:1}92%{transform:translate(554.97px,298.00px) rotate(0deg);opacity:0}93%{transform:translate(712.00px,366.00px) rotate(24deg);opacity:0}100%{transform:translate(712.00px,366.00px) rotate(24deg);opacity:1}}
+      .cF{transform:translate(712.00px,366.00px) rotate(24deg);animation:mF 9s infinite}
+      @media (prefers-reduced-motion:reduce){.cF{animation:none;transform:translate(554.97px,298.00px) rotate(0deg)}}
+      @keyframes mQ{0%,12%{transform:translate(600.00px,214.00px) rotate(8deg);opacity:1;animation-timing-function:cubic-bezier(.45,0,.2,1)}45%,86%{transform:translate(600.00px,220.00px) rotate(0deg);opacity:1}92%{transform:translate(600.00px,220.00px) rotate(0deg);opacity:0}93%{transform:translate(600.00px,214.00px) rotate(8deg);opacity:0}100%{transform:translate(600.00px,214.00px) rotate(8deg);opacity:1}}
+      .cQ{transform:translate(600.00px,214.00px) rotate(8deg);animation:mQ 9s infinite}
+      @media (prefers-reduced-motion:reduce){.cQ{animation:none;transform:translate(600.00px,220.00px) rotate(0deg)}}
+      @media (prefers-reduced-motion:reduce){.lines,.la{animation:none;opacity:0}.lb{animation:none;opacity:1}}
+    </style>
+  </defs>
+  <rect width="1200" height="480" rx="16" fill="#fffbf6"/>
+  <g stroke="#5b6275" stroke-width="1.5" stroke-dasharray="4 7" stroke-linecap="round" fill="none" class="lines">
+    <path d="M542.8 196.0L289.2 116.0"/>
+    <path d="M567.9 163.3L547.1 130.7"/>
+    <path d="M657.6 197.3L894.4 128.7"/>
+    <path d="M542.2 230.2L271.8 305.8"/>
+    <path d="M657.3 231.8L877.7 300.2"/>
+    <path d="M635.6 262.3L676.4 317.7"/>
+  </g>
+  <g class="cA"><use href="#cell" fill="#ffe7c7" stroke="#1d2233" stroke-opacity=".55"/></g>
+  <g class="cB"><use href="#cell" fill="#ffe7c7" stroke="#1d2233" stroke-opacity=".55"/></g>
+  <g class="cC"><use href="#cell" fill="#ffe7c7" stroke="#1d2233" stroke-opacity=".55"/></g>
+  <g class="cD"><use href="#cell" fill="#ffe7c7" stroke="#1d2233" stroke-opacity=".55"/></g>
+  <g class="cE"><use href="#cell" fill="#ffe7c7" stroke="#1d2233" stroke-opacity=".55"/></g>
+  <g class="cF"><use href="#cell" fill="#ffe7c7" stroke="#1d2233" stroke-opacity=".55"/></g>
+  <g class="cQ"><use href="#cell" fill="#1d2233" stroke="#1d2233"/><path fill="#eda94a" stroke="#eda94a" stroke-width="1.2" stroke-linejoin="round" transform="translate(-47.3 -12.45) scale(1.1)" d="M35 16L32 5 40 10 43 3 47 10 54 5 51 16Z"/></g>
+  <text x="600" y="452" text-anchor="middle" font-family="-apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" fill="#5b6275" class="la">分散的电脑</text>
+  <text x="600" y="452" text-anchor="middle" font-family="-apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Segoe UI', sans-serif" font-size="20" fill="#5b6275" class="lb">连接蜂巢</text>
+</svg>
