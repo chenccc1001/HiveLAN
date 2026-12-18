@@ -78,3 +78,4 @@ for A in a b; do
     printf '%s\n' "ssh-$A" "env-$A" "/练习 目录/$A" | cmp - "$Q/.hive-orca-$A.txt" || fail "记录不符"
 done
 grep -Fq '.hive-orca-a.txt' "$root/MAIN.md" && grep -Fq 'orcadDeployment.sshTargetId' "$root/MAIN.md" || fail "教程未核对记录"
+[ "$(grep -c '关闭编辑页.*未连接且不在连接中时点该行 Connect' "$root/SKILL.md")" = 2 ] || fail "自动或手动复用漏了连接"
