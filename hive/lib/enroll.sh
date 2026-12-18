@@ -29,7 +29,6 @@ cmd_init() (
         mkdir -p "$home/keys" "$home/secrets" "$home/workers" "$home/tasks" ||
         die "创建蜂王目录失败，请检查写入权限。"
     _enroll_key "$home/keys/queen_ed25519" hive-queen
-    _enroll_key "$home/keys/swarm_ed25519" hive-swarm
 
     # install.sh 可以在首次安装或升级时传入发布参数，未指定的沿用原值。
     if [ ! -f "$home/config" ] || [ -n "$raw$release$version" ]; then
@@ -43,7 +42,7 @@ cmd_init() (
             die "写入蜂王配置失败。"
     fi
     _enroll_ssh_config "$home/ssh_config" "" || die "生成蜂王连接配置失败。"
-    say "蜂王准备好了。首次使用请运行 hive token <令牌>。"
+    say "蜂王准备好了。首次使用请在弹窗里粘贴钥匙。"
 )
 
 # curl 只从标准输入读凭据，禁用用户的 curlrc，避免调试日志泄露令牌。
@@ -146,25 +145,20 @@ _enroll_write_conf() {
 
 # 在子进程中读各台工蜂的配置，避免覆盖调用方的 HOST 和 USER。
 _enroll_hosts() (
-    local skip=$1 home conf name key=queen base='~/.hive'
+    local home conf name base='~/.hive'
     local HOST USER OS ARCH ADDED
     home=$(hive_home)
-    if [ -n "$skip" ]; then
-        key=swarm
-    elif [ "$home" != "$HOME/.hive" ]; then
-        base=$home
-    fi
+    [ "$home" = "$HOME/.hive" ] || base=$home
     for conf in "$home"/workers/*.conf; do
         [ -f "$conf" ] || continue
         name=${conf##*/}
         name=${name%.conf}
-        [ "$name" != "$skip" ] || continue
         worker_conf "$name"
         cat <<HOST_BLOCK || exit 1
 Host hive-$name
   HostName $HOST
   User $USER
-  IdentityFile "$base/keys/${key}_ed25519"
+  IdentityFile "$base/keys/queen_ed25519"
   IdentitiesOnly yes
   StrictHostKeyChecking accept-new
   UserKnownHostsFile "$base/known_hosts"
@@ -178,31 +172,9 @@ HOST_BLOCK
 _enroll_ssh_config() {
     local tmp
     tmp=$(mktemp "$1.XXXXXXXX") || return 1
-    _enroll_hosts "$2" >"$tmp" && mv -f "$tmp" "$1" && return 0
+    _enroll_hosts >"$tmp" && mv -f "$tmp" "$1" && return 0
     rm -f "$tmp"
     return 1
-}
-
-_enroll_distribute() {
-    local home conf name failed=0
-    home=$(hive_home)
-    for conf in "$home"/workers/*.conf; do
-        [ -f "$conf" ] || continue
-        name=${conf##*/}
-        name=${name%.conf}
-        if ! ( set -o pipefail
-            _enroll_hosts "$name" | hive_ssh_stdin "$name" '
-                umask 077
-                cd "$HOME/.hive" && [ "$(cat role)" = worker ] || exit 1
-                tmp=$(mktemp ssh_config.XXXXXXXX) || exit 1
-                cat >"$tmp" && mv -f "$tmp" ssh_config || { rm -f "$tmp"; exit 1; }
-            '
-        ); then
-            warn "工蜂 $name 的连接配置没有更新，等它上线再运行 hive update。"
-            failed=1
-        fi
-    done
-    return "$failed"
 }
 
 _enroll_copy() (
@@ -215,7 +187,7 @@ _enroll_copy() (
         '
 )
 
-# 这段函数只在工蜂的 bash 中执行。新私钥只从标准输入读。
+# 这段函数只在工蜂的 bash 中执行。加入时已经写入蜂王公钥。
 _enroll_remote_keys() {
     set -u
     umask 077
@@ -223,46 +195,33 @@ _enroll_remote_keys() {
     [ -n "$HOME" ] && [ ! -L "$home" ] && [ ! -e "$home/config" ] &&
         [ ! -L "$keys" ] || return 1
     if [ "$action" = add ]; then
-        mkdir -p "$home/keys" "$HOME/.ssh" && chmod 700 "$home" &&
-            printf 'worker\n' >"$home/role" || return 1
-        tmp=$(mktemp "$home/keys/key.XXXXXXXX") || return 1
-        cat >"$tmp" && [ -s "$tmp" ] && chmod 600 "$tmp" &&
-            mv -f "$tmp" "$home/keys/swarm_ed25519" || { rm -f "$tmp"; return 1; }
-    else
-        [ "$action" = remove ] && [ "$(cat "$home/role")" = worker ] || return 1
+        mkdir -p "$home" && chmod 700 "$home" && printf 'worker\n' >"$home/role"
+        return
     fi
+    [ "$action" = remove ] && [ "$(cat "$home/role")" = worker ] || return 1
     if [ -f "$keys" ]; then
         backup=$(mktemp "$keys.hive-bak-$(date '+%Y%m%d-%H%M%S').XXXXXXXX") &&
             cp "$keys" "$backup" || return 1
     fi
     tmp=$(mktemp "$keys.XXXXXXXX") || return 1
     if [ -f "$keys" ]; then
-        awk -v action="$action" '
+        awk '
             NF >= 3 && $1 !~ /^#/ && $(NF-2) == "ssh-ed25519" {
-                if ($NF == "hive-swarm" || (action == "remove" && $NF == "hive-queen")) next
+                if ($NF == "hive-queen") next
             }
             { print }
         ' "$keys" >"$tmp" || { rm -f "$tmp"; return 1; }
     fi
-    if [ "$action" = add ]; then
-        printf '%s\n' "$2" >>"$tmp" || { rm -f "$tmp"; return 1; }
-    fi
     chmod 600 "$tmp" && mv -f "$tmp" "$keys" || { rm -f "$tmp"; return 1; }
-    if [ "$action" = remove ]; then rm -rf "$home"; fi
+    rm -rf "$home"
 }
 
 _enroll_keys() {
-    local script home public
+    local script
     script="$(declare -f _enroll_remote_keys)
 _enroll_remote_keys \"\$@\""
     script="bash -c $(shell_quote "$script") hive $2"
-    if [ "$2" = add ]; then
-        home=$(hive_home)
-        public=$(cat "$home/keys/swarm_ed25519.pub") || return 1
-        hive_ssh_stdin "$1" "$script $(shell_quote "$public")" <"$home/keys/swarm_ed25519"
-    else
-        hive_ssh "$1" "$script"
-    fi
+    hive_ssh "$1" "$script"
 }
 
 # 用刚认领的完整设备名查 API。重名时不猜，交给用户在管理后台核对。
@@ -323,7 +282,6 @@ cmd_add() (
     _enroll_keys "$name" add || die "配置蜂群钥匙失败，请检查工蜂权限后重试 hive add ${name}。"
     trap "rm -rf $(shell_quote "$tmp")" EXIT
     _enroll_copy "$name" || die "复制 hive 失败，请重试 hive add ${name}。"
-    _enroll_distribute || warn "部分工蜂稍后需要重新同步。"
     agents_install "$name" || die "安装 Codex 失败，请重试 hive add ${name}。"
     _enroll_disable_expiry "$PEER_DEVICE" "$tmp/devices" ||
         warn "未能关闭工蜂 $name 的密钥过期，请在 Tailscale 管理后台核对设备并关闭密钥过期。"
@@ -393,11 +351,10 @@ cmd_remove() {
     if ! _enroll_keys "$name" remove; then
         [ "$force" = yes ] ||
             die "工蜂 $name 离线或清理失败。本机记录已保留，只在本机删除请用 hive remove $name --force。"
-        warn "没能确认远程清理。$name 可能仍持有蜂群钥匙，请手动清理并在 Tailscale 中移除它。"
+        warn "没能确认远程清理。$name 可能仍允许蜂王连接，请在这台电脑上清理连接设置，并从 Tailscale 中移除它。"
     fi
     rm -f "$home/workers/$name.conf" || die "删除本机工蜂记录失败。"
     _enroll_ssh_config "$home/ssh_config" "" || die "更新蜂王连接配置失败，请运行 hive init。"
-    _enroll_distribute || warn "部分工蜂稍后需要重新同步。"
     say "已从蜂王移除 ${name}，保留工蜂的 ~/hive/ 项目目录。"
 }
 
@@ -416,6 +373,5 @@ cmd_update() {
             failed=1
         fi
     done
-    _enroll_distribute || failed=1
     [ "$failed" = 0 ] || die "部分工蜂未更新，请在它们上线后重试 hive update。"
 }
