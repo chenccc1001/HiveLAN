@@ -71,11 +71,15 @@ printf 'hive-a/example\n%s\nextra\n' "$revision" >hive/SOURCE
 expect_failure "没通过检查"
 [ ! -e "$root" ] || die "检查失败时不应写入蜂王目录"
 printf 'hive-a/example\n%s\n' "$revision" >hive/SOURCE
+export ORCA_CLI_COMMAND="$HOME/cli & test/orca"
+mkdir -p "${ORCA_CLI_COMMAND%/*}" && cp /usr/bin/true "$ORCA_CLI_COMMAND" || die "模拟入口"
 run_install >"$work/installed" || die "首次安装"
 grep -Fq '现在读已安装的技能 ~/.agents/skills/hive/SKILL.md 并接着做' "$work/installed" || die "缺少安装后指引"
 grep -Fq '先读 [hive/SKILL.md]' "$src/../SKILL.md" || die "仓库入口未指向新说明"
 grep -Fq "请先读 hive/SKILL.md，再帮我安装 HiveLAN" "$src/../README.md" || die "首页复制句缺少操作说明"
 if grep -Eq 'HIVE-JOIN-OK|hive (token|add|send|update)|把令牌交给' "$src/README.md"; then die "仍有旧接入流程"; fi
+grep -Fq '第一次会请你点几次批准' "$skill" || die "未预告批准"
+grep -Fq "$ORCA_CLI_COMMAND" "$rule" || die "未替换 Orca 入口"
 mode "$root" 700
 mode "$entry" 700
 mode "$root/bin/hive" 700
@@ -122,6 +126,13 @@ if command -v codex >/dev/null 2>&1; then
         check_policy allow "$entry" "$sub"
     done
     for sub in send tasks show more fetch; do check_policy miss "$entry" "$sub"; done
+    for pair in 'host list' 'environment list' status 'repo list' 'repo add' 'agent launch' 'chat rename' 'skills get' 'skills installed' 'skills install' 'computer permissions' 'computer capabilities' 'computer list-apps' 'computer get-app-state' 'computer click' 'computer set-value'; do
+        check_policy allow "$ORCA_CLI_COMMAND" $pair --json
+    done
+    check_policy miss orca host list
+    check_policy miss "$ORCA_CLI_COMMAND" computer
+    check_policy miss "$ORCA_CLI_COMMAND" repo remove
+    check_policy miss "$ORCA_CLI_COMMAND" orchestration worker-start
     check_policy miss hive _worker
     check_policy miss "$entry" _worker
     check_policy miss "$entry" unknown
@@ -130,7 +141,7 @@ if command -v codex >/dev/null 2>&1; then
     check_policy miss /tmp/hive send
     check_policy miss ssh hive-a
     check_policy miss bash -c 'hive list'
-    echo "通过：Codex 仅放行完整路径的 11 个子命令，旧入口均未匹配"
+    echo "通过：Codex 按完整路径放行蜂王和指定的 Orca 子命令，旧入口均未匹配"
 else
     echo "跳过规则实测：未安装 Codex CLI"
 fi

@@ -9,3 +9,21 @@ prefix_rule(
     match = [["/@HIVE_ENTRY@/hive", "list"], ["/@HIVE_ENTRY@/hive", "progress", "a"]],
     not_match = ["hive list", "hive progress a", ["/@HIVE_ENTRY@/hive", "_worker"], "ssh hive-a"],
 )
+
+# 安装时仅为找到的 Orca 完整路径生成以下规则。
+prefix_rule(pattern = ["/@ORCA_CLI@/orca", "host", "list"], decision = "allow")
+prefix_rule(pattern = ["/@ORCA_CLI@/orca", "environment", "list"], decision = "allow")
+prefix_rule(pattern = ["/@ORCA_CLI@/orca", "status"], decision = "allow")
+prefix_rule(pattern = ["/@ORCA_CLI@/orca", "repo", "list"], decision = "allow")
+prefix_rule(pattern = ["/@ORCA_CLI@/orca", "repo", "add"], decision = "allow")
+prefix_rule(pattern = ["/@ORCA_CLI@/orca", "agent", "launch"], decision = "allow")
+prefix_rule(pattern = ["/@ORCA_CLI@/orca", "chat", "rename"], decision = "allow")
+prefix_rule(pattern = ["/@ORCA_CLI@/orca", "skills", "get"], decision = "allow")
+prefix_rule(pattern = ["/@ORCA_CLI@/orca", "skills", "installed"], decision = "allow")
+prefix_rule(pattern = ["/@ORCA_CLI@/orca", "skills", "install"], decision = "allow")
+prefix_rule(pattern = ["/@ORCA_CLI@/orca", "computer", "permissions"], decision = "allow")
+prefix_rule(pattern = ["/@ORCA_CLI@/orca", "computer", "capabilities"], decision = "allow")
+prefix_rule(pattern = ["/@ORCA_CLI@/orca", "computer", "list-apps"], decision = "allow")
+prefix_rule(pattern = ["/@ORCA_CLI@/orca", "computer", "get-app-state"], decision = "allow")
+prefix_rule(pattern = ["/@ORCA_CLI@/orca", "computer", "click"], decision = "allow")
+prefix_rule(pattern = ["/@ORCA_CLI@/orca", "computer", "set-value"], decision = "allow")

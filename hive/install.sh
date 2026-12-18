@@ -80,7 +80,13 @@ release=https://github.com/$repo/releases/download
 # 不依赖 App 的 PATH。规则用原始路径，说明书用 shell 可直接执行的绝对路径。
 [[ $entry != *[[:cntrl:]]* ]] || die "个人文件夹路径含控制字符。"
 escaped=$(printf '%s' "$entry" | sed -e 's/[\\"]/\\&/g' -e 's/[\\&|]/\\&/g') || die "无法处理入口路径。"
-sed "s|/@HIVE_ENTRY@/hive|$escaped|g" "$src/rules/hive.rules" >"$tmp/rules" || die "无法生成规则。"
+orca_cli=${ORCA_CLI_COMMAND:-$(command -v orca)}
+orca_rule='/\/@ORCA_CLI@\/orca/d'
+if [[ $orca_cli = /* && $orca_cli != *[[:cntrl:]]* && -f $orca_cli && -x $orca_cli ]]; then
+    orca_path=$(printf '%s' "$orca_cli" | sed -e 's/[\\"]/\\&/g' -e 's/[\\&|]/\\&/g') || die "无法处理 Orca 路径。"
+    orca_rule="s|/@ORCA_CLI@/orca|$orca_path|g"
+fi
+sed -e "$orca_rule" -e "s|/@HIVE_ENTRY@/hive|$escaped|g" "$src/rules/hive.rules" >"$tmp/rules" || die "无法生成规则。"
 quoted=$(shell_quote "$entry" | sed 's/[\\&|]/\\&/g') || die "无法引用入口路径。"
 sed "s|~/\.local/bin/hive|$quoted|g" "$src/SKILL.md" >"$tmp/skill" || die "无法生成说明书。"
 cat >"$tmp/entry" <<'WRAPPER' || die "无法生成入口。"
