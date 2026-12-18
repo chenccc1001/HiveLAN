@@ -131,6 +131,8 @@ for dialog in cancel blocked; do
     absent "$tmp/log" '(-'
     [ "$(cat "$token")" = fake-api-ok ] || fail "弹窗失败改了授权"
 done
+DIALOG=$' \t fake-api-ok \r' hive token </dev/null >"$tmp/log" 2>&1 || fail "弹窗粘贴首尾空白"
+[ "$(cat "$token")" = fake-api-ok ] || fail "未去除首尾空白"
 if hive token fake-api-wrong >>"$tmp/log" 2>&1; then fail "接受错误令牌"; fi
 [ "$(cat "$token")" = fake-api-ok ] || fail "旧令牌丢失"
 absent "$tmp/log" fake-api-

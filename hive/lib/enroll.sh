@@ -76,6 +76,8 @@ cmd_token() (
             fi
         fi
     fi
+    token=${token#"${token%%[![:space:]]*}"}
+    token=${token%"${token##*[![:space:]]}"}
     _enroll_api "$token" tailnet/-/devices >"$tmp/response" &&
         json_get "$tmp/response" devices >/dev/null ||
         die "授权没有通过，请检查网络和刚粘贴的内容。原来的设置没有改动。"
