@@ -74,7 +74,33 @@ printf 'hive-a/example\n%s\n' "$revision" >hive/SOURCE
 export ORCA_CLI_COMMAND="$HOME/cli & test/orca"
 mkdir -p "${ORCA_CLI_COMMAND%/*}" && cp /usr/bin/true "$ORCA_CLI_COMMAND" || die "模拟入口"
 run_install >"$work/installed" || die "首次安装"
-grep -Fq '现在读已安装的技能 ~/.agents/skills/hive/SKILL.md 并接着做' "$work/installed" || die "缺少安装后指引"
+grep -Fxq '主力机已装好 HiveLAN，可以接入其他电脑了。' "$work/installed" || die "安装收尾"
+grep -Fq '~/.agents/skills/hive/SKILL.md' "$src/README.md" || die "缺少安装后指引"
+# 只替换发布信息，演练首源失败和坏归档，诊断不能混进聊天。
+mkdir -p "$work/pkg/hive" || exit 1
+echo 'echo 已装好' >"$work/pkg/hive/install.sh"
+tar -czf "$work/pkg.tgz" -C "$work/pkg" hive || exit 1
+cat >"$work/bin/curl" <<'SH'
+#!/bin/bash
+while [ "$#" -gt 2 ] && [ "$1" != -o ]; do shift; done
+case $3 in
+    *gh-proxy*) echo 'curl: timed out' >&2; exit 28 ;;
+    *) cp "$PACKAGE" "$2" ;;
+esac
+SH
+chmod +x "$work/bin/curl" || exit 1
+echo broken >"$work/bad"
+for package in pkg.tgz bad; do
+    export PACKAGE="$work/$package"
+    sha=$(shasum -a 256 <"$PACKAGE") || exit 1
+    line=$(grep '^(' "$src/README.md" | sed "s|<URL>|https://example.invalid/pkg|;s|<SHA256>|${sha%% *}|")
+    /bin/zsh -fc "$line" >"$work/result" 2>&1
+    rc=$?
+    case $package in
+        pkg.tgz) [ "$rc" = 0 ] && [ "$(cat "$work/result")" = 已装好 ] || die "换源输出" ;;
+        bad) [ "$rc" != 0 ] && [ "$(cat "$work/result")" = '暂时没装上。请稍后说“重试安装”。' ] || die "解包输出" ;;
+    esac
+done
 grep -Fq '先读 [hive/SKILL.md]' "$src/../SKILL.md" || die "仓库入口未指向新说明"
 grep -Fq "请先读 hive/SKILL.md，再帮我安装 HiveLAN" "$src/../README.md" || die "首页复制句缺少操作说明"
 if grep -Eq 'HIVE-JOIN-OK|hive (token|add|send|update)|把令牌交给' "$src/README.md"; then die "仍有旧接入流程"; fi

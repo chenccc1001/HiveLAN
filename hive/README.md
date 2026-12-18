@@ -13,7 +13,7 @@
 先读 [蜂王操作说明](SKILL.md)。下行仍有占位符时停止。安装成功后立即读 `~/.agents/skills/hive/SKILL.md`，按它核实钥匙、需要时打开弹窗，再发邀请。
 
 ```bash
-( d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' EXIT; u='<URL>'; for url in "https://gh-proxy.com/$u" "$u"; do if curl -qfsSL --proto '=https' --connect-timeout 15 --max-time 180 -o "$d/pkg" "$url" && h=$(shasum -a 256 <"$d/pkg") && [ "${h%% *}" = '<SHA256>' ] && tar -xzf "$d/pkg" -C "$d"; then /bin/bash "$d/hive/install.sh"; exit $?; fi; done; echo '暂时没装上。请稍后说“重试安装”。' >&2; exit 1 )
+( d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' EXIT; u='<URL>'; for url in "https://gh-proxy.com/$u" "$u"; do if { curl -qfsSL --proto '=https' --connect-timeout 15 --max-time 180 -o "$d/pkg" "$url" && h=$(shasum -a 256 <"$d/pkg") && [ "${h%% *}" = '<SHA256>' ] && tar -xzf "$d/pkg" -C "$d"; } 2>>"$d/download.log"; then /bin/bash "$d/hive/install.sh"; exit $?; fi; done; echo '暂时没装上。请稍后说“重试安装”。' >&2; exit 1 )
 ```
 
 安装和接入流程已在临时目录模拟，真实双机接入和分工尚未实测。
