@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/hive-story.svg?v=5" width="100%" alt="每个蜂巢格代表一台 Mac。蜂王把任务分给各台 Mac 上的工蜂，蜂蜜越多，电脑越忙。" /><br />
+  <img src="docs/assets/hive-story.svg?v=6" width="100%" alt="每个蜂巢格代表一台 Mac。蜂王把任务分给各台 Mac 上的工蜂，蜂蜜越多，电脑越忙。" /><br />
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/wordmark-dark.svg?v=2" />
     <img src="docs/assets/wordmark-light.svg?v=2" width="360" alt="HiveLAN" />
@@ -60,7 +60,7 @@
 
 **出发前检查：**
 
-- [ ] 主力电脑装好 [Tailscale](https://tailscale.com/download/mac)，登录并连接。它让两台 Mac 隔着路由器也能互相找到，个人免费；另一台不用装。
+- [ ] 主力电脑装好 [Tailscale](https://tailscale.com/download/mac)，登录并连接。它让两台 Mac 隔着路由器也能互相找到，个人免费；另一台不用自己装。
 - [ ] 主力电脑装好 Orca（[Apple 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg) · [Intel 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg)，芯片看苹果菜单 →「关于本机」）：打开下载的文件，把 Orca 拖进「应用程序」再打开。它是免费开源的桌面应用，一个窗口能开好几个 AI 对话。
 - [ ] 在 Orca 里对 Codex 说「你好」，能收到回复。第一次打开时按引导选「聊天界面」，默认智能体选 Codex，添加项目时随便选一个空文件夹；提示「安装 Codex」或「登录」就照做，用 ChatGPT 账号登录。
 - [ ] 两台都联网、别睡眠。另一台用管理员账号登录（「系统设置 → 用户与群组」里，你的名字下面写着「管理员」），浏览器能打开 chatgpt.com。

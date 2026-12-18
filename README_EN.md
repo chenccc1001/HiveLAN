@@ -60,13 +60,13 @@ Codex on your main Mac is the **queen**. It hands out tasks and checks results. 
 
 **Before you start:**
 
-- [ ] On your main Mac, install [Tailscale](https://tailscale.com/download/mac), sign in and connect. It's free for personal use and lets your Macs find each other across routers. The other Mac doesn't need it.
+- [ ] On your main Mac, install [Tailscale](https://tailscale.com/download/mac), sign in and connect. It's free for personal use and lets your Macs find each other across routers. You don't need to install it on the other Mac.
 - [ ] On your main Mac, install Orca ([Apple silicon](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg) · [Intel](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg); Apple menu → About This Mac shows your chip): open the download, drag Orca to Applications, then open it. It's a free, open-source app that runs several AI chats in one window.
 - [ ] Say “hi” to Codex in Orca and get a reply. On first launch, follow the guide: pick the chat interface, choose Codex as the default agent, and add any empty folder as a project. If it asks you to install Codex or sign in, do it with your ChatGPT account.
 - [ ] Both Macs are online and won't sleep. The other Mac is signed in as an administrator (System Settings → Users & Groups shows “Admin” under your name), and chatgpt.com opens in its browser.
 
 > [!IMPORTANT]
-> **Only connect Macs you control and trust.** Setup turns on Remote Login on the other Mac so your main Mac can control it, and AI working there may read and change files without asking you each time. [What the other Mac opens up](hive/README.md#接入后另一台-mac-会开放什么)
+> **Only connect Macs you control and trust.** Setup turns on Remote Login on the other Mac so your main Mac can control it, and AI working there may read and change files without asking you each time. [What the other Mac opens up (Chinese)](hive/README.md#接入后另一台-mac-会开放什么)
 
 ### 1. Send a message on your main Mac
 
@@ -76,12 +76,12 @@ Open that Codex chat in Orca (can't find it? Click **+** in the top tab bar → 
 Install HiveLAN, connect one computer, then walk me through a practice run: https://github.com/chenccc1001/HiveLAN
 ```
 
-Codex asks you to approve a few actions, then opens an invitation dialog. Click 「复制邀请」 (Copy invitation) and go to the other Mac; if both Macs use the same Apple ID, you can paste there directly. The invitation works once, expires in an hour, and is only for your own Mac.
+Codex asks you to approve a few actions, then opens an invitation dialog. Click「复制邀请」(Copy invitation) and go to the other Mac; if both Macs use the same Apple ID, you can paste there directly. The invitation works once, expires in an hour, and is only for your own Mac.
 
-**You're on track when you see the 「复制邀请」 dialog.**
+**You're on track when you see the「复制邀请」dialog.**
 
 <details>
-<summary>The chat asks for a 「管理钥匙」 (management key)</summary>
+<summary>The chat asks for a「管理钥匙」(management key)</summary>
 
 This only appears when your main Mac has no working key. Open the [Tailscale keys page](https://login.tailscale.com/admin/settings/keys), find “API access tokens” and click “Generate access token”, leaving the other options at their defaults. Paste the key only into the dialog on your main Mac. Keep it out of chat.
 
@@ -93,7 +93,7 @@ On the other Mac, press <kbd>⌘</kbd> + <kbd>Space</kbd> and open Terminal. Pas
 
 Enter this Mac's login password when asked. Nothing appears as you type. That's normal: type it anyway and press <kbd>Return</kbd>.
 
-**You're on track when Terminal shows 「准备好了」 (Ready). Then go back to your main Mac.**
+**You're on track when Terminal shows「准备好了」(Ready). Then go back to your main Mac.**
 
 <details>
 <summary>Nothing pastes</summary>
@@ -103,7 +103,7 @@ This often happens when the two Macs use different Apple IDs. The chat on your m
 </details>
 
 <details>
-<summary>Terminal asks you to turn on 「远程登录」 (Remote Login)</summary>
+<summary>Terminal asks you to turn on「远程登录」(Remote Login)</summary>
 
 Open System Settings → General → Sharing and turn on Remote Login. Click the ⓘ next to it and allow your current account. Go back to the same Terminal window and press <kbd>Return</kbd>.
 
@@ -113,17 +113,17 @@ Seeing a different message? See the [setup guide (Chinese)](hive/README.md#另�
 
 ### 3. Watch the first task start
 
-Back on your main Mac, confirm Orca's permissions and the first connection when prompted. Codex opens a new chat called 「main-蜂王」 and starts a practice task automatically: the worker looks at a practice folder and reports the filenames inside.
+Back on your main Mac, confirm Orca's permissions and the first connection when prompted. Codex opens a new chat called「main-蜂王」and starts a practice task automatically: the worker looks at a practice folder and reports the filenames inside.
 
-**You're on track when you see 「第一次派活成功」 (First task done).**
+**You're on track when you see「第一次派活成功」(First task done).**
 
 <details>
-<summary>Your main Mac shows 「登录工蜂 Codex」 (Sign in to worker Codex)</summary>
+<summary>Your main Mac shows「登录工蜂 Codex」(Sign in to worker Codex)</summary>
 
 This only appears if the other Mac isn't signed in to Codex yet.
 
-1. In [ChatGPT security settings](https://chatgpt.com/settings/security), turn on 「设备代码登录」 (device code login) under 「应用安全」 (app security). Skip this if it's already on.
-2. In the dialog, click 「获取验证码」 (Get code), then 「复制并打开授权页」 (Copy and open authorization page). Paste the code on the page with <kbd>⌘</kbd> + <kbd>V</kbd>. Confirm only a sign-in you started yourself.
+1. In [ChatGPT security settings](https://chatgpt.com/settings/security), turn on「设备代码登录」(device code login) under「应用安全」(app security). Skip this if it's already on.
+2. In the dialog, click「获取验证码」(Get code), then「复制并打开授权页」(Copy and open authorization page). Paste the code on the page with <kbd>⌘</kbd> + <kbd>V</kbd>. Confirm only a sign-in you started yourself.
 
 </details>
 
@@ -145,12 +145,12 @@ Codex needs it to fill in the worker's connection details in Orca for you. Open 
     <source media="(max-width: 600px)" srcset="docs/assets/chat-demo-en-mobile.svg?v=2" />
     <img src="docs/assets/chat-demo-en.svg?v=2" width="100%" alt="In main-蜂王, the queen sends worker a its first task and it reports back the card name. Then you ask for the tests, and the queen reports 3 tests failed." />
   </picture><br />
-  <sub>Illustration. The real conversation happens in the 「main-蜂王」 chat in Orca.</sub>
+  <sub>Illustration. The real conversation happens in the「main-蜂王」chat in Orca.</sub>
 </p>
 
 **Project files don't sync automatically.** Before running tests or checking a guide, make sure the worker Mac has your project files and tools.
 
-Just say it in 「main-蜂王」 (your first worker is a, the second b):
+Just say it in「main-蜂王」(your first worker is a, the second b):
 
 - “Ask worker a to split this two ways: one tells me the practice folder's name, the other counts its files.”<br>→ Worker a runs two Codex sessions at once, one job each. The queen checks both results and tells you together.
 
@@ -158,7 +158,7 @@ Just say it in 「main-蜂王」 (your first worker is a, the second b):
 
 - “Have worker a check the guide two ways at once: one looks for typos, the other for confusing passages.”<br>→ Both read the same guide at the same time. The queen combines their notes for you.
 
-You can also pick the model and reasoning effort, for example “Ask worker a to use 〈model〉 with high reasoning effort.” To add a Mac, say “Connect another Mac.”
+You can also pick the model and reasoning effort, for example “Ask worker a to use〈model〉with high reasoning effort.” To add a Mac, say “Connect another Mac.”
 
 <br>
 

@@ -19,7 +19,7 @@
 
 ## 主力电脑发一句话
 
-1. 两台 Mac 都联网，别让它们睡眠。另一台用管理员账号登录（「系统设置 → 用户与群组」里，你的名字下面写着“管理员”），浏览器能打开 chatgpt.com。
+1. 两台 Mac 都联网，别让它们睡眠。另一台用管理员账号登录（「系统设置 → 用户与群组」里，你的名字下面写着「管理员」），浏览器能打开 chatgpt.com。
 2. 只在主力电脑上安装 [Tailscale](https://tailscale.com/download/mac)，登录并连接。另一台不用自己装，接入时会自动装上。
 3. 下载 Orca（[Apple 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg) · [Intel 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg)，是哪种芯片看苹果菜单 →「关于本机」），打开下载的文件，把 Orca 拖进「应用程序」，再从那里打开。
 4. 在 Orca 里打开一个 Codex 聊天：第一次打开时按引导选「聊天界面」，默认智能体选 Codex，再添加一个项目（随便选一个空文件夹）；提示「安装 Codex」就点安装，提示「登录」就用 ChatGPT 账号登录。以后找不到，就点顶部标签栏的「＋」→ Codex，选聊天，别选带「(CLI)」的。把下面这句话发过去：
