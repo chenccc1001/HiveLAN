@@ -1,10 +1,7 @@
 #!/bin/bash
 set -u
+source "$(dirname "$0")/helper.sh" || exit 1
 umask 077
-fail() { printf '失败：%s\n' "$*" >&2; exit 1; }
-contains() { grep -Fq -- "$2" "$1" || fail "缺少 $2"; }
-absent() { if grep -Fq -- "$2" "$1"; then fail "出现了不该有的内容"; fi; }
-mode() { [ "$(stat -f %Lp "$1")" = "$2" ] || fail "权限不对 $1"; }
 
 root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
 tmp=$(mktemp -d) || exit 1

@@ -1,9 +1,9 @@
 #!/bin/bash
 # 在临时仓库和个人目录中测试。只用模拟的 App 与 init，不改本机设置。
 set -u
-die() { echo "失败：$*" >&2; exit 1; }
-src=$(cd "$(dirname "$0")/.." && pwd -P) || die "找不到安装器"
-work=$(mktemp -d) || die "临时目录"
+source "$(dirname "$0")/helper.sh" || exit 1
+src=$(cd "$(dirname "$0")/.." && pwd -P) || fail "找不到安装器"
+work=$(mktemp -d) || fail "临时目录"
 trap 'find "$work" -depth -delete' EXIT
 export HOME="$work/home & test"
 export CODEX_HOME="$HOME/custom codex"
@@ -15,11 +15,11 @@ entry=$HOME/.local/bin/hive
 skill=$HOME/.agents/skills/hive/SKILL.md
 rule=$CODEX_HOME/rules/hive.rules
 fake=$HOME/Applications/Tailscale.app/Contents/MacOS/Tailscale
-mkdir -p "$repo/hive/bin" "$repo/hive/lib" "${fake%/*}" "$CODEX_HOME/rules" "$HOME/hive/repos" || die "准备目录"
-touch "$HOME/hive/repos/keep" "$CODEX_HOME/rules/other.rules" || die "保留文件"
-cd "$repo" || die "切换目录"
-cp -R "$src/install.sh" "$src/join.sh" "$src/rules" "$src/SKILL.md" "$src/VERSION" "$src/TS_VERSION" hive/ || die "复制安装包"
-cp "$src/lib/common.sh" hive/lib/ || die "复制公共函数"
+mkdir -p "$repo/hive/bin" "$repo/hive/lib" "${fake%/*}" "$CODEX_HOME/rules" "$HOME/hive/repos" || fail "准备目录"
+touch "$HOME/hive/repos/keep" "$CODEX_HOME/rules/other.rules" || fail "保留文件"
+cd "$repo" || fail "切换目录"
+cp -R "$src/install.sh" "$src/join.sh" "$src/rules" "$src/SKILL.md" "$src/VERSION" "$src/TS_VERSION" hive/ || fail "复制安装包"
+cp "$src/lib/common.sh" hive/lib/ || fail "复制公共函数"
 cat >>hive/lib/common.sh <<'STUB'
 tailscale_cli() { echo "$HOME/Applications/Tailscale.app/Contents/MacOS/Tailscale"; }
 STUB
@@ -55,12 +55,11 @@ run_install() { /bin/bash hive/install.sh "$@"; }
 expect_failure() {
     if run_install >"$work/error" 2>&1 || ! grep -Fq "$1" "$work/error"; then
         cat "$work/error" >&2
-        die "应当提示 $1"
+        fail "应当提示 $1"
     fi
 }
-mode() { [ "$(stat -f '%Lp' "$1")" = "$2" ] || die "权限 $1"; }
 expect_failure "安装官方"
-chmod +x "$fake" || die "模拟 App"
+chmod +x "$fake" || fail "模拟 App"
 FAKE_STATE=NeedsLogin expect_failure "完成登录"
 for source in 'hive-a/example;bad' 'hive-a/..' 'hive-a' 'a/b/c'; do
     printf '%s\n%s\n' "$source" "$revision" >hive/SOURCE
@@ -70,13 +69,13 @@ printf 'hive-a/example\nabc\n' >hive/SOURCE
 expect_failure "没通过检查"
 printf 'hive-a/example\n%s\nextra\n' "$revision" >hive/SOURCE
 expect_failure "没通过检查"
-[ ! -e "$root" ] || die "检查失败时不应写入蜂王目录"
+[ ! -e "$root" ] || fail "检查失败时不应写入蜂王目录"
 printf 'hive-a/example\n%s\n' "$revision" >hive/SOURCE
 export ORCA_CLI_COMMAND="$HOME/cli & test/orca"
-mkdir -p "${ORCA_CLI_COMMAND%/*}" && cp /usr/bin/true "$ORCA_CLI_COMMAND" || die "模拟入口"
-run_install >"$work/installed" || die "首次安装"
-grep -Fxq '主力机已装好 HiveLAN，可以接入其他电脑了。' "$work/installed" || die "安装收尾"
-grep -Fq '~/.agents/skills/hive/SKILL.md' "$src/README.md" || die "缺少安装后指引"
+mkdir -p "${ORCA_CLI_COMMAND%/*}" && cp /usr/bin/true "$ORCA_CLI_COMMAND" || fail "模拟入口"
+run_install >"$work/installed" || fail "首次安装"
+grep -Fxq '主力机已装好 HiveLAN，可以接入其他电脑了。' "$work/installed" || fail "安装收尾"
+grep -Fq '~/.agents/skills/hive/SKILL.md' "$src/README.md" || fail "缺少安装后指引"
 # 只替换发布信息，演练首源失败和坏归档，诊断不能混进聊天。
 mkdir -p "$work/pkg/hive" || exit 1
 echo 'echo 已装好' >"$work/pkg/hive/install.sh"
@@ -98,57 +97,57 @@ for package in pkg.tgz bad; do
     /bin/zsh -fc "$line" >"$work/result" 2>&1
     rc=$?
     case $package in
-        pkg.tgz) [ "$rc" = 0 ] && [ "$(cat "$work/result")" = 已装好 ] || die "换源输出" ;;
-        bad) [ "$rc" != 0 ] && [ "$(cat "$work/result")" = '暂时没装上。请稍后说“重试安装”。' ] || die "解包输出" ;;
+        pkg.tgz) [ "$rc" = 0 ] && [ "$(cat "$work/result")" = 已装好 ] || fail "换源输出" ;;
+        bad) [ "$rc" != 0 ] && [ "$(cat "$work/result")" = '暂时没装上。请稍后说“重试安装”。' ] || fail "解包输出" ;;
     esac
 done
-grep -Fq '先读 [hive/SKILL.md]' "$src/../SKILL.md" || die "仓库入口未指向新说明"
-grep -Fq "给 AI 助手：请先读 [hive/SKILL.md](hive/SKILL.md)" "$src/../README.md" || die "首页缺少给助手的指引"
-if grep -Eq 'HIVE-JOIN-OK|hive (token|add|send|update)|把令牌交给' "$src/README.md"; then die "仍有旧接入流程"; fi
-grep -Fq '第一次会请你点几次批准' "$skill" || die "未预告批准"
-grep -Fq "所有 hive 命令都在沙箱外运行" "$skill" || die "未说明执行环境"
-grep -Fq "$ORCA_CLI_COMMAND" "$rule" || die "未替换 Orca 入口"
+grep -Fq '先读 [hive/SKILL.md]' "$src/../SKILL.md" || fail "仓库入口未指向新说明"
+grep -Fq "给 AI 助手：请先读 [hive/SKILL.md](hive/SKILL.md)" "$src/../README.md" || fail "首页缺少给助手的指引"
+if grep -Eq 'HIVE-JOIN-OK|hive (token|add|send|update)|把令牌交给' "$src/README.md"; then fail "仍有旧接入流程"; fi
+grep -Fq '第一次会请你点几次批准' "$skill" || fail "未预告批准"
+grep -Fq "所有 hive 命令都在沙箱外运行" "$skill" || fail "未说明执行环境"
+grep -Fq "$ORCA_CLI_COMMAND" "$rule" || fail "未替换 Orca 入口"
 mode "$root" 700
 mode "$entry" 700
 mode "$root/bin/hive" 700
 for file in "$root/config" "$rule" "$root/VERSION" "$root/MAIN.md" "$skill"; do mode "$file" 600; done
-for file in VERSION MAIN.md lib/common.sh bin/hive; do cmp "hive/$file" "$root/$file" || die "$file"; done
-grep -Fq "'$entry' token" "$skill" || die "说明书缺少完整路径"
-if grep -Eq '`(hive |~/.local/bin/hive)' "$skill"; then die "说明书还在使用未展开的入口"; fi
+for file in VERSION MAIN.md lib/common.sh bin/hive; do cmp "hive/$file" "$root/$file" || fail "$file"; done
+grep -Fq "'$entry' token" "$skill" || fail "说明书缺少完整路径"
+if grep -Eq '`(hive |~/.local/bin/hive)' "$skill"; then fail "说明书还在使用未展开的入口"; fi
 command_line="'$entry' status"
-[ "$(PATH=/usr/bin:/bin /bin/bash -c "$command_line")" = ok ] || die "照说明书调用入口"
-[ ! -e "$HOME/.codex" ] && [ ! -e "$HOME/.ssh" ] || die "不应触碰默认设置"
-printf 'KEEP=yes\n' >>"$root/config" || die "模拟用户设置"
-cp "$root/config" "$work/before" || die "备份设置"
-touch "$root/lib/legacy.sh" || die "模拟旧模块"
-run_install || die "重复安装"
-[ ! -e "$root/lib/legacy.sh" ] || die "蜂王升级后保留了旧模块"
-cmp "$work/before" "$root/config" || die "重复安装改动了设置"
+[ "$(PATH=/usr/bin:/bin /bin/bash -c "$command_line")" = ok ] || fail "照说明书调用入口"
+[ ! -e "$HOME/.codex" ] && [ ! -e "$HOME/.ssh" ] || fail "不应触碰默认设置"
+printf 'KEEP=yes\n' >>"$root/config" || fail "模拟用户设置"
+cp "$root/config" "$work/before" || fail "备份设置"
+touch "$root/lib/legacy.sh" || fail "模拟旧模块"
+run_install || fail "重复安装"
+[ ! -e "$root/lib/legacy.sh" ] || fail "蜂王升级后保留了旧模块"
+cmp "$work/before" "$root/config" || fail "重复安装改动了设置"
 (
     source "$root/config" &&
     [ "$HIVE_RAW_BASE" = "https://raw.githubusercontent.com/hive-a/example/$revision" ] &&
     [ "$HIVE_RELEASE_BASE" = "https://github.com/hive-a/example/releases/download" ] &&
     [ "$HIVE_JOIN_SHA256" = "$(shasum -a 256 <hive/join.sh | cut -d' ' -f1)" ] &&
     [ "$HIVE_ROLE/$HIVE_TS_VERSION/$KEEP" = "queen/$(cat hive/TS_VERSION)/yes" ]
-) || die "下载地址或原有设置"
+) || fail "下载地址或原有设置"
 printf 'hive-a/example\nbad\n' >hive/SOURCE
 expect_failure "没通过检查"
-cmp "$work/before" "$root/config" || die "无效地址损坏原设置"
-[ ! -e "$HOME/git-called" ] || die "安装时调用了 Git"
+cmp "$work/before" "$root/config" || fail "无效地址损坏原设置"
+[ ! -e "$HOME/git-called" ] || fail "安装时调用了 Git"
 mv hive/MAIN.md "$work/tutorial"
-cmp "$work/tutorial" "$root/MAIN.md" || die "教程依赖解压目录"
+cmp "$work/tutorial" "$root/MAIN.md" || fail "教程依赖解压目录"
 echo "通过：无需 Git、来源检查、安装、教程、完整路径、权限、重复安装和下载地址"
 if command -v codex >/dev/null 2>&1; then
-    codex --version || die "Codex 版本"
+    codex --version || fail "Codex 版本"
     check_policy() {
         local expected=$1 result
         shift
-        result=$(codex execpolicy check --resolve-host-executables --rules "$rule" -- "$@") || die "规则解析"
+        result=$(codex execpolicy check --resolve-host-executables --rules "$rule" -- "$@") || fail "规则解析"
         printf '%s\n' "$result" >"$work/result"
         if [ "$expected" = allow ]; then
-            [ "$(plutil -extract decision raw -o - "$work/result")" = allow ] || die "应放行 $*"
+            [ "$(plutil -extract decision raw -o - "$work/result")" = allow ] || fail "应放行 $*"
         else
-            [ "$result" = '{"matchedRules":[]}' ] || die "误放行 $*"
+            [ "$result" = '{"matchedRules":[]}' ] || fail "误放行 $*"
         fi
     }
     for sub in init token invite add login practice list status progress remove update; do
@@ -175,11 +174,11 @@ if command -v codex >/dev/null 2>&1; then
 else
     echo "跳过规则实测：未安装 Codex CLI"
 fi
-run_install --uninstall && run_install --uninstall || die "卸载"
-for file in "$entry" "$root" "$skill" "$rule"; do [ ! -e "$file" ] || die "卸载残留 $file"; done
-[ -f "$HOME/hive/repos/keep" ] && [ -f "$CODEX_HOME/rules/other.rules" ] || die "误删用户文件"
-echo keep >"$entry" || die "准备同名文件"
+run_install --uninstall && run_install --uninstall || fail "卸载"
+for file in "$entry" "$root" "$skill" "$rule"; do [ ! -e "$file" ] || fail "卸载残留 $file"; done
+[ -f "$HOME/hive/repos/keep" ] && [ -f "$CODEX_HOME/rules/other.rules" ] || fail "误删用户文件"
+echo keep >"$entry" || fail "准备同名文件"
 expect_failure "同名文件"
-if run_install --uninstall 2>/dev/null; then die "不应卸载他人程序"; fi
-[ "$(cat "$entry")" = keep ] || die "覆盖了他人程序"
+if run_install --uninstall 2>/dev/null; then fail "不应卸载他人程序"; fi
+[ "$(cat "$entry")" = keep ] || fail "覆盖了他人程序"
 echo "通过：重复卸载、保留项目及其他规则、保护同名文件"

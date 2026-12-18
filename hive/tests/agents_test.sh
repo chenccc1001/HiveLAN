@@ -1,6 +1,7 @@
 #!/bin/bash
 # 只在临时 HOME 里跑。SSH、下载、Codex、浏览器都用替身。
 set -u
+source "$(dirname "$0")/helper.sh" || exit 1
 root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
 tmp=$(mktemp -d) || exit 1
 trap 'rm -r "$tmp"' EXIT
@@ -28,7 +29,7 @@ worker_orca_node_ready() { [ -f "$HOME/node-$node_sha" ]; }
 worker_orca_node_install() { [ "$version" = 1.2.3 ] && cp "$2" "$HOME/node-$node_sha"; }
 SHIM
 source "$WORKER/.hive/lib/orca.sh"
-expect() { [ "$1" = "$2" ] || die "预期 $1，得到 $2"; }
+expect() { [ "$1" = "$2" ] || fail "预期 $1，得到 $2"; }
 
 cat >"$HIVE_SSH_SHIM" <<'SH'
 #!/bin/bash
@@ -98,7 +99,6 @@ expect not_installed "$(agents_status a)"
 touch "$WORKER/offline"
 expect offline "$(agents_status a)"
 unlink "$WORKER/offline"
-digest() { shasum -a 256 <"$1" | cut -d' ' -f1; }
 entry="$WORKER/.local/bin/codex"
 dir="$WORKER/.hive/opt/codex/current"
 mkdir -p "${entry%/*}"
@@ -119,80 +119,80 @@ for arch in arm64 x86_64; do
     export NODE_ARCHIVE=$(digest "$HOME/node") NODE_BIN=$(digest "$WORKER/fake")
     if [ "$arch" = arm64 ]; then
         touch "$HOME/unsupported"
-        if (agents_install a) || [ -e "$HOME/downloads" ]; then die "预检失败仍下载"; fi
+        if (agents_install a) || [ -e "$HOME/downloads" ]; then fail "预检失败仍下载"; fi
         unlink "$HOME/unsupported"
         touch "$HOME/bad"
-        if (agents_install a) 2>"$tmp/error"; then die "坏包通过"; fi
+        if (agents_install a) 2>"$tmp/error"; then fail "坏包通过"; fi
         unlink "$HOME/bad"
-        if (agents_install a) 2>"$tmp/error"; then die "不同来源的同名文件被覆盖"; fi
-        grep -q '已有另一份' "$tmp/error" && expect keep "$(cat "$entry")" || die "未保护同名文件"
+        if (agents_install a) 2>"$tmp/error"; then fail "不同来源的同名文件被覆盖"; fi
+        grep -q '已有另一份' "$tmp/error" && expect keep "$(cat "$entry")" || fail "未保护同名文件"
         unlink "$entry"
         touch "$WORKER/no-ack"
-        if (agents_install a); then die "错误回执通过"; fi
+        if (agents_install a); then fail "错误回执通过"; fi
         unlink "$WORKER/no-ack"
         part="$WORKER/.hive/cache/$TEST_SHA.part"
         rm -f "$part"
         if head -c "$TEST_N" /dev/zero | remote_hive a receive codex-arm64 0.179.0 "$TEST_SHA" - 0 "$TEST_N" 2>"$tmp/error" >"$tmp/log"; then
-            die "损坏的整包通过"
+            fail "损坏的整包通过"
         fi
-        [ ! -e "$part" ] || die "损坏的整包未清除"
-        head -c 20 "$HOME/archive" | remote_hive a receive codex-arm64 0.179.0 "$TEST_SHA" - 0 "$TEST_N" >"$tmp/log" && die "短包通过"
+        [ ! -e "$part" ] || fail "损坏的整包未清除"
+        head -c 20 "$HOME/archive" | remote_hive a receive codex-arm64 0.179.0 "$TEST_SHA" - 0 "$TEST_N" >"$tmp/log" && fail "短包通过"
         expect 20 "$(remote_hive a offset codex-arm64 0.179.0 "$TEST_SHA" -)"
         expect 20 "$(remote_hive a offset codex-arm64 0.179.0 "$TEST_SHA" - "$TEST_N")"
         head -c "$((TEST_N+1))" /dev/zero >"$WORKER/.hive/cache/$NODE_ARCHIVE.part"
     else
         head -c "$((TEST_N+1))" /dev/zero >"$WORKER/.hive/cache/$TEST_SHA.part"
     fi
-    agents_install a || die "安装失败"
-    [ -L "$entry" ] && [ -L "$dir" ] && [ -x "$entry" ] || die "链接错误"
-    cmp "$HOME/node" "$WORKER/node-$NODE_BIN" || die "未安装 Orca 所需文件"
+    agents_install a || fail "安装失败"
+    [ -L "$entry" ] && [ -L "$dir" ] && [ -x "$entry" ] || fail "链接错误"
+    cmp "$HOME/node" "$WORKER/node-$NODE_BIN" || fail "未安装 Orca 所需文件"
     rm "$WORKER/node-$NODE_BIN"
 done
 before=$(cat "$HOME/downloads")
 for item in bin/codex-code-mode-host codex-path/rg; do
-    unlink "$dir/$item" && agents_install a && [ -x "$dir/$item" ] || die "缺件未补装"
+    unlink "$dir/$item" && agents_install a && [ -x "$dir/$item" ] || fail "缺件未补装"
 done
 agents_install a || exit 1
 expect "$before" "$(cat "$HOME/downloads")"
-[ ! -e "$WORKER/downloads" ] || die "工蜂发起下载"
-cmd_progress a | grep -q '文件已传完' || die "没有传输进度"
+[ ! -e "$WORKER/downloads" ] || fail "工蜂发起下载"
+cmd_progress a | grep -q '文件已传完' || fail "没有传输进度"
 expect not_logged_in "$(agents_status a)"
 echo "通过：预检、双架构、坏包换源、保护旧文件、回执、断点续传、补装和缓存"
 
 # 这里只验证何时把工蜂交给 Orca，具体连接资料由 Orca 测试核对。
 orca_hint() { echo "$1" >>"$tmp/hints"; }
 touch "$WORKER/forge"
-if (cmd_login a) >"$tmp/error" 2>&1; then die "蜂王接受了假网址"; fi
+if (cmd_login a) >"$tmp/error" 2>&1; then fail "蜂王接受了假网址"; fi
 unlink "$WORKER/forge"
 touch "$WORKER/badurl"
-if remote_hive a codex-login-start >"$tmp/error" 2>&1; then die "工蜂接受了 HTTP 网址"; fi
+if remote_hive a codex-login-start >"$tmp/error" 2>&1; then fail "工蜂接受了 HTTP 网址"; fi
 unlink "$WORKER/badurl"
-[ ! -e "$HOME/browser" ] || die "打开了假网址"
+[ ! -e "$HOME/browser" ] || fail "打开了假网址"
 echo "通过：蜂王和工蜂均拒绝不可信网址"
 
 touch "$WORKER/fail"
 mkdir -p "$WORKER/.hive/login/lock.d" && touch "$WORKER/.hive/login/lock.d/99999999" || exit 1
 expect "https://auth.openai.com/codex/device XXXX-XXXXX" "$(remote_hive a codex-login-start)"
-[ ! -e "$WORKER/.hive/login/output" ] || die "转发后仍保留临时验证码"
+[ ! -e "$WORKER/.hive/login/output" ] || fail "转发后仍保留临时验证码"
 expect pending "$(remote_hive a codex-login-poll)"
 expect "https://auth.openai.com/codex/device XXXX-XXXXX" "$(remote_hive a codex-login-start)"
 sleep 6
 expect failed "$(remote_hive a codex-login-poll)"
-[ ! -e "$WORKER/.hive/login/code" ] || die "登录结束未清理验证码"
+[ ! -e "$WORKER/.hive/login/code" ] || fail "登录结束未清理验证码"
 unlink "$WORKER/fail"
 echo "通过：后台等待、重复登录互斥、失败后释放锁"
 
 touch "$WORKER/drop-start" "$WORKER/drop-poll"
-cmd_login a >"$tmp/login" || die "登录失败"
+cmd_login a >"$tmp/login" || fail "登录失败"
 expect "https://auth.openai.com/codex/device XXXX-XXXXX" "$(cat "$WORKER/lost")"
-[ ! -e "$WORKER/drop-poll" ] && [ ! -e "$WORKER/.hive/login/code" ] || die "未恢复轮询或未清理验证码"
+[ ! -e "$WORKER/drop-poll" ] && [ ! -e "$WORKER/.hive/login/code" ] || fail "未恢复轮询或未清理验证码"
 awk '/设备代码登录/ {ready=1} /XXXX-XXXXX/ {if (!ready || $0!="XXXX-XXXXX") exit 1; count++}
-    END {if (count!=1) exit 1}' "$tmp/login" || die "开关提示须在独行验证码之前"
-grep -q '已登录，正在帮你接到 Orca' "$tmp/login" || die "未提示登录结果"
+    END {if (count!=1) exit 1}' "$tmp/login" || fail "开关提示须在独行验证码之前"
+grep -q '已登录，正在帮你接到 Orca' "$tmp/login" || fail "未提示登录结果"
 expect a "$(cat "$tmp/hints")"
 expect logged_in "$(agents_status a)"
 cmd_login a >"$tmp/again" || exit 1
-if grep -Eq 'XXXX-XXXXX|设备代码登录' "$tmp/again"; then die "已登录却又提示授权"; fi
+if grep -Eq 'XXXX-XXXXX|设备代码登录' "$tmp/again"; then fail "已登录却又提示授权"; fi
 expect "$(printf 'a\na')" "$(cat "$tmp/hints")"
 expect https://auth.openai.com/codex/device "$(cat "$HOME/browser")"
 expect 3 "$(grep -c start "$WORKER/starts")"
@@ -212,13 +212,13 @@ for result in pending failed offline; do
         }
         sleep() { SECONDS=$((SECONDS + 900)); }
         cmd_login a
-    ) >"$tmp/error" 2>&1; then die "登录未完成却返回成功"; fi
+    ) >"$tmp/error" 2>&1; then fail "登录未完成却返回成功"; fi
     case $result in
-        pending) grep -q '已超时.*旧码作废.*重新发起登录' "$tmp/error" || die "未提示超时" ;;
-        failed) grep -q '登录失败.*旧码作废.*重新发起登录' "$tmp/error" || die "未提示失败" ;;
-        offline) grep -q '连接暂时断了，请先别填码' "$tmp/error" || die "未提示断线" ;;
+        pending) grep -q '已超时.*旧码作废.*重新发起登录' "$tmp/error" || fail "未提示超时" ;;
+        failed) grep -q '登录失败.*旧码作废.*重新发起登录' "$tmp/error" || fail "未提示失败" ;;
+        offline) grep -q '连接暂时断了，请先别填码' "$tmp/error" || fail "未提示断线" ;;
     esac
-    if grep -q 'hive login' "$tmp/error"; then die "提示中不应出现内部命令"; fi
+    if grep -q 'hive login' "$tmp/error"; then fail "提示中不应出现内部命令"; fi
 done
 expect "$(printf 'a\na')" "$(cat "$tmp/hints")"
 echo "通过：失败和超时提示旧码作废，断线暂停填码，均不接入 Orca"
@@ -230,10 +230,10 @@ touch "$WORKER/fail"
 if (
     sleep() { SECONDS=$((SECONDS + 900)); /bin/sleep 1; }
     cmd_login a
-) >"$tmp/timeout" 2>&1; then die "等待失败却返回成功"; fi
+) >"$tmp/timeout" 2>&1; then fail "等待失败却返回成功"; fi
 grep -q '已超时.*旧码作废' "$tmp/timeout" && [ ! -e "$WORKER/.hive/login/code" ] ||
-    die "工蜂尚未结束就宣布旧码作废"
+    fail "工蜂尚未结束就宣布旧码作废"
 rm "$WORKER/fail" || exit 1
-cmd_login a >"$tmp/retry" || die "超时后立即重试失败"
+cmd_login a >"$tmp/retry" || fail "超时后立即重试失败"
 expect 5 "$(grep -c start "$WORKER/starts")"
 echo "通过：蜂王计时提前时等工蜂结束，立即重试会重新发码"

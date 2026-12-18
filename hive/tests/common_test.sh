@@ -1,7 +1,7 @@
 #!/bin/bash
 set -u
+source "$(dirname "$0")/helper.sh" || exit 1
 umask 077
-fail() { printf '失败：%s\n' "$*" >&2; exit 1; }
 root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
 source "$root/lib/common.sh" || exit 1
 tmp=$(mktemp -d) || exit 1

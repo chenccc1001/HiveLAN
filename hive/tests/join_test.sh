@@ -1,10 +1,11 @@
 #!/bin/bash
 # 只在临时假根目录运行。假 sudo 从不执行安装包里的代码。
 set -u -o pipefail
+source "$(dirname "$0")/helper.sh" || exit 1
 export LC_ALL=C HIVE_JOIN_DRYRUN=1
 script=$(cd "$(dirname "$0")/.." && pwd)/join.sh
-fail() { echo "失败：$*" >&2; cat "$tmp/out" >&2; exit 1; }
 tmp=$(mktemp -d) || exit 1
+test_log=$tmp/out
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/unused" HIVE_JOIN_ROOT="$tmp/root"
 r=$HIVE_JOIN_ROOT

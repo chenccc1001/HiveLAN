@@ -1,6 +1,7 @@
 #!/bin/bash
 # 模拟两个来源多次中断，确认各自的断点不会串用。
 set -u
+source "$(dirname "$0")/helper.sh" || exit 1
 root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
@@ -27,17 +28,17 @@ curl() {
     return 18
 }
 mode=start
-if depot_get a test 2>"$tmp/error"; then die "中断误报成功"; fi
-if grep -q 'curl:' "$tmp/error"; then die "显示下载诊断"; fi
-grep -q 'curl: timeout' "$HIVE_HOME/download.log" || die "未保留下载诊断"
+if depot_get a test 2>"$tmp/error"; then fail "中断误报成功"; fi
+if grep -q 'curl:' "$tmp/error"; then fail "显示下载诊断"; fi
+grep -q 'curl: timeout' "$HIVE_HOME/download.log" || fail "未保留下载诊断"
 mode=resume
-depot_get a test >/dev/null || die "未优先续传"
-[ "$(tail -1 "$tmp/log")" = 'second 2' ] || die "未从第二个来源的断点继续"
+depot_get a test >/dev/null || fail "未优先续传"
+[ "$(tail -1 "$tmp/log")" = 'second 2' ] || fail "未从第二个来源的断点继续"
 rm -rf "$HIVE_HOME/cache"
 mode=both
-if depot_get a test 2>/dev/null; then die "中断误报成功"; fi
-[ "$(tail -1 "$tmp/log")" = 'second 1' ] || die "断点串用"
+if depot_get a test 2>/dev/null; then fail "中断误报成功"; fi
+[ "$(tail -1 "$tmp/log")" = 'second 1' ] || fail "断点串用"
 mode=reset
-depot_get a test >/dev/null || die "不支持续传时未重试"
-[ "$(tail -2 "$tmp/log")" = "$(printf 'first 2\nfirst 0')" ] || die "断点清理失败"
+depot_get a test >/dev/null || fail "不支持续传时未重试"
+[ "$(tail -2 "$tmp/log")" = "$(printf 'first 2\nfirst 0')" ] || fail "断点清理失败"
 echo "通过：同源优先续传、不同来源隔离和不支持续传时重试"
