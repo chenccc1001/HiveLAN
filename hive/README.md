@@ -9,7 +9,7 @@
 1. 在主力机装好[官方 Tailscale](https://tailscale.com/download/mac)，打开、登录并连接。只登录网页还不够。
 2. 把可信的 HiveLAN 仓库地址发给本机 Codex，说“帮我安装 HiveLAN，请先看 hive/SKILL.md”。它会克隆仓库，在仓库根目录运行 `bash hive/install.sh`。若缺 Git，按提示运行 `xcode-select --install`，装好再试。
 3. 安装时可能需要你批准一次。以后蜂王命令可以免确认在 Codex 沙箱外运行，包括发送项目、添加和移除工蜂。**重启 Codex**，再说“继续设置 HiveLAN”。
-4. 打开 [Tailscale 钥匙页](https://login.tailscale.com/admin/settings/keys)，在 **API access tokens** 下点 **Generate access token**。把令牌交给蜂王，它用 `hive token` 验证并保存在本机，以后就能自己发邀请。
+4. 打开 [Tailscale 钥匙页](https://login.tailscale.com/admin/settings/keys)，在 **API access tokens** 下点 **Generate access token**。把令牌交给蜂王，它用 `~/.local/bin/hive token` 验证并保存在本机，以后就能自己发邀请。
 
 令牌能管理你的网络，请像密码一样保管。发到聊天里可能留下记录。想避开聊天记录，可以在主力机终端运行下面这行，看到提示后粘贴令牌并回车。输入时屏幕不显示字符。验证时令牌仍会短暂出现在本机进程参数里。
 
@@ -19,9 +19,13 @@ bash -c 'read -r -s -p "粘贴令牌后回车：" token && echo && "$HOME/.local
 
 ## 加一台电脑
 
+第一次添加前，先在 ChatGPT 的“设置 → 安全”中打开“设备码登录”。如果新电脑是笔记本，请接上电源、保持开盖，设置为接电时不自动睡眠，以免派活时连不上。
+
 告诉蜂王“加一台电脑，叫 a”。把它给你的一行命令私下传到新电脑，粘贴进终端，按回车，在新电脑上输入开机密码。这会让新电脑入网并开启远程登录。邀请只能用一次，一小时后失效。
 
-等新电脑提示成功，回到蜂王说“好了”。蜂王会接上这台电脑，给你登录网址和验证码。在主力机浏览器里完成授权，蜂王就能派一个小活试试。
+如果终端没有“完全磁盘访问权限”，自动开启远程登录可能会失败。按提示在新电脑的“系统设置 → 通用 → 共享 → 远程登录”里打开开关，确认“允许访问”包含当前用户，然后回到终端按回车。
+
+等新电脑显示 `HIVE-JOIN-OK`，回到蜂王说“好了”。蜂王会用 `~/.local/bin/hive add a` 验证能否登录。成功后，蜂王会给你 Codex 登录网址和验证码。在主力机浏览器里完成授权，蜂王就能派一个小活试试。
 
 ## 以后直接说
 
@@ -34,16 +38,18 @@ bash -c 'read -r -s -p "粘贴令牌后回车：" token && echo && "$HOME/.local
 | 拿回来 | 单独保存改动，检查后问你是否合并 |
 | 移除 a | 清理连接和设置，保留项目仓库 |
 
-派活前请确认整个项目历史都能交给那台电脑。未提交的修改可能不会过去。蜂王不会在主力机上运行工蜂写的代码。
+派活前请确认整个项目历史都能交给那台电脑。有未提交的修改时，可以先提交，或告诉蜂王“把当前改动也一起发过去”。蜂王会在派活时加上 `--include-uncommitted`，发送临时快照，其中也包括 Git 尚未跟踪且未忽略的新文件。本机分支、暂存区和工作目录保持原样。蜂王不会在主力机上运行工蜂写的代码。
 
 ## 更新和卸载
 
-更新仓库后可再次运行安装脚本，再让蜂王运行 `hive update` 更新工蜂。安装脚本按 GitHub 的 origin 生成下载地址。入网脚本取自当前提交，安装包和校验清单需要发布在对应的 `tailscale-<版本>` 标签下。请使用工蜂能访问、已经发布且有对应安装包的版本。
+更新仓库后可再次运行安装脚本，再让蜂王运行 `~/.local/bin/hive update` 更新工蜂。安装脚本按 GitHub 的 origin 和当前提交生成入网脚本下载地址。如果本地记录的 origin 分支都不包含当前提交，安装会停止。请先运行 `git fetch origin` 刷新记录，确认使用已推送的版本后重试。
+
+请确保工蜂能访问该版本的入网脚本、安装包和校验清单。安装包和校验清单需要发布在对应的 `tailscale-<版本>` 标签下。
 
 卸载前先取回需要的结果、逐台移除工蜂。然后在仓库根目录运行 `bash hive/install.sh --uninstall`，重启 Codex。卸载会清除本机蜂王的钥匙、令牌、记录、程序、说明书和专用规则，保留 `~/hive/` 下的项目。请到 Tailscale 后台撤销不再用的令牌并移除旧设备。
 
 ## 验证范围
 
 - 本机入口是 `~/.local/bin/hive`，程序和设置在 `~/.hive/`。[个人说明书](https://developers.openai.com/codex/skills/)放在 `~/.agents/skills/hive/SKILL.md`。[免确认规则](https://developers.openai.com/codex/rules/)默认放在 `~/.codex/rules/hive.rules`，设置过 `CODEX_HOME` 时跟随该目录。
-- [Codex App 沿用 CLI 配置](https://openai.com/index/introducing-the-codex-app/)。规则匹配公开的蜂王子命令，支持命令名和安装入口的完整路径。规则仍属实验功能，更严格的规则有优先权。
-- 已用临时目录、模拟的 Tailscale 和初始化程序测试安装、重复安装和卸载。可运行 `bash hive/tests/install_test.sh` 复查。已在 Codex CLI 0.177.4 用模拟命令验证沙箱外执行。桌面 App、真实入网、授权和跨机派活尚未实测。
+- [Codex App 沿用 CLI 配置](https://openai.com/index/introducing-the-codex-app/)。安装器会在说明书和规则里写入入口的绝对路径。规则只匹配该路径下的公开子命令，单写 `hive` 不会匹配。规则仍属实验功能，更严格的规则有优先权。
+- 已在临时目录模拟安装、入网、服务恢复、重复安装和卸载，并用 Codex CLI 0.177.4 的 `codex execpolicy check` 验证规则匹配。可运行 `bash hive/tests/install_test.sh` 和 `bash hive/tests/join_test.sh` 复查。桌面 App、真实入网、授权和跨机派活尚未实测。

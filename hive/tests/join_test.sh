@@ -26,6 +26,7 @@ if [[ $cmd == sudo ]]; then
     if [[ $1 == -v || ${2:-} == -v ]]; then echo "sudo $*" >>"$r/calls"; exit 0; fi
     [[ $1 == -n ]] || exit 2
     shift
+    [[ $1 != "$r/usr/local/bin/tailscaled" ]] || exit 2
     cmd=${1##*/}
     shift
 fi
@@ -54,19 +55,26 @@ case $cmd in
     tailscaled)
         [[ $1 == install-system-daemon ]] || exit 2
         mkdir -p "$r/Library/LaunchDaemons"
+        touch "$r/loaded" "$r/running"
         touch "$r/Library/LaunchDaemons/com.tailscale.tailscaled.plist" "$r/usr/local/bin/tailscaled"
         chmod 755 "$r/usr/local/bin/tailscaled" ;;
     tailscale)
-        if [[ $1 == status ]]; then
+        if [[ $* == 'status --json --peers=false' ]]; then
+            [[ -f $r/running ]] || exit 1
             [[ ! -f $r/delay ]] || { rm "$r/delay"; exit 1; }
-            [[ -f $r/joined ]] || { echo 'Logged out.'; exit 1; }
-            echo "100.x.y.z $(cat "$r/joined") hive-a macOS -"
+            [[ -f $r/joined ]] || { echo '{"BackendState":"NeedsLogin"}'; exit 0; }
+            host=$(cat "$r/joined")
+            state=Running
+            if [[ -f $r/starting ]]; then state=Starting; rm "$r/starting"; fi
+            printf '{"BackendState":"%s","Self":{"HostName":"%s","DNSName":"%s-1.example.invalid."}}\n' \
+                "${STATE:-$state}" "$host" "$host"
         elif [[ $1 == up && $2 == --auth-key=file:/dev/stdin ]]; then
             IFS= read -r value || exit 2
             prefix=tskey
             [[ $value == "$prefix-auth-XXXX" ]] || exit 2
             [[ ! -f $r/expired ]] || { echo "$value" >&2; exit 1; }
             echo "${3#--hostname=}" >"$r/joined"
+            touch "$r/starting"
         else exit 2; fi ;;
     systemsetup)
         if [[ $1 == -getremotelogin ]]; then
@@ -74,10 +82,19 @@ case $cmd in
         elif [[ ! -f $r/manual && ! -f $r/bootstrap ]]; then touch "$r/remote"
         else exit 1; fi ;;
     launchctl)
+        case "$*" in
+            'print system/com.tailscale.tailscaled') test -f "$r/loaded"; exit $? ;;
+            'enable system/com.tailscale.tailscaled') exit 0 ;;
+            "bootstrap system $r/Library/LaunchDaemons/com.tailscale.tailscaled.plist")
+                touch "$r/loaded"; exit $? ;;
+            'kickstart system/com.tailscale.tailscaled')
+                [[ -f $r/loaded && ! -f $r/broken ]] || exit 1
+                touch "$r/running" "$r/delay"; exit $? ;;
+        esac
         case $1 in
-            print) [[ -f $r/remote ]] ;;
-            enable) exit 0 ;;
-            bootstrap) [[ -f $r/bootstrap ]] && touch "$r/remote" ;;
+            print) [[ $2 == system/com.openssh.sshd && -f $r/remote ]] ;;
+            enable) [[ $2 == system/com.openssh.sshd ]] ;;
+            bootstrap) [[ $3 == /System/Library/LaunchDaemons/ssh.plist && -f $r/bootstrap ]] && touch "$r/remote" ;;
             *) exit 2 ;;
         esac ;;
     open) [[ ! -f $r/blocked ]] && touch "$r/remote" ;;
@@ -99,7 +116,7 @@ archive=tailscaled-1.80.0-darwin-arm64.tar.gz
 
 reset_root() {
     rm -rf "${r:?}"/{home,usr,Library,Applications,tmp}
-    rm -f "$r"/{remote,joined,manual,blocked,bootstrap,tools,delay,expired}
+    rm -f "$r"/{remote,joined,manual,blocked,bootstrap,tools,delay,expired,loaded,running,broken,starting}
     mkdir -p "$r/home" "$r/tmp" || exit 1
     echo >"$r/confirm"
 }
@@ -172,6 +189,8 @@ invoke "${args[@]}" || fail '完整演练'
 cat "$tmp/out"
 [[ $(tail -1 "$tmp/out") == 'HIVE-JOIN-OK name=a' ]] || fail '成功标志'
 [[ $(cat "$r/joined") == hive-a--686976652d61 ]] || fail '设备名'
+[[ $(grep -cx 'tailscale status --json --peers=false' "$log") == 3 ]] || fail '应等到 Running'
+grep -Fq 'hive add a' "$tmp/out" || fail '未提示由蜂王验证登录'
 [[ $(grep -cx 'sudo -v' "$log") == 1 && -f $r/remote ]] || fail '密码或远程登录'
 grep -q '^softwareupdate -i ' "$log" || fail '无界面安装'
 grep -q '^tailscaled install-system-daemon' "$log" || fail '安装服务'
@@ -185,6 +204,25 @@ if grep -Eq '^(curl|softwareupdate|tailscaled|tailscale up|systemsetup -set|laun
 printf '原有内容' | cmp - "$file".hive-bak-* || fail '重复备份'
 echo '通过：完整安装、设备名、权限、备份、去重、跳过已完成步骤、钥匙未写入日志'
 
+STATE=Starting reject 没有准备好 "${args[@]}"
+STATE=Stopped reject 没有准备好 "${args[@]}"
+if grep -Eq '^(tailscale up|tailscaled|launchctl kickstart)' "$log"; then fail '后台响应时不应重装或重复入网'; fi
+echo '通过：只接受 Running，按 Self.HostName 识别本机，忽略 DNS 名编号'
+
+rm "$r/running"
+invoke "${args[@]}" || fail '启动已加载的后台'
+grep -Fxq 'launchctl kickstart system/com.tailscale.tailscaled' "$log" || fail '没有启动已加载服务'
+if grep -Eq '^(curl|tailscaled|launchctl bootstrap|tailscale up)' "$log"; then fail '已加载时多余的安装或入网'; fi
+rm "$r/running" "$r/loaded"
+invoke "${args[@]}" || fail '恢复未加载的后台'
+grep -Fxq "launchctl bootstrap system $r/Library/LaunchDaemons/com.tailscale.tailscaled.plist" "$log" || fail '没有重新加载'
+if grep -Eq '^(curl|tailscaled|tailscale up)' "$log"; then fail '服务已恢复却重新安装或入网'; fi
+rm "$r/running"
+touch "$r/broken"
+invoke "${args[@]}" || fail '重装后台'
+grep -Fxq 'tailscaled install-system-daemon' "$log" || fail '服务无法启动时没有重装'
+echo '通过：已加载服务重启、未加载服务恢复、等待启动与失败后重装'
+
 echo hive-other >"$r/joined"
 reject 其他设备名 "${args[@]}"
 reset_root
@@ -197,6 +235,9 @@ touch "$r/manual"
 invoke "${args[@]}" || fail '手动回退'
 grep -q '^xcode-select --install' "$log" || fail '缺少安装弹窗'
 grep -q '^open ' "$log" || fail '缺少手动回退'
+for hint in '完全磁盘访问权限' '共享 → 远程登录' '“允许访问”包含当前用户'; do
+    grep -Fq "$hint" "$tmp/out" || fail "缺少提示 $hint"
+done
 rm "$r/remote" "$file"
 touch "$r/blocked"
 reject 还没打开 "${args[@]}"

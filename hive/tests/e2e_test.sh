@@ -29,7 +29,7 @@ hive="$HOME/.local/bin/hive"
 errors=0
 mkdir -p "$HOME/.ssh" "$LAB/bin" "$LAB/dist" "$LAB/src" || exit 1
 echo '# 原有内容' >"$LAB/original" && cp "$LAB/original" "$HOME/.ssh/authorized_keys" || exit 1
-for cmd in curl open ssh-shim tailscale ssh; do
+for cmd in curl open ssh-shim tailscale ssh sudo; do
     ln -s "$src/tests/e2e/mock" "$LAB/bin/$cmd" || exit 1
 done
 
@@ -42,6 +42,7 @@ cd "$LAB/src" && cp -R "$src" hive || exit 1
 commit_all
 git remote add origin https://github.com/hive-a/example.git || exit 1
 REV=$(git rev-parse HEAD) || exit 1
+git update-ref refs/remotes/origin/main "$REV" || fail "模拟已推送的版本"
 export REV
 # install.sh 只接受以大写 Tailscale 结尾的 App 路径，用 bash 的命令缓存指定替身。
 app="$LAB/Tailscale.app/Contents/MacOS/Tailscale"
@@ -50,7 +51,8 @@ printf 'hash -p %q tailscale || exit 1\n' "$app" >"$LAB/app.env" || exit 1
 BASH_ENV="$LAB/app.env" /bin/bash hive/install.sh || fail install
 [ -f "$LAB/status" ] && [ -x "$hive" ] && [ -s "$q/config" ] &&
     [ -s "$q/keys/queen_ed25519" ] && [ -s "$q/keys/swarm_ed25519" ] &&
-    cmp hive/SKILL.md "$HOME/.agents/skills/hive/SKILL.md" || fail "安装文件"
+    [ -s "$HOME/.agents/skills/hive/SKILL.md" ] || fail "安装文件"
+has "$HOME/.agents/skills/hive/SKILL.md" "'$hive' invite a"
 has "$CODEX_HOME/rules/hive.rules" "$hive"
 passed install
 "$hive" token fake-api || fail token
@@ -93,9 +95,23 @@ enroll() {
     local name=$1 arch=$2 r="$LAB/$1" w="$LAB/$1/home" cmd hash conf
     mkdir -p "$r/mock" "$r/tmp" "$w/.ssh" "$w/.local/bin" || exit 1
     cp "$LAB/original" "$w/.ssh/authorized_keys" || exit 1
-    for cmd in uname id sudo curl xcode-select git; do
+    for cmd in uname id curl xcode-select git; do
         ln -s "$src/tests/e2e/mock" "$r/mock/$cmd" || exit 1
     done
+    # 工蜂只查本机，模拟 DNS 重名。其他管理员操作仍由原有替身核对。
+    cat >"$r/mock/sudo" <<'MOCK' || exit 1
+#!/bin/bash
+set -u
+r=$HIVE_JOIN_ROOT
+if [[ $* == "-n $r/usr/local/bin/tailscale status --json --peers=false" ]]; then
+    [ -s "$r/joined" ] || { echo '{"BackendState":"NeedsLogin"}'; exit 0; }
+    host=$(cat "$r/joined")
+    printf '{"BackendState":"Running","Self":{"HostName":"%s","DNSName":"%s-1.example.invalid."}}\n' "$host" "$host"
+else
+    exec "$LAB/bin/sudo" "$@"
+fi
+MOCK
+    chmod +x "$r/mock/sudo" || exit 1
     if ! join_worker "$name" "$arch"; then
         cat "$r/log" >&2
         [ -s "$r/missing" ] && [ ! -e "$r/joined" ] || fail "join $name"

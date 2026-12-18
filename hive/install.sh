@@ -63,7 +63,7 @@ case "$cli" in */Tailscale.app/Contents/MacOS/Tailscale) app=$cli ;; esac
 
 tmp=$(mktemp -d) || die "无法创建临时目录。"
 trap 'find "$tmp" -depth -delete' EXIT
-"$app" status --json >"$tmp/status" 2>/dev/null &&
+TAILSCALE_BE_CLI=1 "$app" status --json >"$tmp/status" 2>/dev/null &&
     [ "$(json_get "$tmp/status" BackendState 2>/dev/null)" = Running ] ||
     die "请打开 Tailscale，完成登录并连接后重试。"
 
@@ -81,16 +81,25 @@ repo=${repo%.git}
     die "请检查 GitHub 仓库地址。"
 revision=$(git -C "$src" rev-parse --verify HEAD) || die "找不到当前仓库版本。"
 [[ $revision =~ ^[a-f0-9]+$ ]] || die "仓库版本有误。"
+published=$(git -C "$src" branch -r --contains "$revision" --list 'origin/*') ||
+    die "无法检查远端分支，请先运行 git fetch origin 后重试。"
+[[ -n $published ]] ||
+    die "在 origin 的远端分支中找不到当前提交，可能还没推送，工蜂会下载不到 join.sh。请运行 git fetch origin，切换到已推送的版本后重试。"
+git -C "$src" cat-file -e "$revision:hive/join.sh" 2>/dev/null ||
+    die "当前提交没有 hive/join.sh，请切换到包含入网脚本的版本后重试。"
 raw=https://raw.githubusercontent.com/$repo/$revision
 release=https://github.com/$repo/releases/download
 
-# 不依赖 App 的 PATH。将本机入口作为一个字符串写入规则。
+# 不依赖 App 的 PATH。规则用原始路径，说明书用 shell 可直接执行的绝对路径。
 [[ $entry != *[[:cntrl:]]* ]] || die "个人文件夹路径含控制字符。"
 escaped=$(printf '%s' "$entry" | sed -e 's/[\\"]/\\&/g' -e 's/[\\&|]/\\&/g') || die "无法处理入口路径。"
 sed "s|/@HIVE_ENTRY@/hive|$escaped|g" "$src/rules/hive.rules" >"$tmp/rules" || die "无法生成规则。"
+quoted=$(shell_quote "$entry" | sed 's/[\\&|]/\\&/g') || die "无法引用入口路径。"
+sed "s|~/\.local/bin/hive|$quoted|g" "$src/SKILL.md" >"$tmp/skill" || die "无法生成说明书。"
 cat >"$tmp/entry" <<'WRAPPER' || die "无法生成入口。"
 #!/bin/bash
 set -u
+export TAILSCALE_BE_CLI=1
 exec "${HIVE_HOME:-$HOME/.hive}/bin/hive" "$@"
 WRAPPER
 
@@ -123,7 +132,7 @@ awk -v raw="$raw" -v release="$release" -v tsver="$tsver" '
     mv "$new" "$config" || die "无法保存下载地址。"
 mkdir -p "${entry%/*}" "${skill%/*}" "${rule%/*}" &&
     install -m 700 "$tmp/entry" "$entry" &&
-    install -m 600 "$src/SKILL.md" "$skill" &&
+    install -m 600 "$tmp/skill" "$skill" &&
     install -m 600 "$tmp/rules" "$rule" || die "无法安装入口、说明书或规则。"
 echo "蜂王已安装。请重启 Codex，让说明书和免确认规则生效。"
 echo "首次使用请在 Tailscale 后台生成 API 访问令牌，交给蜂王保存。"
