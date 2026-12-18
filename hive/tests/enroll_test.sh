@@ -48,6 +48,15 @@ case ${!#} in
     *) exit 7 ;;
 esac
 SH
+cat >"$tmp/bin/osascript" <<'SH'
+#!/bin/bash
+[[ $* = *'with hidden answer'* ]] || exit 2
+case ${DIALOG:-} in
+    cancel) echo 'User canceled. (-128)' >&2; exit 1 ;;
+    blocked) echo 'Not allowed (-1743)' >&2; exit 1 ;;
+    *) printf '%s\n' "${DIALOG:-fake-api-ok}" ;;
+esac
+SH
 cat >"$tmp/bin/tailscale" <<'SH'
 #!/bin/bash
 set -u
@@ -113,6 +122,15 @@ absent "$tmp/log" 'hive add'
 printf '%s\n' fake-api-ok | hive token - >"$tmp/log" 2>&1 || fail "验证令牌"
 token="$HIVE_HOME/secrets/tailscale_api_token"
 mode "$token" 600
+for dialog in cancel blocked; do
+    if DIALOG=$dialog hive token </dev/null >"$tmp/log" 2>&1; then fail "弹窗失败后仍继续"; fi
+    case $dialog in
+        cancel) contains "$tmp/log" '已停止' ;;
+        blocked) contains "$tmp/log" '弹窗没能打开' ;;
+    esac
+    absent "$tmp/log" '(-'
+    [ "$(cat "$token")" = fake-api-ok ] || fail "弹窗失败改了授权"
+done
 if hive token fake-api-wrong >>"$tmp/log" 2>&1; then fail "接受错误令牌"; fi
 [ "$(cat "$token")" = fake-api-ok ] || fail "旧令牌丢失"
 absent "$tmp/log" fake-api-

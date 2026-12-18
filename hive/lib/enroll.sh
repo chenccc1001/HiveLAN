@@ -61,19 +61,21 @@ cmd_token() (
     load_config
     local home token=${1:-} tmp
     home=$(hive_home)
+    tmp=$(mktemp -d "$home/secrets/check.XXXXXXXX") || die "创建临时目录失败。"
+    # Bash 3.2 在异常退出时会先释放 local 变量，注册时就固定清理路径。
+    trap "rm -rf $(shell_quote "$tmp")" EXIT
     if [ "$token" = - ]; then
         token=''
         IFS= read -rs token || [ -n "$token" ] || die "没有读到授权信息。"
     elif [ "$#" -eq 0 ]; then
         if [ ! -t 0 ]; then IFS= read -rs -t 1 token || :; fi
         if [ -z "$token" ]; then
-            token=$(osascript -e 'text returned of (display dialog "请把刚生成的那串字符粘贴到这里，不要发到聊天里。" default answer "" with hidden answer)' 2>/dev/null) ||
-                die "已停止，原来的设置没有改动。"
+            if ! token=$(osascript -e 'text returned of (display dialog "请把刚生成的那串字符粘贴到这里，不要发到聊天里。" default answer "" with hidden answer)' 2>"$tmp/dialog"); then
+                grep -Eq '[(]-128[)]|^-128$' "$tmp/dialog" && die "已停止，原来的设置没有改动。"
+                die "弹窗没能打开，请在主力机上批准这次操作后重试。"
+            fi
         fi
     fi
-    tmp=$(mktemp -d "$home/secrets/check.XXXXXXXX") || die "创建临时目录失败。"
-    # Bash 3.2 在异常退出时会先释放 local 变量，注册时就固定清理路径。
-    trap "rm -rf $(shell_quote "$tmp")" EXIT
     _enroll_api "$token" tailnet/-/devices >"$tmp/response" &&
         json_get "$tmp/response" devices >/dev/null ||
         die "授权没有通过，请检查网络和刚粘贴的内容。原来的设置没有改动。"
