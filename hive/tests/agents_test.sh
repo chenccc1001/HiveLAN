@@ -201,7 +201,9 @@ for result in pending failed offline; do
             case "$2" in
                 codex-status) echo not_logged_in ;;
                 codex-login-start) echo "https://auth.openai.com/codex/device XXXX-XXXXX" ;;
-                codex-login-poll) [ "$result" != offline ] || return 1; echo "$result" ;;
+                codex-login-poll)
+                    [ "$result" != offline ] || return 1
+                    if [ "$result" = pending ] && (( SECONDS >= 1800 )); then echo failed; else echo "$result"; fi ;;
             esac
         }
         sleep() { SECONDS=$((SECONDS + 900)); }
@@ -216,3 +218,18 @@ for result in pending failed offline; do
 done
 expect "$(printf 'a\na')" "$(cat "$tmp/hints")"
 echo "通过：失败和超时提示旧码作废，断线暂停填码，均不接入 Orca"
+
+
+# 用真正的工蜂登录锁模拟两端计时差。蜂王先超时，但工蜂仍在运行。
+rm "$WORKER/logged" || exit 1
+touch "$WORKER/fail"
+if (
+    sleep() { SECONDS=$((SECONDS + 900)); /bin/sleep 1; }
+    cmd_login a
+) >"$tmp/timeout" 2>&1; then die "等待失败却返回成功"; fi
+grep -q '已超时.*旧码作废' "$tmp/timeout" && [ ! -e "$WORKER/.hive/login/code" ] ||
+    die "工蜂尚未结束就宣布旧码作废"
+rm "$WORKER/fail" || exit 1
+cmd_login a >"$tmp/retry" || die "超时后立即重试失败"
+expect 5 "$(grep -c start "$WORKER/starts")"
+echo "通过：蜂王计时提前时等工蜂结束，立即重试会重新发码"

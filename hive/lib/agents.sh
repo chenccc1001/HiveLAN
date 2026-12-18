@@ -41,7 +41,6 @@ cmd_login() {
     esac
 
     say "请在蜂王浏览器打开 https://chatgpt.com/settings/security ，在“应用安全”里打开“设备代码登录”开关。已经打开就跳过这步。工作区账号可能需要管理员开启。"
-    started=$SECONDS
     info=$(_login_request "$name" codex-login-start) || die "没拿到验证码，请检查工蜂网络后告诉我‘继续登录’。"
     if [ "$info" = logged_in ]; then
         say "工蜂 $name 已登录，正在帮你接到 Orca。"; orca_hint "$name"; return
@@ -57,14 +56,20 @@ cmd_login() {
         open "$url" >/dev/null 2>&1 || warn "浏览器未能自动打开，请手动打开上面的网址。"
     fi
     say "正在等待授权，最多等 15 分钟。"
-    while (( SECONDS - started < 900 )); do
+    # 两端计时起点不同。只有工蜂确认登录进程已结束，才宣布旧码作废。
+    started=$SECONDS
+    while :; do
         status=$(_login_request "$name" codex-login-poll) ||
             die "连接暂时断了，请先别填码，请检查工蜂网络后告诉我‘继续登录’。"
         case "$status" in
             logged_in) say "工蜂 $name 已登录，正在帮你接到 Orca。"; orca_hint "$name"; return ;;
             pending) sleep 3 ;;
-            *) die "工蜂 $name 登录失败。旧码作废，请关掉旧页面，告诉我‘重新发起登录’。" ;;
+            failed)
+                if (( SECONDS - started >= 900 )); then
+                    die "等待授权已超时。旧码作废，请关掉旧页面，告诉我‘重新发起登录’。"
+                fi
+                die "工蜂 $name 登录失败。旧码作废，请关掉旧页面，告诉我‘重新发起登录’。" ;;
+            *) die "暂时无法确认登录结果，请先别填码，稍后告诉我‘继续登录’。" ;;
         esac
     done
-    die "等待授权已超时。旧码作废，请关掉旧页面，告诉我‘重新发起登录’。"
 }
