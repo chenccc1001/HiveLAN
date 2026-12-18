@@ -5,6 +5,15 @@ die()  { printf '出错了：%s\n' "$*" >&2; exit 1; }
 
 hive_home() { printf '%s\n' "${HIVE_HOME:-$HOME/.hive}"; }
 
+# Bash 3.2 异常退出时可能先释放局部变量，注册时就逐个转义并固定参数。
+hive_on_exit() {
+    local cleanup
+    printf -v cleanup '%q ' "$@" || return 1
+    # 清理命令须在本函数返回前确定，不能延后读取 cleanup。
+    # shellcheck disable=SC2064
+    trap "$cleanup" EXIT
+}
+
 # 蜂王和工蜂共用。先在同一卷解包，确认新入口能加载完整模块，再切换。
 hive_stage() (
     umask 077
@@ -12,7 +21,7 @@ hive_stage() (
     [ ! -L lib ] && [ ! -L bin ] && [ ! -d bin/hive ] && [ ! -d VERSION ] || exit 1
     local stage
     stage=$(mktemp -d .upgrade.XXXXXXXX) || exit 1
-    trap 'find "$stage" -depth -delete' EXIT
+    hive_on_exit find "$stage" -depth -delete
     tar -xf - -C "$stage" && [ -s "$stage/VERSION" ] &&
         chmod 600 "$stage/VERSION" && chmod 700 "$stage/bin/hive" "$stage/lib" "$stage"/lib/*.sh &&
         "$stage/bin/hive" help >/dev/null && mkdir -p bin || exit 1

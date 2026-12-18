@@ -26,13 +26,18 @@ cmd_progress() {
     cat "$(hive_home)/progress/$1" 2>/dev/null || die "还没有工蜂 $1 的添加记录。"
 }
 
+_depot_cleanup() {
+    rm -f "$1.headers"
+    hive_unlock "$1.lock"
+}
+
 depot_get() (
     local url try file candidate hash pid size total rc key index order= fresh=
     local -a sources parts
     asset "$2" || return 1
     file=${part%.part}
     mkdir -p "${file%/*}" && hive_lock "$file.lock" || die "主力机正在准备这份文件，请稍后再试。"
-    trap "rm -f $(shell_quote "$file.headers"); hive_unlock $(shell_quote "$file.lock")" EXIT
+    hive_on_exit _depot_cleanup "$file"
     for candidate in "$file" "$part" "$file".*.part; do
         if [ -f "$candidate" ] && hash=$(shasum -a 256 <"$candidate") && [ "${hash%% *}" = "$sha" ]; then
             [ "$candidate" = "$file" ] || mv -f "$candidate" "$file" || return 1

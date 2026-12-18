@@ -22,7 +22,7 @@ worker_codex_install() (
             die "工蜂上已有另一份 Codex，我保留了原文件，暂时不能继续安装。"
     fi
     mkdir -p "$root" "${entry%/*}" && tmp=$(mktemp -d "$root/.install.XXXXXXXX") || return 1
-    trap "rm -rf $(shell_quote "$tmp")" EXIT
+    hive_on_exit rm -rf "$tmp"
     dir="$tmp/package/vendor/$target"
     tar -xzf "$2" -C "$tmp" "package/vendor/$target" &&
         echo "$sha" >"$dir/.sha256" && worker_codex_ready "$1" "$dir" || die "工蜂上的 Codex 没通过检查。"
@@ -65,7 +65,7 @@ worker_codex_login_start() (
         if [ -s "$dir/code" ]; then cat "$dir/code"; else echo busy; fi
         return 0
     }
-    trap "hive_unlock $(shell_quote "$dir/lock.d")" EXIT
+    hive_on_exit hive_unlock "$dir/lock.d"
     export PATH="$HOME/.local/bin:$PATH"
     command -v codex >/dev/null 2>&1 || die "请先安装 Codex。"
     rm -f "$dir/code" || return 1
@@ -116,7 +116,7 @@ worker_codex_login_poll() (
             echo pending
             return 0
         }
-        trap "hive_unlock $(shell_quote "$dir/lock.d")" EXIT
+        hive_on_exit hive_unlock "$dir/lock.d"
     fi
     if [ "$(worker_codex_status)" = logged_in ]; then
         echo logged_in

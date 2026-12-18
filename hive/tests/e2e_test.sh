@@ -244,6 +244,7 @@ echo 'exit 99' >"$b/.hive/lib/legacy.sh" || exit 1
 mv "$q/lib/worker.sh" "$LAB/worker.sh" || exit 1
 if "$hive" update >"$LAB/update" 2>&1; then fail "缺少模块仍能更新"; fi
 [ -f "$b/.hive/lib/legacy.sh" ] && [ "$(cat "$b/.hive/VERSION")" = 旧版 ] || fail "损坏的包覆盖了工蜂程序"
+[ -z "$(find "$b/.hive" -name '.upgrade.*')" ] || fail "工蜂升级失败后残留暂存目录"
 mv "$LAB/worker.sh" "$q/lib/worker.sh" || exit 1
 "$hive" update >"$LAB/update" || fail update
 [ ! -e "$b/.hive/lib/legacy.sh" ] || fail "工蜂升级后保留了旧模块"

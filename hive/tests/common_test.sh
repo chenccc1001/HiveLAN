@@ -11,6 +11,12 @@ unset HIVE_HOME HIVE_SSH_SHIM
 [ "$(hive_home)" = "$HOME/.hive" ] || fail "默认目录"
 export HIVE_HOME="$tmp/hive's home"
 mkdir -p "$HIVE_HOME/workers" "$tmp/bin" "$HOME/.hive/bin" || exit 1
+if hive_stage "$HIVE_HOME" </dev/null 2>"$tmp/error"; then fail "接受了空包"; fi
+[ -z "$(find "$HIVE_HOME" -name '.upgrade.*')" ] || fail "无效安装包留下暂存目录"
+cleanup_file="$HIVE_HOME/待清理 ' *"
+touch "$cleanup_file" || exit 1
+( hive_on_exit unlink "$cleanup_file"; exit 1 )
+[ ! -e "$cleanup_file" ] || fail "退出时未清理特殊路径"
 [ "$(hive_home)" = "$HIVE_HOME" ] || fail "自定义目录"
 lock="$HIVE_HOME/test.lock.d"
 mkdir "$lock" && touch "$lock/99999999" || exit 1

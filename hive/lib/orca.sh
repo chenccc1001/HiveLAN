@@ -50,7 +50,7 @@ worker_orca_node_install() (
     [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $node_sha =~ ^[0-9a-f]{64}$ ]] || return 1
     local opt="$(hive_home)/opt/node"
     mkdir -p "$opt/$version/bin" "$dir/bin" && tmp=$(mktemp "$dir/bin/node.XXXXXXXX") || return 1
-    trap "rm -f $(shell_quote "$tmp")" EXIT
+    hive_on_exit rm -f "$tmp"
     tar -xOzf "$2" "node-v$version-darwin-$cpu/bin/node" >"$tmp" &&
         digest=$(shasum -a 256 <"$tmp") && [ "${digest%% *}" = "$node_sha" ] &&
         chmod 755 "$tmp" && [ "$("$tmp" --version)" = "v$version" ] &&

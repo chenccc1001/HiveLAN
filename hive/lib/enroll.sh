@@ -76,8 +76,7 @@ cmd_token() (
     local home token=${1:-} tmp
     home=$(hive_home)
     tmp=$(mktemp -d "$home/secrets/check.XXXXXXXX") || die "创建临时目录失败。"
-    # Bash 3.2 在异常退出时会先释放 local 变量，注册时就固定清理路径。
-    trap "rm -rf $(shell_quote "$tmp")" EXIT
+    hive_on_exit rm -rf "$tmp"
     if [ "$token" = - ]; then
         token=''
         IFS= read -rs token || [ -n "$token" ] || die "没有读到授权信息。"
@@ -118,7 +117,7 @@ cmd_invite() (
     orca_app >/dev/null || exit 1
     public=$(cat "$home/keys/queen_ed25519.pub") || die "读不到主力机的钥匙，请重新安装 HiveLAN。"
     response=$(mktemp "$home/secrets/invite.XXXXXXXX") || die "创建临时文件失败。"
-    trap "rm -f $(shell_quote "$response")" EXIT
+    hive_on_exit rm -f "$response"
     body='{"capabilities":{"devices":{"create":{"reusable":false,"preauthorized":true,"ephemeral":false}}},"expirySeconds":3600}'
     _enroll_api "$token" tailnet/-/keys -X POST -H 'Content-Type: application/json' --data "$body" >"$response" ||
         _enroll_api_error "$?"
@@ -213,8 +212,8 @@ _enroll_copy() (
     local script lock
     lock="$(hive_home)/update-$1.lock"
     hive_lock "$lock" || return 1
-    trap "hive_unlock $(shell_quote "$lock")" EXIT
-    script="$(declare -f hive_stage)"'
+    hive_on_exit hive_unlock "$lock"
+    script="$(declare -f hive_on_exit hive_stage)"'
         [ "$(cat "$HOME/.hive/role")" = worker ] && hive_stage "$HOME/.hive"'
     COPYFILE_DISABLE=1 tar -C "$HIVE_ROOT" -cf - bin/hive lib VERSION |
         hive_ssh_stdin "$1" "/bin/bash -c $(shell_quote "$script")"
@@ -318,11 +317,17 @@ cmd_add() (
     _enroll_name "$1"
     local lock="$(hive_home)/add-$1.lock"
     hive_lock "$lock" || die "正在连接工蜂 $1，请稍等。"
-    trap "hive_unlock $(shell_quote "$lock")" EXIT
+    hive_on_exit hive_unlock "$lock"
     progress "$1" "正在连接工蜂 $1。"
     _enroll_add "$1" || { progress "$1" "暂时没能添加工蜂 $1，请重试。"; exit 1; }
     progress "$1" "工蜂 $1 准备好了，正在检查 Codex 登录。"
 )
+
+_enroll_rollback() {
+    rm -f "$1"
+    _enroll_ssh_config "$2" ""
+    rm -rf "$3"
+}
 
 _enroll_add() (
     _enroll_name "$1"
@@ -331,7 +336,7 @@ _enroll_add() (
     home=$(hive_home)
     conf="$home/workers/$name.conf"
     tmp=$(mktemp -d "$home/add.XXXXXXXX") || die "创建临时目录失败。"
-    trap "rm -rf $(shell_quote "$tmp")" EXIT
+    hive_on_exit rm -rf "$tmp"
     if [ -f "$conf" ]; then
         worker_conf "$name"
         old_host=$HOST
@@ -348,7 +353,7 @@ _enroll_add() (
         OS=unknown
         ARCH=unknown
         _enroll_write_conf "$tmp/conf" && mv "$tmp/conf" "$conf" || die "写入工蜂配置失败。"
-        trap "rm -f $(shell_quote "$conf"); _enroll_ssh_config $(shell_quote "$home/ssh_config") ''; rm -rf $(shell_quote "$tmp")" EXIT
+        hive_on_exit _enroll_rollback "$conf" "$home/ssh_config" "$tmp"
     fi
     _enroll_ssh_config "$home/ssh_config" "" || die "生成蜂王连接配置失败。"
     say "已找到 ${name}，正在检查远程登录。"
@@ -361,7 +366,7 @@ _enroll_add() (
     case $ARCH in ''|*[!A-Za-z0-9_-]*) die "无法识别工蜂处理器。" ;; esac
     _enroll_write_conf "$tmp/conf" && mv -f "$tmp/conf" "$conf" || die "保存工蜂资料失败。"
     _enroll_keys "$name" add || die "工蜂 $name 还没准备好，请确认它没睡眠，然后说“重试”。"
-    trap "rm -rf $(shell_quote "$tmp")" EXIT
+    hive_on_exit rm -rf "$tmp"
     _enroll_auto_update "$name" add || die "工蜂 $name 还没准备好，请确认它没睡眠，然后说“重试”。"
     agents_install "$name" || {
         [ "$?" != 2 ] || exit 1
