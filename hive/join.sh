@@ -105,7 +105,7 @@ install_tools() {
 
 download() {
     run curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 20 \
-        --max-time 300 -o "$work/$1" "$base/$1" || die "下载 $1 失败，请检查网络和蜂王上的发布地址。"
+        --max-time 300 -o "$work/$1" "$base/tailscale-$version/$1" || die "下载 $1 失败，请检查网络和蜂王上的发布地址。"
 }
 
 install_tailscale() {
