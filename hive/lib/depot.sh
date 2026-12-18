@@ -27,18 +27,31 @@ cmd_progress() {
 }
 
 depot_get() (
-    local url try file candidate hash pid size total rc
+    local url try file candidate hash pid size total rc key index order= fresh=
+    local -a sources parts
     asset "$2" || return 1
     file=${part%.part}
     mkdir -p "${file%/*}" && hive_lock "$file.lock" || die "主力机正在准备这份文件，请稍后再试。"
     trap "rm -f $(shell_quote "$file.headers"); hive_unlock $(shell_quote "$file.lock")" EXIT
-    for candidate in "$file" "$part"; do
+    for candidate in "$file" "$part" "$file".*.part; do
         if [ -f "$candidate" ] && hash=$(shasum -a 256 <"$candidate") && [ "${hash%% *}" = "$sha" ]; then
-            [ "$candidate" = "$file" ] || mv -f "$part" "$file" || return 1
+            [ "$candidate" = "$file" ] || mv -f "$candidate" "$file" || return 1
             echo "$file"; return 0
         fi
     done
+    # 每个下载地址单独留断点，重试先接着下载已有的分片。
+    index=0
     for url in $urls; do
+        key=$(printf '%s' "$url" | shasum -a 256) || return 1
+        sources[index]=$url
+        parts[index]="$file.${key%% *}.part"
+        if [ -s "${parts[index]}" ]; then order="$order $index"
+        else fresh="$fresh $index"; fi
+        index=$((index+1))
+    done
+    for index in $order $fresh; do
+        url=${sources[index]}
+        part=${parts[index]}
         for try in 1 2; do
             progress "$1" "正在主力机上准备 ${label}。"
             curl -qfsSL --proto '=https' --http1.1 --connect-timeout 15 --speed-time 20 --speed-limit 1024 \
@@ -56,11 +69,16 @@ depot_get() (
             wait "$pid"; rc=$?
             [ -f "$part" ] || continue
             if hash=$(shasum -a 256 <"$part") && [ "${hash%% *}" = "$sha" ]; then
-                mv -f "$part" "$file" && echo "$file"; return
+                mv -f "$part" "$file" && rm -f "${parts[@]}" && echo "$file"; return
             fi
-            (( rc == 0 )) && break
+            # 完整但校验失败就换源。不支持续传或范围越界时从头重试。
+            if (( rc == 0 )); then
+                rm -f "$part" || return 1
+                break
+            elif (( rc == 33 )) || { (( rc == 22 )) && grep -Eq '^HTTP/[^ ]+ 416 ' "$file.headers" 2>/dev/null; }; then
+                rm -f "$part" || return 1
+            fi
         done
-        rm -f "$part" || return 1
     done
     die "主力机没能准备好 ${label}，请稍后重试。"
 )
