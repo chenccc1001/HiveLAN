@@ -121,4 +121,4 @@ mkdir -p "${entry%/*}" "${skill%/*}" "${rule%/*}" &&
     install -m 700 "$tmp/entry" "$entry" &&
     install -m 600 "$tmp/skill" "$skill" &&
     install -m 600 "$tmp/rules" "$rule" || die "无法安装入口、说明书或规则。"
-echo "主力机已装好 HiveLAN。首次使用时，请把刚生成的那串字符粘贴到弹窗里，不要发到聊天里。"
+echo "主力机已装好 HiveLAN。请助手现在读已安装的技能 ~/.agents/skills/hive/SKILL.md 并接着做。"
