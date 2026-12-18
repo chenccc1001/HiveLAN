@@ -55,7 +55,7 @@ depot_get() (
         for try in 1 2; do
             progress "$1" "正在主力机上准备 ${label}。"
             curl -qfsSL --proto '=https' --http1.1 --connect-timeout 15 --speed-time 20 --speed-limit 1024 \
-                -C - -D "$file.headers" -o "$part" "$url" &
+                -C - -D "$file.headers" -o "$part" "$url" 2>>"$(hive_home)/download.log" &
             pid=$!
             while kill -0 "$pid" 2>/dev/null; do
                 sleep 1

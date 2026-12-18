@@ -19,7 +19,7 @@ curl() {
     if [ -f "$2" ]; then bytes=$(stat -f %z "$2"); fi
     echo "$3 $bytes" >>"$tmp/log"
     case $mode:$3 in
-        start:first) return 28 ;;
+        start:first) echo "curl: timeout" >&2; return 28 ;;
         resume:second) printf 3456 >>"$2"; return ;;
         reset:first) if [ "$bytes" = 2 ]; then return 33; fi; printf 123456 >"$2"; return ;;
     esac
@@ -27,7 +27,9 @@ curl() {
     return 18
 }
 mode=start
-if depot_get a test 2>/dev/null; then die "中断误报成功"; fi
+if depot_get a test 2>"$tmp/error"; then die "中断误报成功"; fi
+if grep -q 'curl:' "$tmp/error"; then die "显示下载诊断"; fi
+grep -q 'curl: timeout' "$HIVE_HOME/download.log" || die "未保留下载诊断"
 mode=resume
 depot_get a test >/dev/null || die "未优先续传"
 [ "$(tail -1 "$tmp/log")" = 'second 2' ] || die "未从第二个来源的断点继续"

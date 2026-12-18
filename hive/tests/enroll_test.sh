@@ -101,6 +101,15 @@ cmp "$tmp/queen" "$path" || fail "意外更换钥匙"
 [ ! -e "$HIVE_HOME/keys/swarm_ed25519" ] && [ ! -e "$HIVE_HOME/keys/swarm_ed25519.pub" ] || fail "生成了蜂群钥匙"
 [ ! -e "$HOME/.ssh" ] || fail "蜂王不应开放 SSH"
 hive list >"$tmp/list" && contains "$tmp/list" '还没有工蜂' || fail "空列表"
+contains "$tmp/list" '再接入一台电脑'
+absent "$tmp/list" 'hive invite'
+if hive token 'bad input' >"$tmp/log" 2>&1; then fail "错误格式通过"; fi
+contains "$tmp/log" '重新授权'
+absent "$tmp/log" 'hive token'
+sed 's/SECONDS + 180/SECONDS + 0/' "$root/lib/enroll.sh" >"$tmp/timeout.sh"
+if ( source "$root/lib/common.sh"; source "$tmp/timeout.sh"; _enroll_wait c "$tmp/status" ) >"$tmp/log" 2>&1; then fail "等待超时"; fi
+contains "$tmp/log" '准备好了'
+absent "$tmp/log" 'hive add'
 printf '%s\n' fake-api-ok | hive token - >"$tmp/log" 2>&1 || fail "验证令牌"
 token="$HIVE_HOME/secrets/tailscale_api_token"
 mode "$token" 600
