@@ -126,6 +126,8 @@ expect "$before" "$(cat "$WORKER/downloads")"
 expect not_logged_in "$(agents_status a)"
 echo "通过：两种架构安装、校验失败、已安装跳过、离线与未登录状态"
 
+# 这里只验证何时把工蜂交给 Orca，具体连接资料由 Orca 测试核对。
+orca_hint() { echo "$1" >>"$tmp/hints"; }
 touch "$WORKER/forge"
 if (cmd_login a) >"$tmp/error" 2>&1; then die "蜂王接受了假网址"; fi
 unlink "$WORKER/forge"
@@ -147,24 +149,37 @@ unlink "$WORKER/fail"
 echo "通过：后台等待、重复登录互斥、失败后释放锁"
 
 cmd_login a >"$tmp/login" || die "登录失败"
-grep -q 'XXXX-XXXXX' "$tmp/login" && grep -q 已登录 "$tmp/login" || die "未转发验证码或登录结果"
+awk '/设备代码登录/ {ready=1} /XXXX-XXXXX/ {if (!ready || $0!="XXXX-XXXXX") exit 1; count++}
+    END {if (count!=1) exit 1}' "$tmp/login" || die "开关提示须在独行验证码之前"
+grep -q '已登录，正在帮你接到 Orca' "$tmp/login" || die "未提示登录结果"
+expect a "$(cat "$tmp/hints")"
 expect logged_in "$(agents_status a)"
-cmd_login a || exit 1
+cmd_login a >"$tmp/again" || exit 1
+if grep -Eq 'XXXX-XXXXX|设备代码登录' "$tmp/again"; then die "已登录却又提示授权"; fi
+expect "$(printf 'a\na')" "$(cat "$tmp/hints")"
 expect https://auth.openai.com/codex/device "$(cat "$HOME/browser")"
 expect 3 "$(grep -c start "$WORKER/starts")"
 echo "通过：设备码转发、蜂王打开浏览器、轮询成功、已登录跳过"
 
 # 推进蜂王的计时器，避免真实等待 15 分钟。
-if (
-    remote_hive() {
-        case "$2" in
-            codex-status) echo not_logged_in ;;
-            codex-login-start) echo "https://auth.openai.com/codex/device XXXX-XXXXX" ;;
-            codex-login-poll) echo pending ;;
-        esac
-    }
-    sleep() { SECONDS=$((SECONDS + 900)); }
-    cmd_login a
-) >"$tmp/timeout" 2>&1; then die "超时却返回成功"; fi
-grep -q 已超时 "$tmp/timeout" || die "未提示超时"
-echo "通过：等待授权超时"
+for result in pending failed offline; do
+    if (
+        remote_hive() {
+            case "$2" in
+                codex-status) echo not_logged_in ;;
+                codex-login-start) echo "https://auth.openai.com/codex/device XXXX-XXXXX" ;;
+                codex-login-poll) [ "$result" != offline ] || return 1; echo "$result" ;;
+            esac
+        }
+        sleep() { SECONDS=$((SECONDS + 900)); }
+        cmd_login a
+    ) >"$tmp/error" 2>&1; then die "登录未完成却返回成功"; fi
+    case $result in
+        pending) grep -q '已超时.*旧码作废.*重新发起登录' "$tmp/error" || die "未提示超时" ;;
+        failed) grep -q '登录失败.*旧码作废.*重新发起登录' "$tmp/error" || die "未提示失败" ;;
+        offline) grep -q '连接暂时断了，请先别填码' "$tmp/error" || die "未提示断线" ;;
+    esac
+    if grep -q 'hive login' "$tmp/error"; then die "提示中不应出现内部命令"; fi
+done
+expect "$(printf 'a\na')" "$(cat "$tmp/hints")"
+echo "通过：失败和超时提示旧码作废，断线暂停填码，均不接入 Orca"
