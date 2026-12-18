@@ -204,6 +204,11 @@ for action in send tasks show more fetch; do
     if "$hive" "$action" >"$LAB/out" 2>&1; then fail "旧入口 $action"; fi
     cmp -s "$LAB/unknown" "$LAB/out" || fail "旧入口 $action 仍能进入"
 done
+"$hive" _worker unknown >"$LAB/unknown" 2>&1 && fail "接受未知工蜂命令"
+for action in prepare idle start run status resume codex-install list; do
+    if "$hive" _worker "$action" >"$LAB/out" 2>&1; then fail "旧工蜂命令 $action"; fi
+    cmp -s "$LAB/unknown" "$LAB/out" || fail "旧工蜂命令 $action 仍能进入"
+done
 for action in list status; do
     "$hive" "$action" >"$LAB/$action.out" || fail "$action"
     grep -Eq '^a .*在线.*Codex *(logged_in|已登录)$' "$LAB/$action.out" &&
@@ -213,7 +218,7 @@ for action in list status; do
         grep 'logged_in' "$LAB/$action.out" >&2
     fi
     if [ "$action" = status ]; then
-        [ "$(grep -c '^负载及运行情况  .' "$LAB/status.out")" = 2 ] || fail "负载"
+        [ "$(grep -c '^负载  .' "$LAB/status.out")" = 2 ] || fail "负载"
     fi
     passed "$action"
 done

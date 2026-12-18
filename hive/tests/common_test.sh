@@ -35,10 +35,6 @@ for name in a a- 1234 1234567890abcdef; do valid_name "$name" || fail "$name"; d
 for name in '' -a 'a/b' 'a b' A a_ 1234567890abcdefg '工蜂'; do
     if valid_name "$name"; then fail "接受了无效名字 $name"; fi
 done
-valid_task_id t260101-123456-0af9 || fail "活编号"
-for id in '' t260101-123456-0afg t260101-123456-0af9/ t260101-12345-0af9; do
-    if valid_task_id "$id"; then fail "接受了无效编号 $id"; fi
-done
 case $(now_iso) in ????-??-??T??:??:??Z) ;; *) fail "时间格式" ;; esac
 printf '%s\n' '{"Peer":{"nodekey:abc":{"Online":true,"TailscaleIPs":["100.x.y.z"]}}}' >"$tmp/status"
 [ "$(json_get "$tmp/status" Peer)" = nodekey:abc ] &&
@@ -57,7 +53,6 @@ chmod +x "$tmp/bin/"* || exit 1
 export PATH="$tmp/bin:$PATH"
 [ "$(tailscale_cli)" = "$tmp/bin/tailscale" ] || fail "查找命令"
 [ "$(hive_ssh a 'echo test')" = "$(printf '<%s>\n' -E "$HIVE_HOME/connection.log" -T -F "$HIVE_HOME/ssh_config" -o BatchMode=yes hive-a -- 'echo test')" ] || fail "SSH 参数"
-[ "$(bash -c "$(hive_git_ssh)")" = "$(printf '<%s>\n' -F "$HIVE_HOME/ssh_config" -o BatchMode=yes)" ] || fail "Git 连接参数"
 
 export HIVE_SSH_SHIM="$tmp/shim"
 cat >"$HIVE_SSH_SHIM" <<'SH'
@@ -75,7 +70,7 @@ SH
 chmod +x "$HIVE_SSH_SHIM" "$HOME/.hive/bin/hive" || exit 1
 [ "$(printf 'hello' | hive_ssh_stdin a cat)" = hello ] || fail "标准输入"
 arg="a'b \"c\"; "'$(exit 1) *'$'\n尾行\n'
-actual=$(printf 'stdin' | remote_hive a run "$arg" '') || fail "远程执行"
-expected=$(printf '<%s>\n' _worker run "$arg" ''; printf 'stdin')
+actual=$(printf 'stdin' | remote_hive a receive "$arg" '') || fail "远程执行"
+expected=$(printf '<%s>\n' _worker receive "$arg" ''; printf 'stdin')
 [ "$actual" = "$expected" ] || fail "特殊字符转义"
 say "通过：公共函数、参数校验、JSON、SSH 参数和标准输入"

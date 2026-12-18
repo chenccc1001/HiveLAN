@@ -76,11 +76,6 @@ valid_name() {
     [ "${#1}" -le 16 ]
 }
 
-valid_task_id() {
-    local LC_ALL=C pattern='^t[0-9]{6}-[0-9]{6}-[0-9a-f]{4}$'
-    [[ ${1:-} =~ $pattern ]]
-}
-
 worker_conf() {
     local file
     valid_name "${1:-}" || die "工蜂名不正确，请告诉我“查看工蜂”。"
@@ -106,10 +101,6 @@ hive_ssh_stdin() {
 
 hive_ssh() {
     hive_ssh_stdin "$1" "$2" </dev/null
-}
-
-hive_git_ssh() {
-    printf 'ssh -F %s -o BatchMode=yes\n' "$(shell_quote "$(hive_home)/ssh_config")"
 }
 
 remote_hive() {

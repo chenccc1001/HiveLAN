@@ -1,5 +1,5 @@
 #!/bin/bash
-# 只在假工蜂上登录和修改当前 worktree。提交由真实的 worker.sh 负责。
+# 只在假工蜂上模拟设备码登录。
 set -u
 [[ $HOME == "$LAB"/[ab]/home && $CODEX_HOME == "$HOME/.codex" ]] || exit 2
 case "$*" in
@@ -14,31 +14,5 @@ case "$*" in
             sleep .1
         done
         exit 1 ;;
+    *) exit 2 ;;
 esac
-
-[[ $1 == exec && -f $CODEX_HOME/authorized && $PWD == "$HOME/hive/work/"* ]] || exit 2
-shift
-round=第一轮
-if [ "$1" = resume ]; then
-    round=第二轮
-    shift
-fi
-while [ "$#" -gt 0 ]; do
-    case $1 in
-        --json|--skip-git-repo-check|--dangerously-bypass-approvals-and-sandbox) ;;
-        -o) last=$2; shift ;;
-        -C) [ "$2" = "$PWD" ] || exit 2; shift ;;
-        test-thread) session=$1 ;;
-        -) break ;;
-        *) exit 2 ;;
-    esac
-    shift
-done
-[[ $# == 1 && $1 == - && $last == "$HOME/.hive/tasks/${PWD##*/}/last.txt" ]] || exit 2
-if [ "$round" = 第二轮 ]; then
-    [ "$session" = test-thread ] && grep -Fxq 第一轮 result.txt || exit 2
-fi
-grep -Fx "写入$round" >/dev/null || exit 2
-echo '{"type":"thread.started","thread_id":"test-thread"}'
-echo "$round" >>result.txt && echo "完成$round" >"$last" || exit 1
-echo '{"type":"turn.completed"}'

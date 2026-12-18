@@ -14,7 +14,7 @@
 
 ## 1. 模块分工
 
-入口 `bin/hive` 加载 `lib/` 里的模块，每个模块只定义函数。蜂王的 `enroll.sh` 管设备，`agents.sh` 管安装和登录，`depot.sh` 管下载、传输和进度，`orca.sh` 读 Orca 的要求、预置工蜂缓存并给出连接资料。工蜂由 `worker.sh` 分派内部命令，`worker_agents.sh` 管 Codex。旧 `task.sh`、`sync.sh` 已冻结，不从入口派活或同步。
+入口 `bin/hive` 按清单加载 `lib/` 里的模块，每个模块只定义函数。蜂王的 `enroll.sh` 管设备，`agents.sh` 管安装和登录，`depot.sh` 管下载、传输和进度，`orca.sh` 读 Orca 的要求、预置工蜂缓存并给出连接资料。`worker.sh` 负责工蜂内部命令分派、Codex 安装和登录。
 
 安装包的 `SOURCE` 两行分别为仓库和完整提交号。`install.sh` 在蜂王安装程序、规则、`SKILL.md` 和 `MAIN.md`，记录同包 `join.sh` 的 SHA-256。工蜂只执行核验通过的入网脚本。
 
@@ -75,7 +75,7 @@ Host hive-<name>
 | `say <文字>` / `warn <文字>` / `die <文字>` | 输出；die 退出 1 |
 | `hive_home` | 打印 `${HIVE_HOME:-$HOME/.hive}`（测试可改） |
 | `load_config` | source `config`，缺失则 die 提示先 `hive init` |
-| `valid_name <name>` / `valid_task_id <id>` | 校验，失败返回 1 |
+| `valid_name <name>` | 校验，失败返回 1 |
 | `worker_conf <name>` | source `workers/<name>.conf`（设 HOST USER OS ARCH） |
 | `hive_ssh <name> <命令字符串>` | 在工蜂上执行。默认 `ssh -T -F <hive_home>/ssh_config -o BatchMode=yes hive-<name> -- <命令>`；若设了 `HIVE_SSH_SHIM`，改为执行 `"$HIVE_SSH_SHIM" <name> <命令>`（测试用：在本机模拟工蜂） |
 | `hive_ssh_stdin <name> <命令>` | 同上，标准输入转给远端 |
@@ -97,7 +97,7 @@ Host hive-<name>
 | `hive add <name>` | 等设备上线，写蜂王连接配置，检查远程登录，建工蜂目录并写角色，拷贝程序，预检 Orca，依次传 Codex 和 Node |
 | `hive progress <name>` | 只读进度。百分比表示字节，添加成功以原命令退出码为准 |
 | `hive login <name>` | 在工蜂登录，蜂王即时转述设备码。新登录和已登录都只在成功后调用 `orca_hint` |
-| `hive list`、`hive status [name]` | 在线、系统、登录状态。后者保留负载和 `_worker list running`，不据此判断 Orca 任务 |
+| `hive list`、`hive status [name]` | 在线、系统、登录状态。后者也显示负载，任务进度在 Orca 里查看 |
 | `hive remove <name> [--force]` | 备份后删除工蜂上蜂王的授权行及工蜂的 `~/.hive`，更新蜂王记录。离线强制删除只清本机记录。项目和 Orca 记录另管 |
 | `hive update` | 只拷贝新版 HiveLAN 程序 |
 
@@ -106,7 +106,7 @@ Host hive-<name>
 - 蜂王从已装 Orca.app 的 `Contents/Resources/orcad-template/targets/darwin-<架构>/` 读 `.runtime-node` 和 `orcad.js` 中同一目标的固定记录。Intel 对应 x64。版本从归档名提取，可执行文件摘要必须相符。未知格式、冲突或缺失时停止，不猜版本。
 - `asset` 按工蜂机型选择归档。Node 先试 npmmirror，再试 nodejs.org。蜂王与工蜂都验整包摘要，工蜂仅提取相应的 `bin/node`，另验可执行文件摘要后才运行版本检查。安装到位后写空标记并复查。Codex 必须包含配套的 host 和 rg，保留用户已有的非自有入口。
 - 工蜂 `_worker offset <键> <版本> <归档摘要> <程序摘要>` 返回 READY 或已收字节数。若已收字节数超长，蜂王再请求一次 offset，末尾附整包长度，工蜂核实超长后删除分片并返回 0。键为 `codex-<ARCH>` 或 `node-<ARCH>`，Codex 的程序摘要位置填 `-`。`receive` 追加起点和总字节数两个参数，标准输入接收剩余内容，标准输出只报字节和成功的 OK，诊断写到标准错误。短包保留，校验错误清除。
-- 内部另保留 `list`、`codex-status`、`codex-login-start`、`codex-login-poll`。旧派活和旧下载入口不可达。
+- 内部另保留 `codex-status`、`codex-login-start`、`codex-login-poll`。
 
 ## 7. 接到 Orca
 

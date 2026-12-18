@@ -26,7 +26,7 @@ cmd_init() (
     home=$(hive_home)
     [ ! -f "$home/role" ] || die "这里已经是工蜂，请回主力机说“继续设置”。"
     mkdir -p "$home" && chmod 700 "$home" &&
-        mkdir -p "$home/keys" "$home/secrets" "$home/workers" "$home/tasks" ||
+        mkdir -p "$home/keys" "$home/secrets" "$home/workers" ||
         die "创建蜂王目录失败，请检查写入权限。"
     _enroll_key "$home/keys/queen_ed25519" hive-queen
 
@@ -335,7 +335,7 @@ _enroll_show() {
     local mode=$1 name=$2 HOST USER OS ARCH ADDED result login probe='true'
     worker_conf "$name"
     if [ "$mode" = status ]; then
-        probe='uptime && ~/.hive/bin/hive _worker list running'
+        probe='uptime'
     fi
     if ! result=$(hive_ssh "$name" "$probe" 2>/dev/null); then
         say "$name  离线或无法连接  $OS/$ARCH"
@@ -350,7 +350,7 @@ _enroll_show() {
     esac
     say "$name  在线  $OS/$ARCH  Codex $login"
     if [ "$mode" = status ]; then
-        say "负载及运行情况  $result" | sed 's/^\(t[^ ]*\) running$/正在跑 \1/'
+        say "负载  $result"
     fi
 }
 

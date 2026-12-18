@@ -21,7 +21,7 @@ cat >"$tmp/app/lib/agents.sh" <<'SH'
 agents_install() { hive_ssh "$1" 'test -x "$HOME/.hive/bin/hive" && touch "$HOME/installed"'; }
 agents_status() { hive_ssh "$1" 'test -f "$HOME/installed" && echo logged_in'; }
 SH
-cat >"$tmp/app/lib/worker_agents.sh" <<'SH'
+cat >>"$tmp/app/lib/worker.sh" <<'SH'
 worker_codex_status() { printf '%s\n' "$PATH"; }
 SH
 cat >"$tmp/bin/curl" <<'SH'
@@ -107,6 +107,7 @@ chmod +x "$tmp/bin/"* || exit 1
 hive help >"$tmp/help" && contains "$tmp/help" 'hive <命令>' || fail "帮助"
 hive init || fail "初始化"
 mode "$HIVE_HOME" 700
+[ ! -e "$HIVE_HOME/tasks" ] || fail "创建了旧任务目录"
 path="$HIVE_HOME/keys/queen_ed25519"
 mode "$path" 600
 contains "$path.pub" " hive-queen"
@@ -218,16 +219,8 @@ for name in a b; do
     HOME="$tmp/$name" HIVE_HOME="$remote" "$remote/bin/hive" _worker codex-status >"$tmp/worker" || fail "工蜂入口"
     contains "$tmp/worker" "$tmp/$name/.local/bin:/opt/homebrew/bin:/usr/local/bin"
 done
-mkdir -p "$tmp/a/.hive/tasks/t260101-123456-0af9" || exit 1
-echo running >"$tmp/a/.hive/tasks/t260101-123456-0af9/status"
-echo "$$" >"$tmp/a/.hive/tasks/t260101-123456-0af9/pid"
 hive list >"$tmp/list" && contains "$tmp/list" '已登录' || fail "登录状态"
-hive status a >"$tmp/status" && contains "$tmp/status" t260101-123456-0af9 || fail "任务状态"
-echo 99999999 >"$tmp/a/.hive/tasks/t260101-123456-0af9/pid"
-hive status a >"$tmp/status" || fail "检查退出的进程"
-absent "$tmp/status" t260101-123456-0af9
-contains "$tmp/a/.hive/tasks/t260101-123456-0af9/status" failed
-contains "$tmp/a/.hive/tasks/t260101-123456-0af9/stderr.log" '任务进程已退出'
+hive status a >"$tmp/status" && contains "$tmp/status" '负载' || fail "负载"
 echo new >"$tmp/app/VERSION"
 hive update || fail "更新"
 for name in a b; do cmp "$tmp/app/VERSION" "$tmp/$name/.hive/VERSION" || fail "版本"; done
