@@ -134,5 +134,5 @@ mkdir -p "${entry%/*}" "${skill%/*}" "${rule%/*}" &&
     install -m 700 "$tmp/entry" "$entry" &&
     install -m 600 "$tmp/skill" "$skill" &&
     install -m 600 "$tmp/rules" "$rule" || die "无法安装入口、说明书或规则。"
-echo "蜂王已安装。请重启 Codex，让说明书和免确认规则生效。"
+echo "蜂王已安装，可以直接继续设置，不用重启 Codex。这次对话里运行 hive 可能要点几次“批准”，下次打开 Codex 起就不用了。"
 echo "首次使用请在 Tailscale 后台生成 API 访问令牌，交给蜂王保存。"
