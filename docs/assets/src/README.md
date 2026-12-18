@@ -18,7 +18,7 @@ python3 who_for.py        # 只生成适合谁的 8 张（中英 × 桌面/手�
 | `hive_story.py` | `hive-story.svg` 主动画（20 秒一循环）；`hive-story-en.svg` 英文版（只换四步名和图例） |
 | `wordmark.py` | `wordmark-light.svg` / `wordmark-dark.svg` 字标 |
 | `who_for.py` | `who-for.svg` 适合谁（10 秒一循环）；`who-for-mobile.svg` 手机竖排版；英文版 `who-for-en.svg`、`who-for-en-mobile.svg`；以上 4 张各有深色版 `*-dark.svg` |
-| `start_steps.py` | `start-steps.svg` 开始三步（12 秒一循环）；`start-steps-mobile.svg` 手机竖排版；英文版 `start-steps-en.svg`、`start-steps-en-mobile.svg`；以上 4 张各有深色版 `*-dark.svg` |
+| `start_steps.py` | `start-steps.svg` 开始三步（12 秒一循环）；`start-steps-mobile.svg` 手机版（三步竖排，每步左边步骤名、右边小笔记本）；英文版 `start-steps-en.svg`、`start-steps-en-mobile.svg`；以上 4 张各有深色版 `*-dark.svg` |
 | `chat_demo.py` | `chat-demo.svg` 对话演示（12 秒一循环）；`chat-demo-mobile.svg` 手机竖排版；英文版 `chat-demo-en.svg`、`chat-demo-en-mobile.svg`；以上 4 张各有深色版 `*-dark.svg` |
 | `buttons.py` | 首屏入口按钮 `btn-start.svg`、`btn-more.svg`、`btn-more-dark.svg`，英文版 `*-en.svg`（静态） |
 | `footer.py` | `footer-light.svg` / `footer-dark.svg` 页尾收尾图（静态） |

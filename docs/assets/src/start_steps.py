@@ -202,44 +202,42 @@ DESC_EN = ("Three laptops light up in turn. Step 1, “Send a message on your ma
            "window, a Codex bubble flies from the task message into the worker's cell and the honey rises.")
 
 
-# ---- 手机版 start-steps-mobile.svg（600 宽）：三步竖着排，像一条时间线 ----
-# 每步：上面一行「序号圈 + 步骤名」，下面一块白底面板放笔记本；序号圈之间用竖线连起来（轮到下一步时变成蜂蜜色）。
+# ---- 手机版 start-steps-mobile.svg（600×600）：三步竖着排，像一条时间线 ----
+# 每步一行：左边「序号圈 + 步骤名」，右边一块白底面板放缩小的笔记本（整块分镜缩放 M_S）；
+# 序号圈之间用竖线连起来（轮到下一步时变成蜂蜜色）。左右排而不是上下排，整张高度约为原来的 60%，
+# 手机上约 360px，不再占满一屏。步骤名仍是 28px（手机上约 17px）；屏幕里的小字只是示意。
 MW = 600
 M_PAD = 24
 M_CX = M_PAD + 40                 # 序号圈和时间线的 x
-M_PX = M_CX + 34                  # 面板左边
-M_PW = MW - M_PAD - M_PX          # 面板宽
-M_HEAD = 46                       # 标题行高（圈心在中间）
-M_PH = 246                        # 面板高
-M_STEP = M_HEAD + 12 + M_PH       # 一步的高度
-M_GAP = 24                        # 步与步之间
+M_PW = 224                        # 面板宽（英文两行步骤名最长约 242，面板放在它右边）
+M_PX = MW - M_PAD - M_PW          # 面板左边
+M_PH = 172                        # 面板高 = 一行的高度
+M_GAP = 18                        # 行与行之间
+M_S = .7                          # 分镜缩放
 ART_Y0, ART_Y1 = TOP - 37, TOP + LH_ + 12   # 一块分镜在桌面坐标里的上下范围（含趴着的蜜蜂和底座）
 
 
 def build_mobile(lang="zh"):
     en = lang == "en"
-    # 英文两行标题：标题行加高，面板和步间距略收，整张仍在手机一屏左右
-    head, ph, gap = (M_HEAD_EN, M_PH_EN, M_GAP_EN) if en else (M_HEAD, M_PH, M_GAP)
-    step = head + 12 + ph
     css, panels = _scene(lang)
-    H_ = M_PAD * 2 + 3 * step + 2 * gap
+    H_ = M_PAD * 2 + 3 * M_PH + 2 * M_GAP
     parts = [card(MW, H_), board(300, H_ // 2, MW, H_, opacity=".07")]
-    tops = [M_PAD + i * (step + gap) for i in range(3)]
+    tops = [M_PAD + i * (M_PH + M_GAP) for i in range(3)]
     # 时间线：圈 i 下沿 → 圈 i+1 上沿；底下一条浅线，上面一条蜂蜜色的（a1/a2 与桌面版箭头同一个动画）
     for i in range(2):
-        y1 = tops[i] + head / 2 + R_NUM + 10
-        y2 = tops[i + 1] + head / 2 - R_NUM - 10
+        y1 = tops[i] + M_PH / 2 + R_NUM + 10
+        y2 = tops[i + 1] + M_PH / 2 - R_NUM - 10
         for cls, col in (("", "#ebe5db"), (f' class="a{i+1}"', HONEY)):
             parts.append(f'<g{cls} fill="none" stroke="{col}" stroke-width="{LW}" stroke-linecap="round" stroke-linejoin="round">'
                          f'<path d="M{M_CX} {y1:g}V{y2:g}"/><path d="M{M_CX-8} {y2-8:g}L{M_CX} {y2:g}L{M_CX+8} {y2-8:g}"/></g>')
     for i, (g, label, top) in enumerate(zip(panels, EN_LABELS if en else LABELS, tops), 1):
-        py = top + head + 12
-        parts.append(f'<rect x="{M_PX}" y="{py}" width="{M_PW}" height="{ph}" rx="14" fill="#ffffff" '
+        parts.append(f'<rect x="{M_PX}" y="{top}" width="{M_PW}" height="{M_PH}" rx="14" fill="#ffffff" '
                      f'stroke="{NAVY}" stroke-opacity=".08"/>')
-        dx = M_PX + M_PW / 2 - (XS[i - 1] + PW / 2)
-        dy = py + ph / 2 - (ART_Y0 + ART_Y1) / 2
-        parts.append(f'<g transform="translate({dx:g} {dy:g})">{g}</g>')
-        parts += _marker(i, label, M_CX, top + head / 2)
+        # 把桌面坐标里这一块分镜的中心挪到面板中心，再缩放
+        ox, oy = XS[i - 1] + PW / 2, (ART_Y0 + ART_Y1) / 2
+        cx, cy = M_PX + M_PW / 2, top + M_PH / 2
+        parts.append(f'<g transform="translate({cx:g} {cy:g}) scale({M_S}) translate({-ox:g} {-oy:g})">{g}</g>')
+        parts += _marker(i, label, M_CX, top + M_PH / 2)
     if en:
         svg = svg_doc(MW, H_, "HiveLAN in three steps", DESC_EN + " On the left, the numbered circles turn into checkmarks one by one.",
                       "\n".join(parts), css="\n".join(css), defs_xml=defs())
@@ -248,9 +246,6 @@ def build_mobile(lang="zh"):
     svg = svg_doc(MW, H_, "HiveLAN 开始三步", DESC + "左边的序号圈依次变成对勾。",
                   "\n".join(parts), css="\n".join(css), defs_xml=defs())
     write("start-steps-mobile.svg", svg)
-
-
-M_HEAD_EN, M_PH_EN, M_GAP_EN = 76, 232, 28
 
 
 def build_all():

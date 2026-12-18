@@ -36,9 +36,9 @@
   <sub>目前只支持 Mac 上的 Codex，图中其他 AI 图标仅作示意。</sub>
 </p>
 
-- **好几台电脑一起用**：让几台 Mac 分头做事，结果都回到一个对话里。
-- **闲置电脑别吃灰**：让旧 Mac 跑一遍测试，只报回没通过的项目。
-- **给主力电脑减负**：大文件直接在另一台处理，不用搬回主力电脑。
+- 让几台 Mac 分头做事，结果都回到一个对话里。
+- 让闲置的旧 Mac 跑一遍测试，只报回没通过的项目。
+- 大文件直接在另一台处理，不用搬回主力电脑。
 
 主力电脑上的 Codex 是**蜂王**，负责派活、核对结果。其他 Mac 上的 Codex 是**工蜂**，做完就报回来。
 
@@ -47,41 +47,36 @@
 ## 开始
 
 > [!NOTE]
-> 内测中。安装和接入已在模拟环境测过，两台真 Mac 的全流程尚未实测。卡住了先告诉主力电脑上的 Codex，也欢迎[反馈问题](https://github.com/chenccc1001/HiveLAN/issues)。
+> 内测中：安装和接入只在模拟环境测过，两台真 Mac 的全流程尚未实测。
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/assets/start-steps-mobile-dark.svg?v=2" />
+    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/assets/start-steps-mobile-dark.svg?v=3" />
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/start-steps-dark.svg?v=2" />
-    <source media="(max-width: 600px)" srcset="docs/assets/start-steps-mobile.svg?v=2" />
+    <source media="(max-width: 600px)" srcset="docs/assets/start-steps-mobile.svg?v=3" />
     <img src="docs/assets/start-steps.svg?v=5" width="100%" alt="在主力电脑发一句话，到另一台 Mac 粘贴一行邀请，再回主力电脑看蜂王第一次派活。" />
   </picture>
 </p>
 
 **出发前检查：**
 
-- [ ] **主力电脑**：装好 [Tailscale](https://tailscale.com/download/mac)，登录并连接。它个人使用免费，让两台 Mac 隔着路由器也能找到对方。另一台不用自己装。
-- [ ] **主力电脑**：下载 Orca（[Apple 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg) · [Intel 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg)，是哪种芯片看苹果菜单 →「关于本机」），打开下载的文件，把 Orca 拖进「应用程序」，再从那里打开。它是免费开源的桌面应用，能在一个窗口里开好几个 AI 对话。
-- [ ] **主力电脑**：在 Orca 里能和 Codex 聊天。第一次打开时按引导选「聊天界面」，默认智能体选 Codex，再添加一个项目（随便选一个空文件夹）。聊天页提示「安装 Codex」就点安装，提示「登录」就用 ChatGPT 账号登录。发一句“你好”能收到回复，就准备好了。
-- [ ] **另一台 Mac**：用管理员账号登录（「系统设置 → 用户与群组」里，你的名字下面写着“管理员”），浏览器能打开 chatgpt.com。
-- [ ] **两台都要**：联网，别让它们睡眠。
+- [ ] 主力电脑装好 [Tailscale](https://tailscale.com/download/mac)，登录并连接。它让两台 Mac 隔着路由器也能互相找到，个人免费；另一台不用装。
+- [ ] 主力电脑装好 Orca（[Apple 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg) · [Intel 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg)，芯片看苹果菜单 →「关于本机」）：打开下载的文件，把 Orca 拖进「应用程序」再打开。它是免费开源的桌面应用，一个窗口能开好几个 AI 对话。
+- [ ] 在 Orca 里对 Codex 说「你好」，能收到回复。第一次打开时按引导选「聊天界面」，默认智能体选 Codex，添加项目时随便选一个空文件夹；提示「安装 Codex」或「登录」就照做，用 ChatGPT 账号登录。
+- [ ] 两台都联网、别睡眠。另一台用管理员账号登录（「系统设置 → 用户与群组」里，你的名字下面写着「管理员」），浏览器能打开 chatgpt.com。
 
 > [!IMPORTANT]
-> **只接入自己管理、彼此信任的电脑。** 接入会打开另一台 Mac 的「远程登录」，之后主力电脑能控制它。AI 在那台 Mac 上读写文件时，可能不会每次都问你。[接入后另一台 Mac 会开放什么](hive/README.md#接入后另一台-mac-会开放什么)
+> **只接入自己管理、彼此信任的电脑。** 接入会打开另一台 Mac 的「远程登录」，主力电脑从此能控制它，AI 在那里读写文件时可能不会每次都问你。[接入后另一台 Mac 会开放什么](hive/README.md#接入后另一台-mac-会开放什么)
 
 ### 1. 主力电脑发一句话
 
-在 Orca 里打开刚才那个 Codex 聊天。找不到就点顶部标签栏的「＋」→ Codex，选聊天，别选带「(CLI)」的。
-
-**复制这句话，发给主力电脑上的 Codex：**
+在 Orca 里打开刚才那个 Codex 聊天（找不到就点顶部标签栏的「＋」→ Codex，选聊天，别选带「(CLI)」的），发这句话：
 
 ```text
 帮我安装 HiveLAN，接入一台电脑，再带我练习一次：https://github.com/chenccc1001/HiveLAN
 ```
 
-Codex 会请你点几次批准，然后弹出邀请窗口。点「复制邀请」，再去另一台 Mac。两台登录同一个 Apple ID 时，到那边可以直接粘贴；不是的话，按第 2 步「粘贴不出来」的办法传过去。
-
-邀请一小时内有效，只能用一次。只给你自己的另一台 Mac 用，别发给别人。
+Codex 会请你点几次批准，然后弹出邀请窗口。点「复制邀请」，再去另一台 Mac；两台登录同一个 Apple ID 时，那边能直接粘贴。邀请一小时内有效、只能用一次，只给你自己的另一台 Mac 用。
 
 **看到「复制邀请」弹窗就对了。**
 
@@ -96,41 +91,29 @@ Codex 会请你点几次批准，然后弹出邀请窗口。点「复制邀请�
 
 在另一台 Mac 按 <kbd>⌘</kbd> + <kbd>空格</kbd>，搜「终端」并打开。按 <kbd>⌘</kbd> + <kbd>V</kbd> 粘贴整行邀请，再按 <kbd>回车</kbd>。
 
-按提示输入这台 Mac 的开机密码。输入时屏幕上什么都不显示，这是正常的，照常输完按 <kbd>回车</kbd>。输错会提示「密码不对，请再试一次。」，重输即可。
+按提示输入这台 Mac 的开机密码。输入时屏幕上什么都不显示，这是正常的，输完按 <kbd>回车</kbd>。
 
 **终端显示「准备好了」就对了，回主力电脑看进度。**
 
 <details>
-<summary>按 <kbd>⌘</kbd> + <kbd>V</kbd> 粘贴不出来</summary>
+<summary>粘贴不出来</summary>
 
-两台 Mac 没登录同一个 Apple ID 时，常会这样。主力电脑的对话里会单独列出整行邀请。把这一整行私下传到这台 Mac，比如存成纯文本文件，用「隔空投送」或 U 盘传过去（这几种传法尚未实测）。别发到群里或公开的地方。传过来后复制整行，粘进「终端」。
+两台 Mac 没登录同一个 Apple ID 时，常会这样。主力电脑的对话里会单独列出整行邀请。把这一整行私下传到这台 Mac，比如存成纯文本文件，用「隔空投送」或 U 盘传过去（这几种传法尚未实测）。别发到群里或公开的地方。传过来后复制整行，粘进终端。
 
 </details>
 
 <details>
 <summary>终端让你打开「远程登录」</summary>
 
-打开「系统设置 → 通用 → 共享」，打开「远程登录」，点旁边的 ⓘ，确认允许当前账号登录。再回到刚才的「终端」，按 <kbd>回车</kbd>。
+打开「系统设置 → 通用 → 共享」，打开「远程登录」，点旁边的 ⓘ，确认允许当前账号登录。再回到刚才的终端，按 <kbd>回车</kbd>。
 
 </details>
 
-<details>
-<summary>终端说「这台电脑已装了 Tailscale」</summary>
-
-接入程序会在这里停下，不再往下装。回主力电脑，把这句话告诉 Codex。
-
-</details>
-
-<details>
-<summary>主力电脑的对话说「我先暂停等候」</summary>
-
-等另一台的「终端」显示「准备好了」，再回原来的对话说「继续」。没看到这句话就不用回复，Codex 会自己等。
-
-</details>
+遇到别的提示，见[详细步骤](hive/README.md#另一台粘贴一行)。
 
 ### 3. 看第一次派活
 
-回到主力电脑，按提示确认 Orca 的权限和首次连接。Codex 会打开新对话「main-蜂王」，自动派一次练习：工蜂只看一眼练习文件夹，报回里面的文件名。这次练习会用到工蜂那台 Mac 上登录的 Codex 账号额度。
+回到主力电脑，按提示确认 Orca 的权限和首次连接。Codex 会打开新对话「main-蜂王」，自动派一次练习：工蜂只看一眼练习文件夹，报回里面的文件名。
 
 **看到「第一次派活成功」就对了。**
 
@@ -167,7 +150,7 @@ Codex 要替你在 Orca 里填好工蜂的连接资料，为此需要一项系�
 
 **项目文件不会自动同步。** 要跑测试或检查说明书，先在工蜂那台 Mac 上准备好项目文件和工具。
 
-在「main-蜂王」里这样说就行。第一台工蜂默认叫 a，下一台叫 b，名字不同就换成你的。
+在「main-蜂王」里这样说就行（第一台工蜂叫 a，第二台叫 b）：
 
 - 「请工蜂 a 分两路同时做：一路告诉我练习文件夹叫什么，一路数数里面有几个文件。」<br>→ 工蜂 a 上同时开两个 Codex，各做一件。蜂王核对两份结果，再一起告诉你。
 
@@ -175,7 +158,7 @@ Codex 要替你在 Orca 里填好工蜂的连接资料，为此需要一项系�
 
 - 「请工蜂 a 分两路检查说明书：一路找错别字，一路找读不懂的地方。」<br>→ 两路同时看同一份说明书。蜂王把两份意见合在一起给你。
 
-派活时可以指定模型和思考强度，比如「请工蜂 a 用〈模型名〉，思考强度高一点」。不知道选哪个，也可以交给蜂王选。想再加一台，就说「再接入一台电脑」。
+也可以指定模型和思考强度，比如「请工蜂 a 用〈模型名〉，思考强度高一点」。想再加一台，就说「再接入一台电脑」。
 
 <br>
 

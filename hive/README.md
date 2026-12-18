@@ -2,9 +2,9 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="../docs/assets/start-steps-mobile-dark.svg?v=2" />
+    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="../docs/assets/start-steps-mobile-dark.svg?v=3" />
     <source media="(prefers-color-scheme: dark)" srcset="../docs/assets/start-steps-dark.svg?v=2" />
-    <source media="(max-width: 600px)" srcset="../docs/assets/start-steps-mobile.svg?v=2" />
+    <source media="(max-width: 600px)" srcset="../docs/assets/start-steps-mobile.svg?v=3" />
     <img src="../docs/assets/start-steps.svg?v=5" width="100%" alt="在主力电脑发一句话，到另一台 Mac 粘贴一行邀请，再回主力电脑看蜂王第一次派活。" />
   </picture>
 </p>
