@@ -28,10 +28,7 @@ orca_preflight() {
 # 工蜂使用蜂王传来的 version、node_sha，绝不要求工蜂也安装桌面版。
 worker_orca_node_ready() (
     local dir="$HOME/.orca-remote/runtimes/node-$node_sha" digest
-    local opt="$(hive_home)/opt/node"
-    [ "$(readlink "$opt/current")" = "$version" ] && [ -x "$opt/current/bin/node" ] &&
-        cmp -s "$opt/current/bin/node" "$dir/bin/node" &&
-        [ -f "$dir/.verified" ] && [ ! -s "$dir/.verified" ] && [ -x "$dir/bin/node" ] &&
+    [ -f "$dir/.verified" ] && [ ! -s "$dir/.verified" ] && [ -x "$dir/bin/node" ] &&
         digest=$(shasum -a 256 <"$dir/bin/node") && [ "${digest%% *}" = "$node_sha" ] &&
         [ "$("$dir/bin/node" --version)" = "v$version" ]
 )
@@ -46,7 +43,7 @@ worker_orca_node_install() (
     tar -xOzf "$2" "node-v$version-darwin-$cpu/bin/node" >"$tmp" &&
         digest=$(shasum -a 256 <"$tmp") && [ "${digest%% *}" = "$node_sha" ] &&
         chmod 755 "$tmp" && [ "$("$tmp" --version)" = "v$version" ] &&
-        cp -f "$tmp" "$opt/$version/bin/node" && ln -sfn "$version" "$opt/current" &&
+        install -m 755 "$tmp" "$opt/$version/bin/node" && ln -sfn "$version" "$opt/current" &&
         rm -f "$dir/.verified" && mv -f "$tmp" "$dir/bin/node" &&
         : >"$dir/.verified" && worker_orca_node_ready "$1"
 )

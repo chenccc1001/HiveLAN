@@ -39,11 +39,15 @@ for arch in arm64 x86_64; do
     for round in 1 2; do
         worker_orca_node_install "$key" fake.part >out && worker_orca_node_ready "$key" >>out &&
             [ ! -s out ] && [ -f "$cache/.verified" ] && [ ! -s "$cache/.verified" ] &&
-            [ -s fake.part ] || fail "安装 $arch 第 $round 次"
+            [ "$(readlink "$HIVE_HOME/opt/node/current")" = "$v" ] &&
+            cmp "$pkg/bin/node" "$HIVE_HOME/opt/node/current/bin/node" && [ -s fake.part ] || fail "安装 $arch 第 $round 次"
         rm "$cache/.verified" || exit 1
         if worker_orca_node_ready "$key"; then fail "缺少标记"; fi
     done
     touch "$cache/.verified"
+    chmod -x "$cache/bin/node"
+    if worker_orca_node_ready "$key"; then fail "缺少执行权限"; fi
+    chmod +x "$cache/bin/node"
     echo broken >>"$cache/bin/node"
     if worker_orca_node_ready "$key"; then fail "缓存损坏"; fi
     printf '#!/bin/bash\ntouch ran\necho v%s\n' "$v" >"$pkg/bin/node"

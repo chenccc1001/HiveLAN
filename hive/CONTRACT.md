@@ -77,9 +77,9 @@ Host hive-<name>
 | `load_config` | source `config`，缺失则 die 提示先 `hive init` |
 | `valid_name <name>` / `valid_task_id <id>` | 校验，失败返回 1 |
 | `worker_conf <name>` | source `workers/<name>.conf`（设 HOST USER OS ARCH） |
-| `hive_ssh_stdin <name> <命令字符串>` | 在工蜂上执行。默认 `ssh -T -F <hive_home>/ssh_config -o BatchMode=yes hive-<name> -- <命令>`；若设了 `HIVE_SSH_SHIM`，改为执行 `"$HIVE_SSH_SHIM" <name> <命令>`（测试用：在本机模拟工蜂） |
+| `hive_ssh <name> <命令字符串>` | 在工蜂上执行。默认 `ssh -T -F <hive_home>/ssh_config -o BatchMode=yes hive-<name> -- <命令>`；若设了 `HIVE_SSH_SHIM`，改为执行 `"$HIVE_SSH_SHIM" <name> <命令>`（测试用：在本机模拟工蜂） |
 | `hive_ssh_stdin <name> <命令>` | 同上，标准输入转给远端 |
-| `remote_hive <name> <子命令...>` | `hive_ssh <name> '~/.hive/bin/hive _worker <子命令...>'`（参数逐个 shell 转义） |
+| `remote_hive <name> <子命令...>` | `hive_ssh_stdin <name> '~/.hive/bin/hive _worker <子命令...>'`（参数逐个 shell 转义） |
 | `shell_quote <字符串>` | 单引号转义 |
 | `json_get <文件> <键路径>` | macOS 用 `plutil -extract <键路径> raw -o - <文件>`；键路径用点分 |
 | `tailscale_cli` | 打印蜂王上能用的 tailscale 命令：PATH 里的 `tailscale`，或 `/Applications/Tailscale.app/Contents/MacOS/Tailscale` |

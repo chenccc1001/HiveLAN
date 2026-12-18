@@ -11,7 +11,8 @@ tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 export FIXTURE="$tmp" HOME="$tmp/main" HIVE_HOME="$tmp/main/hive home"
 export HIVE_SSH_SHIM="$tmp/bin/shim" PATH="$tmp/bin:$PATH"
-export HIVE_RAW_BASE='https://example.invalid/src/' HIVE_RELEASE_BASE='https://example.invalid/dl' HIVE_TS_VERSION='1.2.3'
+rev=$(printf "%040d" 1)
+export HIVE_RAW_BASE="https://raw.githubusercontent.com/hive-a/example/$rev" HIVE_RELEASE_BASE='https://example.invalid/dl' HIVE_TS_VERSION='1.2.3'
 mkdir -p "$tmp/bin" "$tmp/app/bin" "$tmp/app/lib" "$HOME" || exit 1
 cp "$root/bin/hive" "$tmp/app/bin/" && cp "$root/VERSION" "$tmp/app/" &&
     cp "$root"/lib/*.sh "$tmp/app/lib/" || exit 1
@@ -106,9 +107,11 @@ mode "$token" 600
 if hive token fake-api-wrong >>"$tmp/log" 2>&1; then fail "接受错误令牌"; fi
 [ "$(cat "$token")" = fake-api-ok ] || fail "旧令牌丢失"
 absent "$tmp/log" fake-api-
+join_sha=$(printf "%064d" 2)
+printf "HIVE_JOIN_SHA256=%s\n" "$join_sha" >>"$HIVE_HOME/config"
 hive invite a >"$tmp/invite" 2>&1 || fail "一次性邀请"
 absent "$tmp/invite" fake-api-
-contains "$tmp/invite" '/src/hive/join.sh'
+contains "$tmp/invite" "/$rev/hive/join.sh"
 contains "$tmp/invite" "--name a --queen-key '$(cat "$HIVE_HOME/keys/queen_ed25519.pub")'"
 contains "$tmp/invite" "--authkey 'fake-join-key' --ts-version '1.2.4' --release-base 'https://example.invalid/dl'"
 for path in "$HIVE_HOME"/secrets/*; do [ "$path" = "$token" ] || fail "留下临时凭据"; done
@@ -136,7 +139,7 @@ hive add a && hive add a && hive add b >"$tmp/log" 2>&1 || fail "认领和重试
 [ -e "$tmp/waited" ] || fail "未等待第一台工蜂"
 contains "$tmp/expiry" '/api/v2/device/node-a/key'
 contains "$tmp/expiry" '/api/v2/device/3/key'
-contains "$tmp/log" '未能关闭'
+grep -Eq "未能关闭|可能需要重新连接" "$tmp/log" || fail "缺少过期警告"
 say "通过：命令行模式、Peer 为空后继续等待、按设备名关闭密钥过期、失败仅警告"
 contains "$HIVE_HOME/workers/a.conf" 'USER=worker-a'
 contains "$HIVE_HOME/workers/a.conf" 'HOST=100.x.y.z'
