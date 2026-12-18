@@ -174,7 +174,7 @@ HiveLAN 只负责把电脑连起来。工蜂需要自己能连上 AI 服务，�
 | [hive/内测记录.md](hive/内测记录.md) | 内测中发现的问题和改法 |
 | [docs/09-旧版README（v2 网页版）.md](docs/09-旧版README（v2%20网页版）.md) | 旧版（网页版）说明 |
 
-HiveLAN 不是 Tailscale、Orca、OpenAI 等产品的官方项目，名称归各自所有者。
+HiveLAN 不是 Tailscale、Orca、OpenAI、Anthropic、Google 等产品的官方项目。动画中的 Codex、Claude、Antigravity 图标归各自所有者，仅用于标识 HiveLAN 能搭配的 AI。
 
 ## 许可
 
