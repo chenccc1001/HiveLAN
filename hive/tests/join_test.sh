@@ -36,21 +36,20 @@ case $cmd in
     id) echo "${LOGIN_NAME:-hive-a}" ;;
     true) if [[ -f $r/sudo_expired ]]; then rm -f "$r/sudo_expired"; exit 1; fi ;;
     sleep) : ;;
-    xcode-select)
-        if [[ $1 == -p ]]; then [[ -f $r/tools ]]; else touch "$r/tools"; fi ;;
-    git) [[ -f $r/tools ]] ;;
-    softwareupdate)
-        if [[ $1 == -l ]]; then
-            [[ -f $r/tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress ]] || exit 2
-            echo '  * Label: Command Line Tools for Xcode-16.0'
-            echo '  * Label: unrelated'
-        elif [[ $2 == 'Command Line Tools for Xcode-16.0' && ! -f $r/manual ]]; then
-            touch "$r/tools"
-        else exit 1; fi ;;
+    xcode-select|git|softwareupdate) exit 2 ;;
     curl)
         while [[ $1 != -o ]]; do shift; done
         [[ $2 == "$r/tmp/"* ]] || exit 2
-        cp "$r/fixture/${3##*/}" "$2" ;;
+        case "$3" in
+            https://gh-proxy.com/*) mode=${MIRROR:-ok} ;;
+            https://github.com/*) mode=${ORIGIN:-ok} ;;
+            *) exit 2 ;;
+        esac
+        case "$mode" in
+            bad) echo broken >"$2" ;;
+            error) echo 'curl: error' >&2; exit 22 ;;
+            ok) cp "$r/fixture/${3##*/}" "$2" ;;
+        esac ;;
     mkdir) [[ $2 == "$r/usr/local/bin" ]] && mkdir -p "$2" ;;
     install) [[ $4 == "$r/usr/local/bin/tailscale" ]] && touch "$4" && chmod 755 "$4" ;;
     tailscaled)
@@ -107,30 +106,41 @@ for cmd in uname id sleep xcode-select softwareupdate git sudo curl open; do
     ln -s command "$r/mock/$cmd" || exit 1
 done
 touch "$r/fixture/tailscale" "$r/fixture/tailscaled"
-archive=tailscaled-1.80.0-darwin-arm64.tar.gz
+version=$(cat "${script%/*}/TS_VERSION") || exit 1
+archive=tailscaled-$version-darwin-arm64.tar.gz
+intel=tailscaled-$version-darwin-amd64.tar.gz
+# 两种假包内容不同，仅在临时副本里换摘要。
 (
     cd "$r/fixture" || exit 1
-    intel=tailscaled-1.80.0-darwin-amd64.tar.gz
-    tar -czf "$archive" tailscale tailscaled && cp "$archive" "$intel" &&
-        shasum -a 256 "$archive" "$intel" >SHA256SUMS
+    tar -czf "$archive" tailscale tailscaled && echo intel >tailscale &&
+        tar -czf "$intel" tailscale tailscaled
 ) || exit 1
+arm_sha=$(shasum -a 256 "$r/fixture/$archive") || exit 1
+intel_sha=$(shasum -a 256 "$r/fixture/$intel") || exit 1
+sed -E -e "s/(arm64\\) expected=)[0-9a-f]{64}/\\1${arm_sha%% *}/" \
+       -e "s/(amd64\\) expected=)[0-9a-f]{64}/\\1${intel_sha%% *}/" "$script" >"$tmp/join.sh" || exit 1
+script=$tmp/join.sh
 
 reset_root() {
     rm -rf "${r:?}"/{home,usr,Library,Applications,tmp}
-    rm -f "$r"/{remote,joined,manual,blocked,bootstrap,tools,delay,expired,loaded,running,broken,starting}
+    rm -f "$r"/{remote,joined,manual,blocked,bootstrap,delay,expired,loaded,running,broken,starting}
     mkdir -p "$r/home" "$r/tmp" || exit 1
     echo >"$r/confirm"
 }
 invoke() {
     local rc
     : >"$log"
-    bash -s -- "$@" <"$script" >"$tmp/out" 2>&1
+    /bin/bash -s -- "$@" <"$script" >"$tmp/out" 2>&1
     rc=$?
+    if grep -Eq '^(xcode-select|git|softwareupdate) |SHA256SUMS' "$log"; then fail '调用开发工具或下载校验清单'; fi
+    if grep -Eq 'curl:|hive add|公钥|后台程序|完全磁盘访问' "$tmp/out"; then fail '用户看到了内部细节'; fi
     if grep -Fq "$secret" "$tmp/out" "$log"; then echo '失败：钥匙泄露' >&2; exit 1; fi
     [[ -z $(ls -A "$r/tmp") ]] || fail "临时文件未清理"
     return "$rc"
 }
-args=(--name a --queen-key "$key" --authkey "$secret" --ts-version 1.80.0 --release-base https://example.invalid/download)
+base=https://github.com/hive-a/example/releases/download
+url=$base/tailscale-$version/$archive
+args=(--name a --queen-key "$key" --authkey "$secret" --ts-version "$version" --release-base "$base")
 reject() {
     local reason=$1
     shift
@@ -148,38 +158,45 @@ reset_root
 invalid 1 -a 工蜂名
 invalid 1 abcdefghijklmnopq 工蜂名
 invalid 1 A 工蜂名
-invalid 3 "$key"$'\n'"$key" 公钥
-invalid 3 "${key%queen}swarm" 公钥
-invalid 3 "ssh-ed25519 $(printf '%068d' 0) hive-queen" 公钥
-invalid 5 xxx 钥匙
-invalid 7 ../1.0 版本
-invalid 9 http://example.invalid 下载地址
-reject 重复 "${args[@]}" --name b
-reject 缺失 "${args[@]}" --unknown
+invalid 3 "$key"$'\n'"$key" 邀请不完整
+invalid 3 "${key%queen}swarm" 邀请不完整
+invalid 3 "ssh-ed25519 $(printf '%068d' 0) hive-queen" 邀请不完整
+invalid 5 xxx 邀请不完整
+invalid 7 ../1.0 已不适用
+invalid 7 1.80.0 已不适用
+invalid 9 http://example.invalid 邀请不完整
+reject 邀请不完整 "${args[@]}" --name b
+reject 邀请不完整 "${args[@]}" --unknown
 OS=Linux reject Mac "${args[@]}"
 ARCH=other reject 芯片 "${args[@]}"
-LOGIN_NAME=abcdefghijklmnopqrstu reject '20 字节' "${args[@]}"
-LOGIN_NAME=一二三四五六七 reject '20 字节' "${args[@]}"
+LOGIN_NAME=abcdefghijklmnopqrstu reject 账号名太长 "${args[@]}"
+LOGIN_NAME=一二三四五六七 reject 账号名太长 "${args[@]}"
 mkdir -p "$r/home/.hive"
 touch "$r/home/.hive/config"
-reject 蜂王配置 "${args[@]}"
+reject 这是蜂王 "${args[@]}"
 reset_root
 mkdir -p "$r/Applications/Tailscale.app"
-reject '官方 Tailscale App' "${args[@]}"
+reject '已装了 Tailscale' "${args[@]}"
 if grep -q '^sudo' "$log"; then fail '有 App 时应提前退出'; fi
 echo '通过：参数、公钥、系统、架构、登录名长度、蜂王和官方 App 保护'
 
 reset_root
-cp "$r/fixture/SHA256SUMS" "$tmp/sums"
-echo "0000  $archive" >"$r/fixture/SHA256SUMS"
-reject 校验和 "${args[@]}"
-if grep -Eq '^(install|tailscaled|systemsetup) ' "$log" || [[ -e $file ]]; then fail '校验失败后继续安装'; fi
-mv "$tmp/sums" "$r/fixture/SHA256SUMS"
-echo '通过：校验和错误时停止'
+MIRROR=bad invoke "${args[@]}" || fail '镜像内容有误后未换源'
+[[ $(awk '/^curl / {print $NF}' "$log") == "https://gh-proxy.com/$url"$'\n'"$url" ]] || fail '下载顺序'
+reset_root
+MIRROR=error invoke "${args[@]}" || fail '镜像不可用后未换源'
+[[ $(grep -c '^curl ' "$log") == 2 ]] || fail '没有重试原站'
+for mode in bad error; do
+    reset_root
+    MIRROR=$mode ORIGIN=$mode reject '连接程序没能完整下载' "${args[@]}"
+    [[ $(grep -c '^curl ' "$log") == 2 ]] || fail '未尝试两个来源'
+    if grep -Eq '^(install|tailscaled|systemsetup) ' "$log" || [[ -e $file ]]; then fail '下载失败后继续安装'; fi
+done
+echo '通过：坏包或断网自动换源，两源都失败时不安装，不调用开发工具'
 
 reset_root
 touch "$r/expired" "$r/delay"
-reject 入网失败 "${args[@]}"
+reject 加入失败 "${args[@]}"
 [[ $(grep -c '^tailscale status' "$log") == 2 && ! -e $file && ! -e $r/remote ]] || fail '等待后台或入网失败中止'
 echo '通过：等待后台、无效钥匙中止、不回显错误中的钥匙'
 
@@ -191,27 +208,30 @@ cat "$tmp/out"
 [[ $(tail -1 "$tmp/out") == 'HIVE-JOIN-OK name=a' ]] || fail '成功标志'
 [[ $(cat "$r/joined") == hive-a--686976652d61 ]] || fail '设备名'
 [[ $(grep -cx 'tailscale status --json --peers=false' "$log") == 3 ]] || fail '应等到 Running'
-grep -Fq 'hive add a' "$tmp/out" || fail '未提示由蜂王验证登录'
+[[ $(awk '/^curl / {print $NF}' "$log") == "https://gh-proxy.com/$url" ]] || fail '首源成功时多余下载'
+if grep -q '远程登录' "$tmp/out"; then fail '自动成功时不该要求检查设置'; fi
 [[ $(grep -cx 'sudo -v' "$log") == 1 && -f $r/remote ]] || fail '密码或远程登录'
-grep -q '^softwareupdate -i ' "$log" || fail '无界面安装'
 grep -q '^tailscaled install-system-daemon' "$log" || fail '安装服务'
 grep -q '^systemsetup -setremotelogin on' "$log" || fail '打开远程登录'
 [[ $(stat -f %Lp "$file") == 600 && $(stat -f %Lp "$r/home/.ssh") == 700 ]] || fail 'SSH 权限'
 printf '原有内容' | cmp - "$file".hive-bak-* || fail '备份'
 printf '原有内容\n%s\n' "$key" | cmp - "$file" || fail '保留内容和换行'
 invoke "${args[@]}" || fail '重复运行'
-if grep -Eq '^(curl|softwareupdate|tailscaled|tailscale up|systemsetup -set|launchctl enable)' "$log"; then fail '重复执行'; fi
+if grep -Eq '^(curl|tailscaled|tailscale up|systemsetup -set|launchctl enable)' "$log"; then fail '重复执行'; fi
 [[ $(grep -Fxc "$key" "$file") == 1 ]] || fail '添加重复公钥'
 printf '原有内容' | cmp - "$file".hive-bak-* || fail '重复备份'
+/usr/bin/script -q /dev/null /bin/bash "$script" "${args[@]}" </dev/null >"$tmp/tty" 2>&1 || fail '终端演练'
+grep -Fq '这台电脑准备好了。请回到蜂王的对话，说‘好了’。' "$tmp/tty" || fail '终端中文收尾'
+if grep -Fq 'HIVE-JOIN-OK' "$tmp/tty"; then fail '终端泄露机器标记'; fi
 reset_root
 touch "$r/sudo_expired"
 invoke "${args[@]}" || fail '权限过期后重新输入密码'
-grep -q '管理员权限已过期' "$tmp/out" || fail '未提示重新输入密码'
+grep -q '请再输入一次' "$tmp/out" || fail '未提示重新输入密码'
 [[ $(grep -cx 'sudo -v' "$log") == 2 ]] || fail '应再要一次密码'
 echo '通过：完整安装、设备名、权限、备份、去重、跳过已完成步骤、钥匙未写入日志'
 
-STATE=Starting reject 没有准备好 "${args[@]}"
-STATE=Stopped reject 没有准备好 "${args[@]}"
+STATE=Starting reject 还没加入 "${args[@]}"
+STATE=Stopped reject 还没加入 "${args[@]}"
 if grep -Eq '^(tailscale up|tailscaled|launchctl kickstart)' "$log"; then fail '后台响应时不应重装或重复入网'; fi
 echo '通过：只接受 Running，按 Self.HostName 识别本机，忽略 DNS 名编号'
 
@@ -230,7 +250,7 @@ grep -Fxq 'tailscaled install-system-daemon' "$log" || fail '服务无法启动�
 echo '通过：已加载服务重启、未加载服务恢复、等待启动与失败后重装'
 
 echo hive-other >"$r/joined"
-reject 其他设备名 "${args[@]}"
+reject 另一个名字 "${args[@]}"
 reset_root
 ARCH=x86_64 LOGIN_NAME=abcdefghijklmnopqrst invoke --name abcdefghijklmnop "${args[@]:2}" || fail 'Intel 演练'
 [[ $(cat "$r/joined") == hive-abcdefghijklmnop--6162636465666768696a6b6c6d6e6f7071727374 ]] || fail '最长设备名'
@@ -239,9 +259,8 @@ echo '通过：Intel 安装包与 63 字符设备名'
 reset_root
 touch "$r/manual"
 invoke "${args[@]}" || fail '手动回退'
-grep -q '^xcode-select --install' "$log" || fail '缺少安装弹窗'
 grep -q '^open ' "$log" || fail '缺少手动回退'
-for hint in '完全磁盘访问权限' '共享 → 远程登录' '“允许访问”包含当前用户'; do
+for hint in '系统设置 → 通用 → 共享' '打开“远程登录”' '允许当前账号登录' '按回车'; do
     grep -Fq "$hint" "$tmp/out" || fail "缺少提示 $hint"
 done
 rm "$r/remote" "$file"
@@ -251,4 +270,4 @@ reject 还没打开 "${args[@]}"
 touch "$r/bootstrap"
 invoke "${args[@]}" || fail 'launchctl 回退'
 grep -q '^launchctl bootstrap' "$log" || fail '未尝试 bootstrap'
-echo '通过：已有其他设备名、安装弹窗、launchctl、手动打开共享与复查'
+echo '通过：已有其他设备名、launchctl、手动打开共享与复查'
