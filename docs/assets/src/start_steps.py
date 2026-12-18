@@ -1,7 +1,7 @@
 """开始三步 start-steps.svg（1200×460）。
 
 三块屏幕：① 主力电脑发一句话 ② 另一台粘贴一行 ③ 派出第一个任务。
-12 秒一循环，当前那一步亮、其余变淡，下面的序号圈依次变成琥珀色对勾（和主动画底部步骤条同一种样子）。
+12 秒一循环，当前那一步亮、其余淡到 60%（仍画着各自那一步的完整画面，像分镜），下面的序号圈依次变成琥珀色对勾（和主动画底部步骤条同一种样子）。
 减少动态效果时：三块都亮，三个圈都打勾，气泡已经送进格子。
 """
 from hive_art import (FONT, NAVY, HONEY, GREY, MUTED, RING, LINE, INK, REDUCE, defs, board, card,
@@ -33,11 +33,13 @@ def build():
     def kf(name, pts, prop="opacity"):
         return f"@keyframes {name}{{" + "".join(f"{p}{{{prop}:{v}}}" for p, v in pts) + "}"
 
-    # 面板亮 / 淡
-    css.append(kf("p1", [("0%,32%", 1), ("34%,88%", .4), ("91%,100%", 1)]) + f".p1{{animation:p1 {T}}}")
-    css.append(kf("p2", [("0%,32%", .4), ("34%,64%", 1), ("67%,88%", .4), ("91%,97%", 1), ("99%,100%", .4)])
-               + f".p2{{opacity:.4;animation:p2 {T}}}")
-    css.append(kf("p3", [("0%,64%", .4), ("67%,97%", 1), ("99%,100%", .4)]) + f".p3{{opacity:.4;animation:p3 {T}}}")
+    # 面板亮 / 淡。没轮到的面板淡到 .6（不是 .4），并且一直画着自己那一步的完整画面，
+    # 像分镜一样——访客什么时候滚到这里，三块都不是空的；轮到哪块，哪块亮起并重演一遍。
+    DIM = .6
+    css.append(kf("p1", [("0%,32%", 1), ("34%,88%", DIM), ("91%,100%", 1)]) + f".p1{{animation:p1 {T}}}")
+    css.append(kf("p2", [("0%,32%", DIM), ("34%,64%", 1), ("67%,88%", DIM), ("91%,97%", 1), ("99%,100%", DIM)])
+               + f".p2{{opacity:{DIM};animation:p2 {T}}}")
+    css.append(kf("p3", [("0%,64%", DIM), ("67%,97%", 1), ("99%,100%", DIM)]) + f".p3{{opacity:{DIM};animation:p3 {T}}}")
     # 序号圈：u 未到 / c 进行中 / d 完成
     spans = [(0, 33), (33, 66), (66, 90)]
     for i, (a, b) in enumerate(spans, 1):
@@ -49,20 +51,20 @@ def build():
         css.append(kf(f"s{i}d", [(f"0%,{b-.5}%", 0), (f"{b+.5}%,97.5%", 1), ("98.5%,100%", 0)]) + f".s{i}d{{opacity:0;animation:s{i}d {T}}}")
     for i, b in ((1, 33), (2, 66)):
         css.append(kf(f"a{i}", [(f"0%,{b-.5}%", 0), (f"{b+.5}%,97.5%", 1), ("98.5%,100%", 0)]) + f".a{i}{{opacity:0;animation:a{i} {T}}}")
-    # 面板 1：那句话淡入
-    css.append(kf("say", [("0%,3%", 0), ("9%,97.5%", 1), ("98.5%,100%", 0)]) + f".say{{opacity:0;animation:say {T}}}")
-    # 面板 2：命令一段段出现
+    # 面板 1：那句话只在循环开头短暂重打一遍
+    css.append(kf("say", [("0%", 0), ("5%,98.5%", 1), ("100%", 0)]) + f".say{{animation:say {T}}}")
+    # 面板 2：平时显示已粘贴好的命令；轮到它时清空，再一段段出现
     for j, s in enumerate((38, 43, 48)):
-        css.append(kf(f"k{j}", [(f"0%,{s}%", 0), (f"{s+2}%,97.5%", 1), ("98.5%,100%", 0)]) + f".k{j}{{opacity:0;animation:k{j} {T}}}")
-    css.append(kf("ok", [("0%,56%", 0), ("59%,97.5%", 1), ("98.5%,100%", 0)]) + f".ok{{opacity:0;animation:ok {T}}}")
-    # 面板 3：气泡飞进格子，蜂蜜升起
+        css.append(kf(f"k{j}", [("0%,33%", 1), ("34%", 0), (f"{s}%", 0), (f"{s+2}%,100%", 1)]) + f".k{j}{{animation:k{j} {T}}}")
+    css.append(kf("ok", [("0%,33%", 1), ("34%,56%", 0), ("59%,100%", 1)]) + f".ok{{animation:ok {T}}}")
+    # 面板 3：平时气泡已在工蜂头顶、蜂蜜已升起；轮到它时回到蜂王头顶，再飞过去
     BQ, BC = (958, 158), (1070, 124)   # 气泡起点（蜂王头顶）、终点（工蜂头顶）
     q = lambda p: f"transform:translate({p[0]}px,{p[1]}px)"
     mid = ((BQ[0] + BC[0]) // 2, min(BQ[1], BC[1]) + 12)
-    css.append(f"@keyframes fl{{0%,70%{{{q(BQ)};opacity:0}}72%{{{q(BQ)};opacity:1}}77%{{{q(mid)}}}"
-               f"82%,97.5%{{{q(BC)};opacity:1}}98.5%,100%{{{q(BQ)};opacity:0}}}}.fl{{opacity:0;animation:fl {T} ease-in-out}}")
-    css.append("@keyframes hr{0%,80%{transform:translateY(74px)}90%,97.5%{transform:translateY(8px)}98.5%,100%{transform:translateY(74px)}}"
-               f".hr{{transform:translateY(74px);animation:hr {T}}}")
+    css.append(f"@keyframes fl{{0%,65%{{{q(BC)};opacity:1}}66%{{{q(BC)};opacity:0}}67%,70%{{{q(BQ)};opacity:0}}72%{{{q(BQ)};opacity:1}}"
+               f"77%{{{q(mid)}}}82%,100%{{{q(BC)};opacity:1}}}}.fl{{{q(BC)};animation:fl {T} ease-in-out}}")
+    css.append("@keyframes hr{0%,65%{transform:translateY(8px)}67%,80%{transform:translateY(74px)}90%,100%{transform:translateY(8px)}}"
+               f".hr{{transform:translateY(8px);animation:hr {T}}}")
     css.append(REDUCE + "*{animation:none!important}.p1,.p2,.p3,.say,.k0,.k1,.k2,.ok,.fl,.s1d,.s2d,.s3d,.a1,.a2{opacity:1}"
                ".s1c,.s2c,.s3c,.s2u,.s3u{opacity:0}"
                f".fl{{transform:translate({BC[0]}px,{BC[1]}px)}}.hr{{transform:translateY(8px)}}}}")

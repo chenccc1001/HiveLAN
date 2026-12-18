@@ -45,7 +45,7 @@
 > **只接入自己管理、彼此信任的电脑。** 接入会开启另一台 Mac 的「远程登录」，主力电脑能控制它，AI 读写文件时可能不会逐次询问。[了解权限](docs/03-安全待办.md)
 
 <p align="center">
-  <img src="docs/assets/start-steps.svg?v=1" width="100%" alt="在主力电脑发一句话，到另一台 Mac 粘贴一行邀请，再回主力电脑看蜂王派出第一个任务。" />
+  <img src="docs/assets/start-steps.svg?v=2" width="100%" alt="在主力电脑发一句话，到另一台 Mac 粘贴一行邀请，再回主力电脑看蜂王派出第一个任务。" />
 </p>
 
 在主力电脑的 Orca 里，打开本机的 Codex 对话，把下面这句话发过去。
@@ -77,7 +77,7 @@
 ## 以后怎么用
 
 <p align="center">
-  <img src="docs/assets/chat-demo.svg?v=1" width="100%" alt="「main-蜂王」派工蜂找卡，工蜂报回卡片名，蜂王核对成功。接着，你可以在同一个窗口交代下一件事。" />
+  <img src="docs/assets/chat-demo.svg?v=2" width="100%" alt="「main-蜂王」派工蜂找卡，工蜂报回卡片名，蜂王核对成功。接着，你可以在同一个窗口交代下一件事。" />
 </p>
 
 在「main-蜂王」里说就行。把「工蜂 a」换成你的工蜂名。

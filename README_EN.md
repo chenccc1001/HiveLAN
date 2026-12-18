@@ -45,7 +45,7 @@ Only Codex on macOS is supported. Other AI icons are illustrative. Setup is in C
 > **Only connect Macs you control and trust.** Setup turns on Remote Login so your main Mac can control the other Mac. AI can read and change files there without asking each time. [Permissions](docs/03-安全待办.md)
 
 <p align="center">
-  <img src="docs/assets/start-steps.svg?v=1" width="100%" alt="Send a message on your main Mac, paste the invitation on the other Mac, then return to watch the first task." />
+  <img src="docs/assets/start-steps.svg?v=2" width="100%" alt="Send a message on your main Mac, paste the invitation on the other Mac, then return to watch the first task." />
 </p>
 
 Send this in a local Codex chat in Orca on your main Mac.
@@ -69,7 +69,7 @@ Approve Orca’s connection prompts. The new 「main-蜂王」 chat asks a worke
 ## Everyday tasks
 
 <p align="center">
-  <img src="docs/assets/chat-demo.svg?v=1" width="100%" alt="In main-蜂王, the queen checks the card name sent back by the worker. You can now give the next task in the same chat." />
+  <img src="docs/assets/chat-demo.svg?v=2" width="100%" alt="In main-蜂王, the queen checks the card name sent back by the worker. You can now give the next task in the same chat." />
 </p>
 
 Use your worker’s name in 「main-蜂王」.
