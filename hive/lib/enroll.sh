@@ -54,7 +54,7 @@ _enroll_api() {
     case $token in ''|*[!a-zA-Z0-9._-]*) die "令牌格式不正确，请重新运行 hive token。" ;; esac
     printf 'user = "%s:"\n' "$token" |
         curl -q -fsS --connect-timeout 10 --max-time 30 --config - \
-            "$@" "https://api.tailscale.com/api/v2/tailnet/-/$endpoint"
+            "$@" "https://api.tailscale.com/api/v2/$endpoint"
 }
 
 cmd_token() (
@@ -69,7 +69,7 @@ cmd_token() (
     tmp=$(mktemp -d "$home/secrets/check.XXXXXXXX") || die "创建临时目录失败。"
     # Bash 3.2 在异常退出时会先释放 local 变量，注册时就固定清理路径。
     trap "rm -rf $(shell_quote "$tmp")" EXIT
-    _enroll_api "$token" devices >"$tmp/response" &&
+    _enroll_api "$token" tailnet/-/devices >"$tmp/response" &&
         json_get "$tmp/response" devices >/dev/null ||
         die "验证失败，请检查网络、令牌和读取设备的权限。原令牌未改动。"
     printf '%s\n' "$token" >"$tmp/token" && chmod 600 "$tmp/token" &&
@@ -91,7 +91,7 @@ cmd_invite() (
     response=$(mktemp "$home/secrets/invite.XXXXXXXX") || die "创建临时文件失败。"
     trap "rm -f $(shell_quote "$response")" EXIT
     body='{"capabilities":{"devices":{"create":{"reusable":false,"preauthorized":true,"ephemeral":false}}},"expirySeconds":3600}'
-    _enroll_api "$token" keys -X POST -H 'Content-Type: application/json' --data "$body" >"$response" ||
+    _enroll_api "$token" tailnet/-/keys -X POST -H 'Content-Type: application/json' --data "$body" >"$response" ||
         die "生成邀请失败，请检查网络和令牌的发钥匙权限。"
     auth=$(json_get "$response" key) && [ -n "$auth" ] || die "没有收到入网钥匙，请检查令牌权限。"
     say "把这行发到新电脑的终端里粘贴。只用一次，一小时内有效，请勿公开。"
@@ -104,8 +104,9 @@ cmd_invite() (
 _enroll_find_peer() {
     local file=$1 prefix="hive-$2--" peers peer device hex decoded address
     local LC_ALL=C pattern='^([0-9a-f]{2}){1,20}$'
-    peers=$(json_get "$file" Peer) || die "读不到设备列表，请检查 Tailscale 是否已登录。"
     HOST=''
+    # 只有蜂王时 Peer 为 null，plutil 无法按 raw 读取，继续等新电脑上线。
+    peers=$(json_get "$file" Peer) || return 1
     while IFS= read -r peer; do
         case $peer in ''|*[!A-Za-z0-9:_-]*) continue ;; esac
         device=$(json_get "$file" "Peer.$peer.HostName") || continue
@@ -119,6 +120,7 @@ _enroll_find_peer() {
         address=$(json_get "$file" "Peer.$peer.TailscaleIPs.0") || continue
         case $address in ''|-*|*[!A-Za-z0-9.:-]*) die "工蜂的网络地址无效。" ;; esac
         [ -z "$HOST" ] || die "有多台在线电脑叫 $2，请先在 Tailscale 里核对设备名。"
+        PEER_DEVICE=$device
         HOST=$address
         USER=$decoded
     done <<< "$peers"
@@ -131,7 +133,7 @@ _enroll_wait() {
     deadline=$((SECONDS + 180))
     say "正在等工蜂 $1 上线，最多等三分钟。请在新电脑上完成入网。"
     while :; do
-        "$cli" status --json >"$2" || die "读取设备失败，请检查 Tailscale 是否已登录。"
+        TAILSCALE_BE_CLI=1 "$cli" status --json >"$2" || die "读取设备失败，请检查 Tailscale 是否已登录。"
         _enroll_find_peer "$2" "$1" && return 0
         [ "$SECONDS" -lt "$deadline" ] || die "还没找到 $1，请检查新电脑是否入网，再运行 hive add $1。"
         sleep 3 || exit 1
@@ -263,11 +265,29 @@ _enroll_remote_keys \"\$@\""
     fi
 }
 
+# 用刚认领的完整设备名查 API。重名时不猜，交给用户在管理后台核对。
+_enroll_disable_expiry() (
+    local device=$1 file=$2 token count i id=
+    token=$(cat "$(hive_home)/secrets/tailscale_api_token" 2>/dev/null) || return 1
+    _enroll_api "$token" tailnet/-/devices >"$file" || return 1
+    count=$(json_get "$file" devices) && [[ $count =~ ^[0-9]+$ ]] || return 1
+    for ((i=0; i<count; i++)); do
+        [ "$(json_get "$file" "devices.$i.hostname")" = "$device" ] || continue
+        [ -z "$id" ] || return 1
+        id=$(json_get "$file" "devices.$i.nodeId") && [ -n "$id" ] ||
+            id=$(json_get "$file" "devices.$i.id") || return 1
+        [[ $id =~ ^[a-zA-Z0-9_-]+$ ]] || return 1
+    done
+    [ -n "$id" ] || return 1
+    _enroll_api "$token" "device/$id/key" -X POST -H 'Content-Type: application/json' \
+        --data '{"keyExpiryDisabled":true}' >/dev/null
+)
+
 cmd_add() (
     [ "$#" -eq 1 ] || die "用法：hive add <工蜂名>"
     _enroll_name "$1"
     load_config
-    local home name=$1 tmp conf probe HOST USER OS ARCH ADDED old_host old_user
+    local home name=$1 tmp conf probe HOST USER OS ARCH ADDED old_host old_user PEER_DEVICE
     home=$(hive_home)
     conf="$home/workers/$name.conf"
     tmp=$(mktemp -d "$home/add.XXXXXXXX") || die "创建临时目录失败。"
@@ -305,6 +325,8 @@ cmd_add() (
     _enroll_copy "$name" || die "复制 hive 失败，请重试 hive add ${name}。"
     _enroll_distribute || warn "部分工蜂稍后需要重新同步。"
     agents_install "$name" || die "安装 Codex 失败，请重试 hive add ${name}。"
+    _enroll_disable_expiry "$PEER_DEVICE" "$tmp/devices" ||
+        warn "未能关闭工蜂 $name 的密钥过期，请在 Tailscale 管理后台核对设备并关闭密钥过期。"
     say "工蜂 $name 已加入，请运行 hive login ${name}。"
 )
 
@@ -312,17 +334,7 @@ _enroll_show() {
     local mode=$1 name=$2 HOST USER OS ARCH ADDED result login probe='true'
     worker_conf "$name"
     if [ "$mode" = status ]; then
-        # 指定 bash，避免工蜂的默认 shell 在没有任务时把通配符当成错误。
-        probe="bash -c $(shell_quote '
-            uptime || exit 1
-            for file in "$HOME"/.hive/tasks/*/status; do
-                [ -f "$file" ] || continue
-                [ "$(cat "$file")" = running ] || continue
-                dir=${file%/*}
-                printf "正在跑 %s\n" "${dir##*/}"
-            done
-            exit 0
-        ')"
+        probe='uptime && ~/.hive/bin/hive _worker list running'
     fi
     if ! result=$(hive_ssh "$name" "$probe" 2>/dev/null); then
         say "$name  离线或无法连接  $OS/$ARCH"
@@ -337,7 +349,7 @@ _enroll_show() {
     esac
     say "$name  在线  $OS/$ARCH  Codex $login"
     if [ "$mode" = status ]; then
-        say "负载及运行情况  $result"
+        say "负载及运行情况  $result" | sed 's/^\(t[^ ]*\) running$/正在跑 \1/'
     fi
 }
 

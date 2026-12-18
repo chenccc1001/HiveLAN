@@ -111,7 +111,11 @@ if grep -q '等待' "$HOME/in"; then
     done
     [ -f "$HOME/go" ] || exit 9
 fi
-if grep -q '故意失败' "$HOME/in"; then exit 23; fi
+if grep -q '故意失败' "$HOME/in"; then
+    echo '旧错误' >&2
+    for ((i=1; i<=20; i++)); do printf '错误%s\033\007\r\n' "$i" >&2; done
+    exit 23
+fi
 if ! grep -q '只读' "$HOME/in"; then echo "$mode" >>result.txt; fi
 echo "完成 $mode" >"$last"
 echo '{"type":"turn.completed"}'
@@ -123,6 +127,15 @@ for name in a b c; do
     cp "$tmp/codex" "$tmp/$name/.local/bin/" &&
         cp -R "$HIVE_HOME" "$tmp/$name/.hive" || exit 1
 done
+printf '#!/bin/bash\nexit 64\n' >"$worker/.local/bin/lockf"
+cat >"$worker/.local/bin/caffeinate" <<'SH'
+#!/bin/bash
+[ "$1" = -i ] || exit 1
+echo "$5" >>"$HOME/awake"
+[ ! -e "$HOME/crash" ] || exit 42
+exec /usr/bin/caffeinate "$@"
+SH
+chmod +x "$worker/.local/bin/"* || exit 1
 touch "$worker/logged-in"
 wait_for() {
     local i
@@ -152,9 +165,21 @@ reject "$hive" send c -
 [ ! -d "$worker/hive/work" ] || fail 空任务创建了工作目录
 echo '通过：离线、非仓库、错误编号、空任务'
 
-printf '%s\n' '等待' '原文 $(exit 1)' | "$hive" send auto - >"$tmp/send" || fail send
+mkdir "$worker/.hive/task.lock.d" && touch "$worker/.hive/task.lock.d/99999999" || exit 1
+touch ../.DS_Store
+cat >../.git/hooks/pre-push <<'SH'
+#!/bin/bash
+touch "$HOME/hook-ran"
+exit 1
+SH
+chmod +x ../.git/hooks/pre-push && git config core.fsmonitor "$project/.git/hooks/pre-push" || exit 1
+printf '%s\n' '等待' '原文 $(exit 1)' | "$hive" send auto - >"$tmp/send" 2>"$tmp/notice" || fail send
 id=$(awk 'END {print $NF}' "$tmp/send")
 dir="$worker/.hive/tasks/$id"
+contains "$tmp/notice" 未跟踪
+[ ! -e "$worker/hive/work/$id/.DS_Store" ] && [ ! -e "$HOME/hook-ran" ] || fail "发送未跟踪文件或触发钩子"
+git config --unset core.fsmonitor && rm ../.DS_Store || exit 1
+echo '通过：回收失效锁、跳过 pre-push 和 fsmonitor、未跟踪文件只提示不发送'
 contains "$dir/prompt.txt" '原文 $(exit 1)'
 "$hive" tasks >"$tmp/tasks" && contains "$tmp/tasks" "$id  c" || fail tasks
 wait_for "$id" running
@@ -165,6 +190,7 @@ reject "$hive" send auto 忙碌
 reject "$hive" send c 忙碌
 touch "$worker/go"
 wait_for "$id" done
+contains "$worker/awake" "$id"
 contains "$tmp/show" '完成 start'
 contains "$tmp/show" '提交：有'
 contains "$dir/session" test-thread
@@ -183,6 +209,11 @@ ref="hive/c/$id"
 [ "$(git show "$ref:result.txt")" = "$(printf 'start\nresume')" ] || fail 续跑
 [ ! -e ../result.txt ] && [ "$(git rev-parse HEAD)" = "$head" ] || fail 蜂王分支被改
 echo '通过：more → fetch，同一对话，两次提交，蜂王分支未动'
+git worktree add -q "$tmp/checked" "$ref" || fail "检出分支"
+reject "$hive" fetch "$id"
+contains "$tmp/rejected" 切回原分支
+git worktree remove "$tmp/checked" || exit 1
+echo '通过：取回分支在其他工作目录检出时提示切回原分支'
 
 cd "$project" || exit 1
 echo staged >file
@@ -210,6 +241,8 @@ echo '通过：临时快照、忽略文件、无改动、项目外取回'
 "$hive" more "$next" 故意失败 || fail 失败测试
 wait_for "$next" failed
 contains "$tmp/show" '退出码：23'
+contains "$tmp/show" 错误20
+if LC_ALL=C grep -Eq '[[:cntrl:]]|旧错误' "$tmp/show"; then fail "错误日志控制字符或超出 20 行"; fi
 if grep -q '完成 start' "$tmp/show"; then fail 旧回复; fi
 echo '通过：失败状态、退出码和旧回复清理'
 
@@ -219,3 +252,23 @@ lost=$(sed -n 's/.*hive show \([^ ]*\) .*/\1/p' "$tmp/rejected")
 [ -n "$lost" ] || fail 断线后丢失编号
 wait_for "$lost" done
 echo '通过：模拟工蜂接手后连接中断，保留编号并查到结果'
+
+rm "$worker/drop" || exit 1
+git -C "$project" commit --allow-empty -qm 第二次提交 &&
+    git clone -q --depth=1 "file://$project" "$HOME/shallow" || fail "浅克隆"
+[ "$(git -C "$HOME/shallow" rev-parse --is-shallow-repository)" = true ] || fail "不是浅克隆"
+"$hive" send c --project "$HOME/shallow" 写入 >"$tmp/send" || fail "推送浅克隆"
+shallow=$(awk 'END {print $NF}' "$tmp/send")
+wait_for "$shallow" done
+"$hive" fetch "$shallow" >"$tmp/fetch" && contains "$tmp/fetch" result.txt || fail "取回浅克隆"
+echo '通过：浅克隆推送、提交和取回'
+
+touch "$worker/crash"
+"$hive" more "$shallow" 中断 || fail "启动中断测试"
+wait_for "$shallow" failed
+contains "$tmp/show" '任务进程已退出'
+[ -s "$worker/.hive/tasks/$shallow/finished" ] || fail 结束时间
+rm "$worker/crash"
+"$hive" more "$shallow" 恢复 || fail "进程中断后重试"
+wait_for "$shallow" done
+echo '通过：caffeinate 防睡眠、进程中断改为 failed、显示原因和继续派活'

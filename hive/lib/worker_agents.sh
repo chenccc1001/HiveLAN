@@ -1,4 +1,4 @@
-# 工蜂端。只在调用时改 PATH、权限掩码和文件描述符。
+# 工蜂端。只在调用时改 PATH 和权限掩码。
 worker_codex_install() (
     set -u
     export PATH="$HOME/.local/bin:$PATH"
@@ -17,7 +17,8 @@ worker_codex_install() (
     umask 077
     mkdir -p "$HOME/.local/bin" || die "无法创建用户程序目录。"
     tmp=$(mktemp -d "$HOME/.local/bin/.codex.XXXXXXXX") || die "无法创建下载目录。"
-    trap 'rm -r "$tmp"' EXIT
+    # Bash 3.2 异常退出时可能已释放 local 变量。
+    trap "rm -rf $(shell_quote "$tmp")" EXIT
     release=$tmp/release.json
     _codex_download https://api.github.com/repos/openai/codex/releases/latest "$release" ||
         die "无法查询 Codex 版本，请检查工蜂能否访问 GitHub。"
@@ -62,11 +63,6 @@ worker_codex_status() (
     fi
 )
 
-# 后台进程继承锁，退出即释放，重启后也不会被旧锁文件挡住。
-_codex_lock() {
-    lockf -s -t 0 9
-}
-
 _codex_device_info() {
     LC_ALL=C awk '
         { gsub(/\033\[[0-9;]*m|\r/, "") }
@@ -84,12 +80,12 @@ worker_codex_login_start() (
     local dir info started monitor
     dir="$(hive_home)/login"
     mkdir -p "$dir" && chmod 700 "$dir" || die "无法创建工蜂的登录目录。"
-    exec 9>"$dir/lock" || die "无法打开登录锁。"
-    _codex_lock || {
-        [ "$?" -eq 75 ] || die "工蜂无法锁定登录目录，请检查系统的 lockf 命令。"
+    hive_lock "$dir/lock.d" || {
+        [ -d "$dir/lock.d" ] || die "无法打开登录锁。"
         echo busy
         return 0
     }
+    trap "hive_unlock $(shell_quote "$dir/lock.d")" EXIT
     export PATH="$HOME/.local/bin:$PATH"
     command -v codex >/dev/null 2>&1 || die "请先安装 Codex。"
     : >"$dir/output" || die "无法写入登录信息。"
@@ -112,6 +108,8 @@ worker_codex_login_start() (
         if [ -e "$dir/output" ]; then rm "$dir/output"; fi
     ) </dev/null >/dev/null 2>&1 &
     monitor=$!
+    mv "$dir/lock.d/$$" "$dir/lock.d/$monitor" || die "无法保存登录进程编号。"
+    trap - EXIT
     while (( SECONDS - started < 30 )); do
         if [ -s "$dir/output" ]; then
             info=$(_codex_device_info "$dir/output" 2>/dev/null) || info=
@@ -132,12 +130,12 @@ worker_codex_login_poll() (
     local dir
     dir="$(hive_home)/login"
     if [ -d "$dir" ]; then
-        exec 9>"$dir/lock" || die "无法打开登录锁。"
-        _codex_lock || {
-            [ "$?" -eq 75 ] || die "无法检查登录进度。"
+        hive_lock "$dir/lock.d" || {
+            [ -d "$dir/lock.d" ] || die "无法检查登录进度。"
             echo pending
             return 0
         }
+        trap "hive_unlock $(shell_quote "$dir/lock.d")" EXIT
     fi
     if [ "$(worker_codex_status)" = logged_in ]; then
         echo logged_in

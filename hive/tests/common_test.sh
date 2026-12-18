@@ -12,6 +12,16 @@ unset HIVE_HOME HIVE_SSH_SHIM
 export HIVE_HOME="$tmp/hive's home"
 mkdir -p "$HIVE_HOME/workers" "$tmp/bin" "$HOME/.hive/bin" || exit 1
 [ "$(hive_home)" = "$HIVE_HOME" ] || fail "自定义目录"
+lock="$HIVE_HOME/test.lock.d"
+mkdir "$lock" && touch "$lock/99999999" || exit 1
+# 多个进程同时尝试回收同一把旧锁，持有者统一指定为仍在运行的测试主进程。
+for ((i=0; i<8; i++)); do
+    ( hive_lock "$lock" && echo acquired >>"$tmp/acquired" ) &
+done
+wait
+[ "$(cat "$tmp/acquired")" = acquired ] || fail "回收旧锁后未能互斥"
+hive_unlock "$lock" && [ ! -d "$lock" ] || fail "释放锁"
+say "通过：并发回收旧锁、互斥和释放"
 if (load_config) 2>"$tmp/error"; then fail "没有配置也通过了"; fi
 grep -q 'hive init' "$tmp/error" || fail "缺少初始化提示"
 printf 'HIVE_ROLE=queen\n' >"$HIVE_HOME/config" || exit 1

@@ -7,7 +7,7 @@ trap 'rm -r "$tmp"' EXIT
 export HOME="$tmp/queen" HIVE_HOME="$tmp/queen/.hive" CODEX_HOME="$tmp/codex-home"
 export WORKER="$tmp/worker" HIVE_SSH_SHIM="$tmp/bin/ssh-shim" PATH="$tmp/bin:/usr/bin:/bin"
 mkdir -p "$HOME" "$WORKER/.hive/bin" "$tmp/bin" "$CODEX_HOME" || exit 1
-cp "$root/lib/worker_agents.sh" "$WORKER/.hive/" || exit 1
+cp "$root/lib/common.sh" "$root/lib/worker_agents.sh" "$WORKER/.hive/" || exit 1
 source "$root/lib/agents.sh" || exit 1
 
 say() { echo "$1"; }
@@ -28,10 +28,7 @@ SH
 cat >"$WORKER/.hive/bin/hive" <<'SH'
 #!/bin/bash
 set -u
-hive_home() { echo "$HIVE_HOME"; }
-say() { echo "$1"; }
-die() { echo "$1" >&2; exit 1; }
-json_get() { plutil -extract "$2" raw -o - "$1"; }
+source "$HIVE_HOME/common.sh" || exit 1
 source "$HIVE_HOME/worker_agents.sh" || exit 1
 [ "$1" = _worker ] || exit 1
 case "$2" in
@@ -65,6 +62,7 @@ cat >"$tmp/bin/curl" <<'SH'
 set -u
 while [ "$1" != -o ]; do shift; done
 echo "$3" >>"$HOME/downloads"
+[ ! -e "$HOME/no-network" ] || exit 22
 case "$3" in
     https://api.github.com/repos/openai/codex/releases/latest)
         hash=$(shasum -a 256 "$HOME/archive") || exit 1
@@ -75,6 +73,7 @@ case "$3" in
     *) exit 1 ;;
 esac
 SH
+printf '#!/bin/bash\nexit 64\n' >"$tmp/bin/lockf"
 chmod +x "$tmp/bin/"* "$WORKER/.hive/bin/hive" || exit 1
 
 cat >"$WORKER/fake" <<'SH'
@@ -101,6 +100,14 @@ expect not_installed "$(agents_status a)"
 touch "$WORKER/offline"
 expect offline "$(agents_status a)"
 unlink "$WORKER/offline"
+touch "$WORKER/no-network"
+if (agents_install a) >"$tmp/error" 2>&1; then die "断网却继续安装"; fi
+grep -q '无法查询 Codex 版本' "$tmp/error" || die "下载错误提示缺失"
+if grep -q 'unbound variable' "$tmp/error" || compgen -G "$WORKER/.local/bin/.codex.*"; then
+    die "下载失败后未正确清理临时目录"
+fi
+unlink "$WORKER/no-network"
+echo "通过：下载失败清理临时目录"
 for arch in aarch64 x86_64; do
     export BIN="codex-$arch-apple-darwin" ARCH_TEST="$arch"
     if [ "$arch" = aarch64 ]; then ARCH_TEST=arm64; fi
@@ -129,6 +136,7 @@ unlink "$WORKER/badurl"
 echo "通过：蜂王和工蜂均拒绝不可信网址"
 
 touch "$WORKER/fail"
+mkdir -p "$WORKER/.hive/login/lock.d" && touch "$WORKER/.hive/login/lock.d/99999999" || exit 1
 expect "https://auth.openai.com/codex/device XXXX-XXXXX" "$(remote_hive a codex-login-start)"
 [ ! -e "$WORKER/.hive/login/output" ] || die "转发后仍保留临时验证码"
 expect pending "$(remote_hive a codex-login-poll)"

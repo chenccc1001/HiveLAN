@@ -5,6 +5,36 @@ die()  { printf '出错了：%s\n' "$*" >&2; exit 1; }
 
 hive_home() { printf '%s\n' "${HIVE_HOME:-$HOME/.hive}"; }
 
+hive_alive() {
+    [[ $1 =~ ^[1-9][0-9]*$ ]] && kill -0 "$1" 2>/dev/null
+}
+
+# 旧版 macOS 没有可用的 lockf。用目录互斥，文件名记录持有者的 PID。
+# 回收时只删看到的旧 PID，避免两个进程同时回收时删掉新锁。
+hive_lock() {
+    local lock=$1 marker
+    if ! mkdir "$lock" 2>/dev/null; then
+        [ -d "$lock" ] || return 1
+        for marker in "$lock"/[0-9]*; do
+            if [ -f "$marker" ]; then
+                hive_alive "${marker##*/}" && return 1
+                rm "$marker" 2>/dev/null || return 1
+            else
+                # 刚建好目录时可能还没写入 PID。只回收此前异常退出留下的空目录。
+                [ -n "$(find "$lock" -type d -mmin +1 -print 2>/dev/null)" ] || return 1
+            fi
+        done
+        rmdir "$lock" 2>/dev/null && mkdir "$lock" 2>/dev/null || return 1
+    fi
+    : >"$lock/$$" || return 1
+}
+
+hive_unlock() {
+    # 锁已交给后台进程时，前台退出不再清理。
+    [ -f "$1/$$" ] || return 0
+    rm "$1/$$" 2>/dev/null && rmdir "$1" 2>/dev/null
+}
+
 load_config() {
     local file
     file="$(hive_home)/config"
