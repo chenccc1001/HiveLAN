@@ -92,7 +92,7 @@ touch "$r/fixture/tailscale" "$r/fixture/tailscaled"
 archive=tailscaled-1.80.0-darwin-arm64.tar.gz
 (
     cd "$r/fixture" || exit 1
-    intel=tailscaled-1.80.0-darwin-x86_64.tar.gz
+    intel=tailscaled-1.80.0-darwin-amd64.tar.gz
     tar -czf "$archive" tailscale tailscaled && cp "$archive" "$intel" &&
         shasum -a 256 "$archive" "$intel" >SHA256SUMS
 ) || exit 1
@@ -190,7 +190,7 @@ reject 其他设备名 "${args[@]}"
 reset_root
 ARCH=x86_64 LOGIN_NAME=abcdefghijklmnopqrst invoke --name abcdefghijklmnop "${args[@]:2}" || fail 'Intel 演练'
 [[ $(cat "$r/joined") == hive-abcdefghijklmnop--6162636465666768696a6b6c6d6e6f7071727374 ]] || fail '最长设备名'
-grep -q 'darwin-x86_64.tar.gz' "$log" || fail 'Intel 下载地址'
+grep -q 'darwin-amd64.tar.gz' "$log" || fail 'Intel 下载地址'
 echo '通过：Intel 安装包与 63 字符设备名'
 reset_root
 touch "$r/manual"

@@ -18,7 +18,7 @@ fake=$HOME/Applications/Tailscale.app/Contents/MacOS/Tailscale
 mkdir -p "$repo/hive/bin" "$repo/hive/lib" "${fake%/*}" "$CODEX_HOME/rules" "$HOME/hive/repos" || die "准备目录"
 touch "$HOME/hive/repos/keep" "$CODEX_HOME/rules/other.rules" || die "保留文件"
 cd "$repo" || die "切换目录"
-cp -R "$src/install.sh" "$src/rules" "$src/SKILL.md" "$src/VERSION" hive/ || die "复制安装包"
+cp -R "$src/install.sh" "$src/rules" "$src/SKILL.md" "$src/VERSION" "$src/TS_VERSION" hive/ || die "复制安装包"
 cat >hive/lib/common.sh <<'STUB'
 tailscale_cli() { echo "$HOME/Applications/Tailscale.app/Contents/MacOS/Tailscale"; }
 json_get() { plutil -extract "$2" raw -o - "$1"; }
@@ -77,7 +77,7 @@ cmp "$work/before" "$root/config" || die "重复安装改动了设置"
     source "$root/config" &&
     [ "$HIVE_RAW_BASE" = "https://raw.githubusercontent.com/hive-a/example/$revision" ] &&
     [ "$HIVE_RELEASE_BASE" = "https://github.com/hive-a/example/releases/download" ] &&
-    [ "$HIVE_ROLE/$HIVE_TS_VERSION/$KEEP" = queen/test/yes ]
+    [ "$HIVE_ROLE/$HIVE_TS_VERSION/$KEEP" = "queen/$(cat hive/TS_VERSION)/yes" ]
 ) || die "下载地址或原有设置"
 git remote set-url origin 'https://github.com/hive-a/example;bad' || die "模拟无效地址"
 expect_failure "检查 GitHub"

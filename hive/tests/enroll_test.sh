@@ -18,7 +18,7 @@ cp "$root/bin/hive" "$tmp/app/bin/" && cp "$root/VERSION" "$tmp/app/" &&
 ln -s ../app/bin/hive "$tmp/bin/hive" || exit 1
 cat >"$tmp/app/lib/agents.sh" <<'SH'
 agents_install() { hive_ssh "$1" 'test -x "$HOME/.hive/bin/hive" && touch "$HOME/installed"'; }
-agents_status() { hive_ssh "$1" 'test -f "$HOME/installed" && echo 已登录'; }
+agents_status() { hive_ssh "$1" 'test -f "$HOME/installed" && echo logged_in'; }
 worker_main() { printf '%s\n' "$PATH" "$@"; }
 SH
 cat >"$tmp/bin/curl" <<'SH'

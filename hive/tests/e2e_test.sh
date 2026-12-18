@@ -60,7 +60,7 @@ passed token
 
 # 从构建脚本读默认版本和清单，不能照着 join.sh 请求的文件名造包。
 build="$LAB/src/hive/build/build-tailscale.sh"
-VERSION=$(sed -n 's/^ *local default_version=//p' "$build")
+VERSION=$(tr -d '[:space:]' <"${build%/build/*}/TS_VERSION")
 [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "找不到构建默认版本"
 export VERSION
 cd "$LAB/dist" && touch tailscale tailscaled || exit 1

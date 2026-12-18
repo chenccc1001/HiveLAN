@@ -8,7 +8,8 @@ main() (
         exit 1
     }
 
-    local default_version=1.106.7
+    local default_version
+    default_version=$(tr -d '[:space:]' <"$(dirname "$0")/../TS_VERSION") || return 1  # 与 install.sh 共用
     local default_commit=d2641f8fb86254fe12d145ff57e6846603ef0257
     local version=${1-$default_version} out="$HOME/hive-build-out"
     local work commit go_version arch bin archive

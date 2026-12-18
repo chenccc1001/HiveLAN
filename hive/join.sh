@@ -47,7 +47,7 @@ preflight() {
     local login hex
     [[ $(run uname -s) == Darwin ]] || die "这行命令只能在 Mac 上运行。"
     arch=$(run uname -m) || die "无法识别这台 Mac 的芯片。"
-    case $arch in arm64|x86_64) ;; *) die "只支持 Apple 芯片或 64 位 Intel 的 Mac。" ;; esac
+    case $arch in arm64) ;; x86_64) arch=amd64 ;; *) die "只支持 Apple 芯片或 64 位 Intel 的 Mac。" ;; esac  # 发布包用 amd64 命名
     login=$(run id -un) || die "找不到当前登录名，请用自己的账号打开终端。"
     [[ -n $login && $login != root ]] || die "请用自己的账号运行，命令前面不要加 sudo。"
     (( ${#login} <= 20 )) || die "登录名超过 20 字节，设备名会太长，请换用短登录名的账号。"

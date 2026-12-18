@@ -328,8 +328,14 @@ _enroll_show() {
         say "$name  离线或无法连接  $OS/$ARCH"
         return 0
     fi
-    login=$(agents_status "$name") || login=${login:-状态未知}
-    say "$name  在线  $OS/$ARCH  Codex ${login:-状态未知}"
+    login=$(agents_status "$name") || login=
+    case "$login" in
+        logged_in) login=已登录 ;;
+        not_logged_in) login=未登录 ;;
+        not_installed) login=未安装 ;;
+        *) login=状态未知 ;;
+    esac
+    say "$name  在线  $OS/$ARCH  Codex $login"
     if [ "$mode" = status ]; then
         say "负载及运行情况  $result"
     fi

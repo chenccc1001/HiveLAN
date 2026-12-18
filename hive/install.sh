@@ -107,13 +107,17 @@ install -m 600 "$src/VERSION" "$root/VERSION" || die "无法写入版本。"
 config=$root/config
 [ -f "$config" ] || die "初始化没有生成设置文件。"
 new=$(mktemp "$root/config.XXXXXX") || die "无法准备设置文件。"
-awk -v raw="$raw" -v release="$release" '
+tsver=$(tr -d '[:space:]' <"$src/TS_VERSION") && [[ $tsver =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+    die "无法读取 Tailscale 版本。"
+awk -v raw="$raw" -v release="$release" -v tsver="$tsver" '
     /^HIVE_RAW_BASE=/ { if (!r++) print "HIVE_RAW_BASE=" raw; next }
     /^HIVE_RELEASE_BASE=/ { if (!d++) print "HIVE_RELEASE_BASE=" release; next }
+    /^HIVE_TS_VERSION=/ { if (!v++) print "HIVE_TS_VERSION=" tsver; next }
     { print }
     END {
         if (!r) print "HIVE_RAW_BASE=" raw
         if (!d) print "HIVE_RELEASE_BASE=" release
+        if (!v) print "HIVE_TS_VERSION=" tsver
     }
 ' "$config" >"$new" &&
     mv "$new" "$config" || die "无法保存下载地址。"
