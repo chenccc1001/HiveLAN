@@ -226,7 +226,7 @@ enable_remote() {
     run open 'x-apple.systempreferences:com.apple.Sharing-Settings.extension' >/dev/null || :
     say '请在“系统设置 → 通用 → 共享”打开“远程登录”，确认允许当前账号登录。完成后回到这个窗口按回车。'
     confirm
-    remote_on || die "远程登录还没打开。请在“系统设置 → 通用 → 共享”打开“远程登录”，再粘贴一次邀请。"
+    remote_on || die '远程登录还没打开。请在“系统设置 → 通用 → 共享”打开“远程登录”，再粘贴一次邀请。'
 }
 
 authorize() {

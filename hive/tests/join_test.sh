@@ -255,7 +255,7 @@ if grep -Eq '^(curl|tailscaled|tailscale up|systemsetup -set|launchctl enable)' 
 [[ $(grep -Fxc "$key" "$file") == 1 ]] || fail '添加重复公钥'
 printf '原有内容' | cmp - "$file".hive-bak-* || fail '重复备份'
 /usr/bin/script -q /dev/null /bin/bash "$script" "${args[@]}" </dev/null >"$tmp/tty" 2>&1 || fail '终端演练'
-grep -Fq '这台电脑准备好了。请回到蜂王的对话，说‘好了’。' "$tmp/tty" || fail '终端中文收尾'
+grep -Fq "这台电脑准备好了。请回到蜂王的对话，说‘好了’。" "$tmp/tty" || fail '终端中文收尾'
 if grep -Fq 'HIVE-JOIN-OK' "$tmp/tty"; then fail '终端泄露机器标记'; fi
 reset_root
 touch "$r/sudo_expired"

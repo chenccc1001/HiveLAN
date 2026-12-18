@@ -1,9 +1,10 @@
+# shellcheck shell=bash
 # 蜂王只读 Orca 自带的清单，不执行其中的脚本。字段供 depot.sh 的 asset 使用。
 orca_app() {
     local app=/Applications/Orca.app
     [ -d "$app" ] || app="$HOME/Applications/Orca.app"
     [ -d "$app" ] || {
-        warn "请把 Orca 拖到主力机的“应用程序”里，保留原名，从那里打开后在本机聊天里继续。"
+        warn '请把 Orca 拖到主力机的“应用程序”里，保留原名，从那里打开后在本机聊天里继续。'
         return 1
     }
     printf '%s\n' "$app"
@@ -22,11 +23,12 @@ orca_node_asset() {
     [[ $record =~ $pattern ]] && [ "${BASH_REMATCH[2]}" = "$cpu" ] &&
         [ "${BASH_REMATCH[4]}" = "$marker" ] || return 1
     version=${BASH_REMATCH[1]}
-    sha=${BASH_REMATCH[3]}
     node_sha=$marker
     archive="node-v$version-darwin-$cpu.tar.gz"
     suffix="v$version/$archive"
-    urls="https://npmmirror.com/mirrors/node/$suffix https://nodejs.org/dist/$suffix"
+    # 摘要和来源列表由 depot.sh 在调用后使用。
+    # shellcheck disable=SC2034
+    sha=${BASH_REMATCH[3]} urls="https://npmmirror.com/mirrors/node/$suffix https://nodejs.org/dist/$suffix"
 }
 
 orca_preflight() {
@@ -48,7 +50,8 @@ worker_orca_node_install() (
     local dir="$HOME/.orca-remote/runtimes/node-$node_sha" tmp digest cpu
     case $1 in node-arm64) cpu=arm64 ;; node-x86_64|node-x64) cpu=x64 ;; *) return 1 ;; esac
     [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $node_sha =~ ^[0-9a-f]{64}$ ]] || return 1
-    local opt="$(hive_home)/opt/node"
+    local opt
+    opt="$(hive_home)/opt/node"
     mkdir -p "$opt/$version/bin" "$dir/bin" && tmp=$(mktemp "$dir/bin/node.XXXXXXXX") || return 1
     hive_on_exit rm -f "$tmp"
     tar -xOzf "$2" "node-v$version-darwin-$cpu/bin/node" >"$tmp" &&
@@ -60,7 +63,7 @@ worker_orca_node_install() (
 )
 
 orca_hint() (
-    local HOST USER OS ARCH ADDED
+    local HOST USER
     worker_conf "$1"
     printf '名称：工蜂 %s\n电脑地址：%s@%s\n钥匙文件位置：%s/keys/queen_ed25519\n' "$1" "$USER" "$HOST" "$(hive_home)"
 )
@@ -68,7 +71,6 @@ orca_hint() (
 # 练习目录分属两台电脑。保存蜂王路径，便于换会话重试或新增工蜂。
 cmd_practice() (
     local name=${1:-} host_id=${2:-} env_id=${3:-} q=${4:-} w home record old_h old_e old_w extra saved
-    local HOST USER OS ARCH ADDED
     home=$(hive_home)
     [[ $# -eq 3 || ( $# -eq 4 && $q = /* ) ]] && valid_name "$name" &&
         [[ -n $host_id && -n $env_id && $host_id$env_id$q != *[[:cntrl:]]* ]] ||

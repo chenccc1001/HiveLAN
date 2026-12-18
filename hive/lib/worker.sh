@@ -1,6 +1,8 @@
+# shellcheck shell=bash
 # 工蜂端。只在调用时改 PATH 和权限掩码。
 worker_codex_ready() (
-    local root="$(hive_home)/opt/codex" entry="$HOME/.local/bin/codex" dir
+    local root target sha version entry="$HOME/.local/bin/codex" dir
+    root="$(hive_home)/opt/codex"
     asset "$1" || return 1
     dir=${2:-$root/$version}
     if [ "$#" = 1 ]; then
@@ -15,7 +17,8 @@ worker_codex_ready() (
 )
 
 worker_codex_install() (
-    local root="$(hive_home)/opt/codex" entry="$HOME/.local/bin/codex" tmp dir
+    local root target sha version entry="$HOME/.local/bin/codex" tmp dir
+    root="$(hive_home)/opt/codex"
     asset "$1" || return 1
     if [ -e "$entry" ] || [ -L "$entry" ]; then
         [ "$(readlink "$entry")" = "$root/current/bin/codex" ] ||

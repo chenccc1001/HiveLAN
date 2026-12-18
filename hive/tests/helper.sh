@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # 各测试在独立的 bash 进程里加载。入网测试额外附上模拟终端的输出。
 test_log=
 fail() {

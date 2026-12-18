@@ -115,8 +115,9 @@ for arch in arm64 x86_64; do
     done
     tar -czf "$HOME/archive" -C "$tmp/pkg-$arch" package || exit 1
     echo "$arch" >"$HOME/node"
-    export TEST_N=$(stat -f %z "$HOME/archive") TEST_SHA=$(digest "$HOME/archive")
-    export NODE_ARCHIVE=$(digest "$HOME/node") NODE_BIN=$(digest "$WORKER/fake")
+    TEST_N=$(stat -f %z "$HOME/archive") && TEST_SHA=$(digest "$HOME/archive") &&
+        NODE_ARCHIVE=$(digest "$HOME/node") && NODE_BIN=$(digest "$WORKER/fake") || exit 1
+    export TEST_N TEST_SHA NODE_ARCHIVE NODE_BIN
     if [ "$arch" = arm64 ]; then
         touch "$HOME/unsupported"
         if (agents_install a) || [ -e "$HOME/downloads" ]; then fail "预检失败仍下载"; fi

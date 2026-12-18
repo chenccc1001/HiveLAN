@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # 蜂王初始化、邀请、认领和维护。由 bin/hive 加载。
 
 _enroll_name() {
@@ -24,7 +25,7 @@ cmd_init() (
     umask 077
     local home tmp raw=${HIVE_RAW_BASE:-} release=${HIVE_RELEASE_BASE:-} version=${HIVE_TS_VERSION:-}
     home=$(hive_home)
-    [ ! -f "$home/role" ] || die "这里已经是工蜂，请回主力机说“继续设置”。"
+    [ ! -f "$home/role" ] || die '这里已经是工蜂，请回主力机说“继续设置”。'
     mkdir -p "$home" && chmod 700 "$home" &&
         mkdir -p "$home/keys" "$home/secrets" "$home/workers" ||
         die "创建蜂王目录失败，请检查写入权限。"
@@ -50,7 +51,7 @@ _enroll_api() {
     local token=$1 endpoint=$2 reply
     local LC_ALL=C
     shift 2
-    case $token in ''|*[!a-zA-Z0-9._-]*) die "粘贴的内容不对，请告诉我“重新授权”，再把完整的钥匙粘到弹窗里。" ;; esac
+    case $token in ''|*[!a-zA-Z0-9._-]*) die '粘贴的内容不对，请告诉我“重新授权”，再把完整的钥匙粘到弹窗里。' ;; esac
     reply=$(printf 'user = "%s:"\n' "$token" |
         curl -q -sS -w '\n%{http_code}' --connect-timeout 10 --max-time 30 --config - \
             "$@" "https://api.tailscale.com/api/v2/$endpoint" 2>>"$(hive_home)/download.log") || return 1
@@ -122,7 +123,7 @@ cmd_invite() (
     _enroll_api "$token" tailnet/-/keys -X POST -H 'Content-Type: application/json' --data "$body" >"$response" ||
         _enroll_api_error "$?"
     auth=$(json_get "$response" key) && [ -n "$auth" ] || die "没能收到邀请，请检查主力机的授权。"
-    say "请把下面这一整行复制到新电脑的“终端”，按回车。一小时内有效，只能用一次，请勿转发。"
+    say '请把下面这一整行复制到新电脑的“终端”，按回车。一小时内有效，只能用一次，请勿转发。'
     printf '( f=$(mktemp) || exit 1; trap %s EXIT; for u in %s %s %s; do if curl -qfsSL --proto "=https" --connect-timeout 10 --max-time 45 -o "$f" "$u" 2>/dev/null && h=$(shasum -a 256 <"$f") && [ "${h%%%% *}" = %s ]; then /bin/bash "$f" --name %s --queen-key %s --authkey %s --ts-version %s --release-base %s; exit $?; fi; done; echo "邀请没下载好，请再粘贴一次。" >&2; exit 1 )\n' \
         "$(shell_quote 'rm -f "$f"')" "$(shell_quote "$cdn")" "$(shell_quote "https://gh-proxy.com/$raw/hive/join.sh")" \
         "$(shell_quote "$raw/hive/join.sh")" "$HIVE_JOIN_SHA256" "$1" "$(shell_quote "$public")" \
@@ -164,7 +165,7 @@ _enroll_wait() {
     while :; do
         TAILSCALE_BE_CLI=1 "$cli" status --json >"$2" 2>>"$(hive_home)/connection.log" || die "读取设备失败，请检查 Tailscale 是否已登录。"
         _enroll_find_peer "$2" "$1" && return 0
-        [ "$SECONDS" -lt "$deadline" ] || die "还没找到 $1，请确认新电脑显示“准备好了”，再告诉我“好了”。"
+        [ "$SECONDS" -lt "$deadline" ] || die "还没找到 $1，请确认新电脑显示"'“准备好了”，再告诉我“好了”。'
         sleep 3 || exit 1
     done
 }
@@ -175,7 +176,7 @@ _enroll_write_conf() {
 
 # 在子进程中读各台工蜂的配置，避免覆盖调用方的 HOST 和 USER。
 _enroll_hosts() (
-    local home conf name base='~/.hive'
+    local home conf name base=\~/.hive
     local HOST USER OS ARCH ADDED
     home=$(hive_home)
     [ "$home" = "$HOME/.hive" ] || base=$home
@@ -315,7 +316,8 @@ _enroll_disable_expiry() (
 cmd_add() (
     [ "$#" -eq 1 ] || die "请告诉我要连接哪台电脑。"
     _enroll_name "$1"
-    local lock="$(hive_home)/add-$1.lock"
+    local lock
+    lock="$(hive_home)/add-$1.lock"
     hive_lock "$lock" || die "正在连接工蜂 $1，请稍等。"
     hive_on_exit hive_unlock "$lock"
     progress "$1" "正在连接工蜂 $1。"
@@ -358,19 +360,19 @@ _enroll_add() (
     _enroll_ssh_config "$home/ssh_config" "" || die "生成蜂王连接配置失败。"
     say "已找到 ${name}，正在检查远程登录。"
     probe=$(hive_ssh "$name" 'uname -s && uname -m') ||
-        die "还没连上工蜂 ${name}。请确认它没睡眠，并已打开“远程登录”，然后说“重试”。"
+        die "还没连上工蜂 ${name}。请确认它没睡眠，并已打开"'“远程登录”，然后说“重试”。'
     case $probe in *$'\n'*) ;; *) die "工蜂没有返回完整的系统信息。" ;; esac
     OS=$(printf '%s\n' "${probe%%$'\n'*}" | tr '[:upper:]' '[:lower:]')
     ARCH=${probe#*$'\n'}
     case $OS in ''|*[!a-z0-9_-]*) die "无法识别工蜂系统。" ;; esac
     case $ARCH in ''|*[!A-Za-z0-9_-]*) die "无法识别工蜂处理器。" ;; esac
     _enroll_write_conf "$tmp/conf" && mv -f "$tmp/conf" "$conf" || die "保存工蜂资料失败。"
-    _enroll_keys "$name" add || die "工蜂 $name 还没准备好，请确认它没睡眠，然后说“重试”。"
+    _enroll_keys "$name" add || die "工蜂 $name" '还没准备好，请确认它没睡眠，然后说“重试”。'
     hive_on_exit rm -rf "$tmp"
-    _enroll_auto_update "$name" add || die "工蜂 $name 还没准备好，请确认它没睡眠，然后说“重试”。"
+    _enroll_auto_update "$name" add || die "工蜂 $name" '还没准备好，请确认它没睡眠，然后说“重试”。'
     agents_install "$name" || {
         [ "$?" != 2 ] || exit 1
-        die "工蜂 $name 还没准备好，请检查两台电脑的网络，再告诉我“重试”。"
+        die "工蜂 $name" '还没准备好，请检查两台电脑的网络，再告诉我“重试”。'
     }
     _enroll_disable_expiry "$PEER_DEVICE" "$tmp/devices" ||
         warn "工蜂 $name 已连上，以后可能需要重新连接。"
@@ -410,7 +412,7 @@ _enroll_list() {
         _enroll_show "$1" "${name%.conf}"
         found=1
     done
-    if [ "$found" = 0 ]; then say "还没有工蜂，请告诉我“再接入一台电脑”。"; fi
+    if [ "$found" = 0 ]; then say '还没有工蜂，请告诉我“再接入一台电脑”。'; fi
 }
 
 cmd_list() {
@@ -440,11 +442,11 @@ cmd_remove() {
     home=$(hive_home)
     if ! _enroll_keys "$name" remove; then
         [ "$force" = yes ] ||
-            die "工蜂 $name 离线或清理失败。本机记录已保留，如需只删本机记录，请告诉我“只在主力机移除 $name”。"
+            die "工蜂 $name" '离线或清理失败。本机记录已保留，如需只删本机记录，请告诉我“只在主力机移除' "$name"'”。'
         warn "没能确认远程清理。$name 可能仍允许蜂王连接，请在这台电脑上清理连接设置，并从 Tailscale 中移除它。"
     fi
     rm -f "$home/workers/$name.conf" || die "删除本机工蜂记录失败。"
-    _enroll_ssh_config "$home/ssh_config" "" || die "更新蜂王连接配置失败，请告诉我“重新设置主力机”。"
+    _enroll_ssh_config "$home/ssh_config" "" || die '更新蜂王连接配置失败，请告诉我“重新设置主力机”。'
     say "已从蜂王移除 ${name}，保留工蜂的 ~/hive/ 项目目录。"
 }
 
@@ -463,5 +465,5 @@ cmd_update() {
             failed=1
         fi
     done
-    [ "$failed" = 0 ] || die "部分工蜂未更新，请在它们上线后告诉我“重新更新工蜂”。"
+    [ "$failed" = 0 ] || die '部分工蜂未更新，请在它们上线后告诉我“重新更新工蜂”。'
 }

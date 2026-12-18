@@ -9,6 +9,7 @@ export HOME="$tmp/home" HIVE_HOME="$tmp/hive home"
 source "$root/lib/common.sh" || exit 1
 # 即使本机装有 Orca，也只访问临时目录。
 sed 's|app=/Applications/Orca.app|app="$HOME/Applications/Orca.app"|' "$root/lib/orca.sh" >"$tmp/orca.sh" || exit 1
+# shellcheck source=lib/orca.sh
 source "$tmp/orca.sh" || exit 1
 targets="$HOME/Applications/Orca.app/Contents/Resources/orcad-template/targets"
 cd "$tmp" || exit 1

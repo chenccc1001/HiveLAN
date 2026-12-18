@@ -75,7 +75,7 @@ export ORCA_CLI_COMMAND="$HOME/cli & test/orca"
 mkdir -p "${ORCA_CLI_COMMAND%/*}" && cp /usr/bin/true "$ORCA_CLI_COMMAND" || fail "模拟入口"
 run_install >"$work/installed" || fail "首次安装"
 grep -Fxq '主力机已装好 HiveLAN，可以接入其他电脑了。' "$work/installed" || fail "安装收尾"
-grep -Fq '~/.agents/skills/hive/SKILL.md' "$src/README.md" || fail "缺少安装后指引"
+grep -Fq \~/.agents/skills/hive/SKILL.md "$src/README.md" || fail "缺少安装后指引"
 # 只替换发布信息，演练首源失败和坏归档，诊断不能混进聊天。
 mkdir -p "$work/pkg/hive" || exit 1
 echo 'echo 已装好' >"$work/pkg/hive/install.sh"

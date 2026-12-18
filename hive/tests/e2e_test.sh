@@ -46,7 +46,9 @@ cd "$LAB/src" && tar -xzf "$LAB/hive.tar.gz" || fail "解开安装包"
 depot="$LAB/src/hive/lib/depot.sh"
 join="$LAB/src/hive/join.sh"
 sed -i '' 's|app=/Applications/Orca.app|app="$HOME/Applications/Orca.app"|' hive/lib/orca.sh || exit 1
-source hive/lib/common.sh && source "$depot" || fail "缺少传输模块"
+source hive/lib/common.sh || exit 1
+# shellcheck source=lib/depot.sh
+source "$depot" || fail "缺少传输模块"
 for arch in arm64 x86_64; do
     case $arch in arm64) ts=arm64; cpu=arm64 ;; *) ts=amd64; cpu=x64 ;; esac
     dist="$LAB/dist"
@@ -170,11 +172,13 @@ MOCK
     contains "$conf" "HOST=peer-$name"
     contains "$conf" "USER=worker-$name"
     contains "$conf" "ARCH=$arch"
+    local runtime
+    runtime="$w/.orca-remote/runtimes/node-$(digest "$w/.hive/opt/node/current/bin/node")"
     [ "$(cat "$w/.hive/role")" = worker ] && [ ! -e "$w/.hive/keys" ] &&
         [ ! -e "$w/.hive/ssh_config" ] && [ ! -e "$LAB/unexpected" ] &&
         cmp "$q/bin/hive" "$w/.hive/bin/hive" && [ -L "$w/.local/bin/codex" ] &&
         [ -L "$w/.hive/opt/codex/current" ] && [ -x "$w/.local/bin/codex" ] &&
-        [ -x "$w/.orca-remote/runtimes/"node-*/bin/node ] && [ -f "$w/.orca-remote/runtimes/"node-*/.verified ] ||
+        [ -x "$runtime/bin/node" ] && [ -f "$runtime/.verified" ] ||
         fail "add $name 未正确分发文件"
     if grep -q hive-swarm "$w/.ssh/authorized_keys"; then fail "工蜂获得互连权限"; fi
     passed "add $name"

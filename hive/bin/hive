@@ -17,6 +17,8 @@ if [ "${1:-}" = _worker ]; then
 fi
 source "$HIVE_ROOT/lib/common.sh" || exit 1
 for module in agents depot enroll orca worker; do
+    # 按上面的清单动态加载，每个模块在 CI 中单独检查。
+    # shellcheck source=/dev/null
     source "$HIVE_ROOT/lib/$module.sh" || die "加载模块失败，请重新安装 hive。"
 done
 

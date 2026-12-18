@@ -38,8 +38,8 @@ main() (
     if [[ -x $HOME/.local/go-$go_version/bin/go ]]; then
         export PATH="$HOME/.local/go-$go_version/bin:$PATH"
     fi
-    export GOENV=off GOWORK=off GOFLAGS= GOTOOLCHAIN="go$go_version"
-    export CGO_ENABLED=0 GOOS=darwin GOAMD64=v1 GOARM64=v8.0 TAGS= TS_USE_TOOLCHAIN=
+    export GOENV=off GOWORK=off GOFLAGS='' GOTOOLCHAIN="go$go_version"
+    export CGO_ENABLED=0 GOOS=darwin GOAMD64=v1 GOARM64=v8.0 TAGS='' TS_USE_TOOLCHAIN=''
     [[ $(go env GOVERSION) == "go$go_version" ]] || die "请按说明准备 Go $go_version"
     go version || die "无法读取 Go 版本"
 

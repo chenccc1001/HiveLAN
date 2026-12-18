@@ -1,7 +1,10 @@
+# shellcheck shell=bash
 # 蜂王按工蜂的机型准备软件。节点间只传文件和校验信息，不在工蜂上下载。
 asset() {
     local cpu path
     version=0.179.0 n=0 node_sha=- label=Codex
+    # target 随归档信息一起返回，由 worker.sh 读取。
+    # shellcheck disable=SC2034
     case $1 in
         codex-arm64) cpu=arm64 target=aarch64-apple-darwin n=146070789 sha=0877c27c872a62c2eddf45f7d55653fea678608c65bf58393450a11d54eaf93f ;;
         codex-x86_64) cpu=x64 target=x86_64-apple-darwin n=157476698 sha=435e2cfd63a5e50002163291f85cc0652fd6891bede8051c634fabd685caf02a ;;
@@ -16,7 +19,8 @@ asset() {
 }
 
 progress() {
-    local dir="$(hive_home)/progress" tmp
+    local dir tmp
+    dir="$(hive_home)/progress"
     valid_name "$1" && mkdir -p "$dir" && tmp=$(mktemp "$dir/.progress.XXXXXXXX") &&
         printf '%s\n' "$2${3:+，$3%。}" >"$tmp" && mv -f "$tmp" "$dir/$1"
 }
@@ -32,7 +36,7 @@ _depot_cleanup() {
 }
 
 depot_get() (
-    local url try file candidate hash pid size total rc key index order= fresh=
+    local url try file candidate hash pid size total rc key index order='' fresh=''
     local -a sources parts
     asset "$2" || return 1
     file=${part%.part}
@@ -57,7 +61,7 @@ depot_get() (
     for index in $order $fresh; do
         url=${sources[index]}
         part=${parts[index]}
-        for try in 1 2; do
+        for ((try=1; try<=2; try++)); do
             progress "$1" "正在主力机上准备 ${label}。"
             curl -qfsSL --proto '=https' --http1.1 --connect-timeout 15 --speed-time 20 --speed-limit 1024 \
                 -C - -D "$file.headers" -o "$part" "$url" 2>>"$(hive_home)/download.log" &
