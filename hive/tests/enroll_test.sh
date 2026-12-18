@@ -30,7 +30,15 @@ set -u
 case $* in *fake-api-*) exit 2 ;; esac
 [ "$1" = -q ] || exit 3
 case $* in *"--config -"*) ;; *) exit 4 ;; esac
-[ "$(cat)" = 'user = "fake-api-ok:"' ] || exit 5
+[[ $* = *'%{http_code}'* ]] || exit 5
+case $(cat) in
+    'user = "fake-api-ok:"') ;;
+    *) echo 401; exit ;;
+esac
+case ${API_RESULT:-} in
+    offline) exit 7 ;;
+    403) echo 403; exit ;;
+esac
 case ${!#} in
     */api/v2/tailnet/-/devices)
         echo '{"devices":[{"hostname":"hive-a--61","id":"1"},{"hostname":"hive-a--776f726b65722d61","nodeId":"node-a","id":"2"},{"hostname":"hive-b--776f726b65722d62","id":"3"}]}' ;;
@@ -47,6 +55,7 @@ case ${!#} in
         echo '{"key":"fake-join-key"}' ;;
     *) exit 7 ;;
 esac
+echo 200
 SH
 cat >"$tmp/bin/osascript" <<'SH'
 #!/bin/bash
@@ -142,6 +151,19 @@ sed -i '' 's|app=/Applications/Orca.app|app="$HOME/Applications/Orca.app"|' "$tm
 if hive invite a >"$tmp/log" 2>&1 || [ -f "$tmp/body" ]; then fail "缺少应用仍发邀请"; fi
 contains "$tmp/log" '应用程序'
 mkdir -p "$HOME/Applications/Orca.app" || exit 1
+for result in offline 403; do
+    if API_RESULT=$result hive invite a >"$tmp/log" 2>&1; then fail "错误响应生成邀请"; fi
+    case $result in
+        offline) contains "$tmp/log" '检查网络' ;;
+        403) contains "$tmp/log" '没有足够权限' ;;
+    esac
+    absent "$tmp/log" '重新授权'
+done
+echo fake-api-old >"$token"
+if hive invite a >"$tmp/log" 2>&1; then fail "旧授权通过"; fi
+contains "$tmp/log" '重新授权'
+contains "$root/SKILL.md" '即使已保存也回第 2 步'
+hive token </dev/null || fail "重新弹窗授权"
 hive invite a >"$tmp/invite" 2>&1 || fail "一次性邀请"
 absent "$tmp/invite" fake-api-
 contains "$tmp/invite" "/$rev/hive/join.sh"

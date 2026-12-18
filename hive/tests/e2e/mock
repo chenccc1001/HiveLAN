@@ -39,7 +39,8 @@ case $cmd in
                         printf '%s-auth-XXXX-%s\n' "$prefix" "$INVITEE" >"$LAB/$INVITEE/key" || exit 1
                         printf '{"key":"%s"}\n' "$(cat "$LAB/$INVITEE/key")" ;;
                     *) exit 2 ;;
-                esac ;;
+                esac
+                echo 200 ;;
             "https://raw.githubusercontent.com/hive-a/example/$REV/hive/join.sh")
                 git -C "$LAB/src" show "$REV:hive/join.sh" ;;
             *)

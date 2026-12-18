@@ -47,13 +47,27 @@ cmd_init() (
 
 # curl 只从标准输入读凭据，禁用用户的 curlrc，避免调试日志泄露令牌。
 _enroll_api() {
-    local token=$1 endpoint=$2
+    local token=$1 endpoint=$2 reply
     local LC_ALL=C
     shift 2
     case $token in ''|*[!a-zA-Z0-9._-]*) die "粘贴的内容不对，请告诉我“重新授权”，再把完整的钥匙粘到弹窗里。" ;; esac
-    printf 'user = "%s:"\n' "$token" |
-        curl -q -fsS --connect-timeout 10 --max-time 30 --config - \
-            "$@" "https://api.tailscale.com/api/v2/$endpoint" 2>>"$(hive_home)/download.log"
+    reply=$(printf 'user = "%s:"\n' "$token" |
+        curl -q -sS -w '\n%{http_code}' --connect-timeout 10 --max-time 30 --config - \
+            "$@" "https://api.tailscale.com/api/v2/$endpoint" 2>>"$(hive_home)/download.log") || return 1
+    case ${reply##*$'\n'} in
+        2[0-9][0-9]) printf '%s\n' "${reply%$'\n'*}" ;;
+        401) return 41 ;;
+        403) return 43 ;;
+        *) return 1 ;;
+    esac
+}
+
+_enroll_api_error() {
+    case $1 in
+        41) die "主力机的钥匙无效或已过期，请重新授权。" ;;
+        43) die "当前账号没有足够权限，请联系组网管理员。" ;;
+        *) die "暂时连不上组网服务，请检查网络后重试。" ;;
+    esac
 }
 
 cmd_token() (
@@ -78,8 +92,8 @@ cmd_token() (
     fi
     token=${token#"${token%%[![:space:]]*}"}
     token=${token%"${token##*[![:space:]]}"}
-    _enroll_api "$token" tailnet/-/devices >"$tmp/response" &&
-        json_get "$tmp/response" devices >/dev/null ||
+    _enroll_api "$token" tailnet/-/devices >"$tmp/response" || _enroll_api_error "$?"
+    json_get "$tmp/response" devices >/dev/null ||
         die "授权没有通过，请检查网络和刚粘贴的内容。原来的设置没有改动。"
     printf '%s\n' "$token" >"$tmp/token" && chmod 600 "$tmp/token" &&
         mv -f "$tmp/token" "$home/secrets/tailscale_api_token" ||
@@ -107,7 +121,7 @@ cmd_invite() (
     trap "rm -f $(shell_quote "$response")" EXIT
     body='{"capabilities":{"devices":{"create":{"reusable":false,"preauthorized":true,"ephemeral":false}}},"expirySeconds":3600}'
     _enroll_api "$token" tailnet/-/keys -X POST -H 'Content-Type: application/json' --data "$body" >"$response" ||
-        die "没能生成邀请，请检查网络和主力机的授权。"
+        _enroll_api_error "$?"
     auth=$(json_get "$response" key) && [ -n "$auth" ] || die "没能收到邀请，请检查主力机的授权。"
     say "请把下面这一整行复制到新电脑的“终端”，按回车。一小时内有效，只能用一次，请勿转发。"
     printf '( f=$(mktemp) || exit 1; trap %s EXIT; for u in %s %s %s; do if curl -qfsSL --proto "=https" --connect-timeout 10 --max-time 45 -o "$f" "$u" 2>/dev/null && h=$(shasum -a 256 <"$f") && [ "${h%%%% *}" = %s ]; then /bin/bash "$f" --name %s --queen-key %s --authkey %s --ts-version %s --release-base %s; exit $?; fi; done; echo "邀请没下载好，请再粘贴一次。" >&2; exit 1 )\n' \
