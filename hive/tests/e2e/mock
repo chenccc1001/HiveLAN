@@ -10,8 +10,17 @@ case $cmd in
         unset HIVE_SSH_SHIM
         cd "$HOME" || exit 255
         exec /bin/zsh -f -c "$2" ;;
+    osascript)
+        case $* in
+            *复制邀请*) echo 复制邀请 ;;
+            *获取验证码*) echo 获取验证码 ;;
+            *复制并打开授权页*) echo 复制并打开授权页 ;;
+            *) exit 2 ;;
+        esac ;;
+    pbcopy) cat >"$LAB/clipboard" ;;
     open)
         [ "$*" = https://auth.openai.com/codex/device ] || exit 2
+        [ "$(cat "$LAB/clipboard")" = XXXX-XXXXX ] || exit 2
         echo "$1" >"$LAB/browser" ;;
     tailscale|Tailscale)
         [ "$*" = 'status --json' ] || exit 2

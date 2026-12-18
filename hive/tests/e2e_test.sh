@@ -26,7 +26,7 @@ b="$LAB/b/home"
 hive="$HOME/.local/bin/hive"
 mkdir -p "$HOME/.ssh" "$LAB/bin" "$LAB/dist" "$LAB/src" || exit 1
 echo '# 原有内容' >"$LAB/original" && cp "$LAB/original" "$HOME/.ssh/authorized_keys" || exit 1
-for cmd in curl open ssh-shim tailscale ssh sudo; do
+for cmd in curl open pbcopy osascript ssh-shim tailscale ssh sudo; do
     ln -s "$src/tests/e2e/mock" "$LAB/bin/$cmd" || exit 1
 done
 
@@ -129,6 +129,7 @@ join_worker() {
     echo "$arch" >"$r/arch" || exit 1
     INVITEE="$name" "$hive" invite "$name" >"$r/invite" || fail "invite $name"
     line=$(grep -F -- '--queen-key' "$r/invite") || fail "缺少邀请命令"
+    [ "$line" = "$(cat "$LAB/clipboard")" ] || fail "剪贴板和邀请不一致"
     [[ $line == *"$(digest "$join")"* && $line == *"--name $name "* && $line != *$'\n'* && -s $r/key ]] || fail "邀请摘要或参数"
     passed "invite $name"
     # macOS 无参数 mktemp 可能忽略 TMPDIR，限制邀请的临时文件在测试目录内。
@@ -166,7 +167,14 @@ MOCK
     join_worker "$name" "$arch" || { cat "$r/log" >&2; fail "join $name"; }
     ln -s "$r/mock/uname" "$w/.local/bin/uname" &&
         ln -s "$LAB/bin/curl" "$w/.local/bin/curl" || exit 1
-    "$hive" add "$name" || fail "add $name"
+    "$hive" add "$name" >"$r/front" || fail "add $name"
+    contains "$r/front" "等另一台电脑"
+    contains "$r/front" "远程登录"
+    contains "$r/front" "正在主力机上准备 Codex"
+    contains "$r/front" "正在把 Codex 传给工蜂 $name，0%"
+    contains "$r/front" "文件已传完，正在检查"
+    contains "$r/front" "正在把 Orca 需要的文件 传给工蜂 $name"
+    absent "$r/front" "$LAB"
     "$hive" progress "$name" >"$r/progress" && contains "$r/progress" "工蜂 $name" || fail "添加进度"
     conf="$q/workers/$name.conf"
     contains "$conf" "HOST=peer-$name"

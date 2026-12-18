@@ -105,6 +105,36 @@ cmd_invite() (
     [ "$#" -eq 1 ] || die "请告诉我新电脑叫什么。"
     _enroll_name "$1"
     load_config
+    local home cache expires now line='' button
+    home=$(hive_home)
+    [ ! -e "$home/workers/$1.conf" ] || die "已经有工蜂 $1 了，请换个名字。"
+    orca_app >/dev/null || exit 1
+    cache="$home/secrets/invite-$1"
+    now=$(date +%s) || die "读不到时间，请重试。"
+    # 只把保存的邀请当作一行文字。再次复制不延长原来的一小时。
+    if [ -s "$cache" ]; then
+        {
+            IFS= read -r expires && [[ $expires =~ ^[1-9][0-9]{9}$ ]] &&
+                (( now < expires && expires <= now + 3600 )) && IFS= read -r line
+        } <"$cache" || line=''
+    fi
+    if [ -z "$line" ]; then
+        line=$(_enroll_make_invite "$1") || exit 1
+        local tmp
+        tmp=$(mktemp "$home/secrets/invite.XXXXXXXX") || die "暂时存不下邀请，请重试。"
+        hive_on_exit rm -f "$tmp"
+        printf '%s\n%s\n' "$((now + 3600))" "$line" >"$tmp" && mv -f "$tmp" "$cache" ||
+            die "暂时存不下邀请，请重试。"
+    fi
+    say '邀请从首次生成起一小时内有效，只能用一次，请勿转发。'
+    say "$line"
+    button=$(osascript -e 'button returned of (display dialog "复制后去另一台 Mac，按 ⌘ 空格搜“终端”。打开后按 ⌘V 粘贴，再按回车。" with title "复制邀请" buttons {"取消", "复制邀请"} default button "复制邀请" cancel button "取消")' 2>/dev/null) &&
+        [ "$button" = 复制邀请 ] && printf '%s' "$line" | pbcopy 2>/dev/null &&
+        { say "邀请已复制。"; return 0; }
+    say "没有自动复制，请复制上面一整行。"
+)
+
+_enroll_make_invite() (
     local home token public response auth body raw repo cdn
     raw=${HIVE_RAW_BASE%/}
     repo=${raw#https://raw.githubusercontent.com/}
@@ -112,10 +142,8 @@ cmd_invite() (
         die "缺少邀请所需的信息，请重新安装 HiveLAN。"
     cdn="https://cdn.jsdelivr.net/gh/${repo%/*}@${repo##*/}/hive/join.sh"
     home=$(hive_home)
-    [ ! -e "$home/workers/$1.conf" ] || die "已经有工蜂 $1 了，请换个名字。"
     token=$(cat "$home/secrets/tailscale_api_token" 2>/dev/null) ||
         die "请先在主力机上完成授权。"
-    orca_app >/dev/null || exit 1
     public=$(cat "$home/keys/queen_ed25519.pub") || die "读不到主力机的钥匙，请重新安装 HiveLAN。"
     response=$(mktemp "$home/secrets/invite.XXXXXXXX") || die "创建临时文件失败。"
     hive_on_exit rm -f "$response"
@@ -123,7 +151,6 @@ cmd_invite() (
     _enroll_api "$token" tailnet/-/keys -X POST -H 'Content-Type: application/json' --data "$body" >"$response" ||
         _enroll_api_error "$?"
     auth=$(json_get "$response" key) && [ -n "$auth" ] || die "没能收到邀请，请检查主力机的授权。"
-    say '请把下面这一整行复制到新电脑的“终端”，按回车。一小时内有效，只能用一次，请勿转发。'
     printf '( f=$(mktemp) || exit 1; trap %s EXIT; for u in %s %s %s; do if curl -qfsSL --proto "=https" --connect-timeout 10 --max-time 45 -o "$f" "$u" 2>/dev/null && h=$(shasum -a 256 <"$f") && [ "${h%%%% *}" = %s ]; then /bin/bash "$f" --name %s --queen-key %s --authkey %s --ts-version %s --release-base %s; exit $?; fi; done; echo "邀请没下载好，请再粘贴一次。" >&2; exit 1 )\n' \
         "$(shell_quote 'rm -f "$f"')" "$(shell_quote "$cdn")" "$(shell_quote "https://gh-proxy.com/$raw/hive/join.sh")" \
         "$(shell_quote "$raw/hive/join.sh")" "$HIVE_JOIN_SHA256" "$1" "$(shell_quote "$public")" \
@@ -157,17 +184,47 @@ _enroll_find_peer() {
     [ -n "$HOST" ]
 }
 
-_enroll_wait() {
-    local cli deadline
+_enroll_peer() {
+    local cli
     cli=$(tailscale_cli) || exit 1
-    deadline=$((SECONDS + 180))
-    say "正在等工蜂 $1 上线，最多等三分钟。请在新电脑上完成入网。"
-    while :; do
-        TAILSCALE_BE_CLI=1 "$cli" status --json >"$2" 2>>"$(hive_home)/connection.log" || die "读取设备失败，请检查 Tailscale 是否已登录。"
-        _enroll_find_peer "$2" "$1" && return 0
-        [ "$SECONDS" -lt "$deadline" ] || die "还没找到 $1，请确认新电脑显示"'“准备好了”，再告诉我“好了”。'
-        sleep 3 || exit 1
+    TAILSCALE_BE_CLI=1 hive_before "$3" "$cli" status --json >"$2" 2>>"$(hive_home)/connection.log" || {
+        (( SECONDS < $3 )) || exit 124
+        die "读取设备失败，请检查 Tailscale 是否已登录。"
+    }
+    _enroll_find_peer "$2" "$1"
+}
+
+_enroll_retry() {
+    local left=$(($1 - SECONDS))
+    (( left > 0 )) || exit 124
+    (( left <= 3 )) || left=3
+    sleep "$left" || exit 1
+}
+
+_enroll_wait() {
+    local deadline=$((SECONDS + 600))
+    say "正在等另一台电脑粘贴邀请并上线，最多等 10 分钟。"
+    while (( SECONDS < deadline )); do
+        _enroll_peer "$1" "$2" "$deadline" && return 0
+        _enroll_retry "$deadline"
     done
+    exit 124
+}
+
+_enroll_probe() {
+    local deadline=$((SECONDS + 180)) address=$HOST account=$USER
+    say "已找到工蜂 $1，正在等它打开远程登录，最多等 3 分钟。"
+    while (( SECONDS < deadline )); do
+        if probe=$(hive_ssh "$1" 'uname -s && uname -m' "$deadline"); then return 0; fi
+        # 工蜂可能刚上线，尚在等用户授权。重试前仍须是同一台。
+        while :; do
+            _enroll_retry "$deadline"
+            _enroll_peer "$1" "$2" "$deadline" && break
+        done
+        [ "$HOST" = "$address" ] && [ "$USER" = "$account" ] ||
+            die "同名工蜂的地址或登录名变了，请先核对原设备。"
+    done
+    exit 124
 }
 
 _enroll_write_conf() {
@@ -210,18 +267,24 @@ _enroll_ssh_config() {
 
 _enroll_copy() (
     set -o pipefail
-    local script lock
+    local script lock expected reported
+    expected=$(cat "$HIVE_ROOT/VERSION") || return 1
     lock="$(hive_home)/update-$1.lock"
     hive_lock "$lock" || return 1
     hive_on_exit hive_unlock "$lock"
     script="$(declare -f hive_on_exit hive_stage)"'
-        [ "$(cat "$HOME/.hive/role")" = worker ] && hive_stage "$HOME/.hive"'
-    COPYFILE_DISABLE=1 tar -C "$HIVE_ROOT" -cf - bin/hive lib VERSION |
-        hive_ssh_stdin "$1" "/bin/bash -c $(shell_quote "$script")"
+        cd "$HOME/.hive" && [ "$(cat role)" = worker ] || exit 1
+        for marker in login/lock.d/[0-9]*; do
+            if [ -f "$marker" ] && kill -0 "${marker##*/}" 2>/dev/null; then exit 1; fi
+        done
+        hive_stage "$HOME/.hive" "$1"'
+    reported=$(COPYFILE_DISABLE=1 tar -C "$HIVE_ROOT" -cf - bin/hive lib VERSION |
+        hive_ssh_stdin "$1" "/bin/bash -c $(shell_quote "$script") hive $(shell_quote "$expected")") &&
+        [ "$reported" = "$expected" ]
 )
 
 # 远端内容只按三段十进制版本号比较，不作为 shell 表达式执行。
-_enroll_sync() (
+_enroll_version() (
     local name=$1 current remote i pattern='^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$'
     local -a queen worker
     current=$(cat "$HIVE_ROOT/VERSION") && [[ $current =~ $pattern ]] || return 1
@@ -229,33 +292,25 @@ _enroll_sync() (
         cd "$HOME/.hive" && [ "$(cat role)" = worker ] || exit 1
         if [ -s VERSION ]; then cat VERSION; fi
     ') || return 1
-    if [ -z "$remote" ]; then
-        _enroll_copy "$name" || return 2
-        return 0
-    fi
+    if [ -z "$remote" ]; then echo older; return 0; fi
     [[ $remote =~ $pattern ]] || return 1
     IFS=. read -r -a queen <<< "$current"
     IFS=. read -r -a worker <<< "$remote"
     for i in 0 1 2; do
-        (( 10#${queen[i]} < 10#${worker[i]} )) && return 0
-        if (( 10#${queen[i]} > 10#${worker[i]} )); then
-            _enroll_copy "$name" || return 1
-            return 0
-        fi
+        if (( 10#${queen[i]} < 10#${worker[i]} )); then break; fi
+        if (( 10#${queen[i]} > 10#${worker[i]} )); then echo older; return 0; fi
     done
-    return 0
+    echo ready
 )
 
-# 在第一次调用工蜂协议前完成检查。失败保留现有程序，仍尝试原操作。
+# 仅在添加、登录和准备练习时调用。同步和回读没完成就停在这一步。
 _enroll_auto_update() {
-    local log rc
-    [ -f "$(hive_home)/workers/$1.conf" ] || return 0
+    local state log
+    [ -f "$(hive_home)/workers/$1.conf" ] || die "找不到工蜂 $1，请先接入这台电脑。"
     log="$(hive_home)/connection.log"
-    _enroll_sync "$1" >>"$log" 2>&1 && return 0
-    rc=$?
-    printf '%s 工蜂 %s 自动更新未完成。\n' "$(now_iso)" "$1" >>"$log"
-    # 首次安装失败时还没有可用的工蜂程序。
-    [ "$rc" != 2 ] || [ "${2:-}" != add ]
+    state=$(_enroll_version "$1" 2>>"$log") || die "暂时查不到工蜂 $1 的版本，请稍后重试。"
+    [ "$state" = ready ] && return 0
+    _enroll_copy "$1" 2>>"$log" || die "工蜂 $1 的程序没能同步，请稍后重试。"
 }
 
 # 这段函数只在工蜂的 bash 中执行。加入时已经写入蜂王公钥。
@@ -313,16 +368,47 @@ _enroll_disable_expiry() (
         --data '{"keyExpiryDisabled":true}' >/dev/null
 )
 
+# 输出每次变化。下载、传输或校验长时间没有新数字时，也让前台知道还在等。
+_enroll_report() {
+    local name=$1 interval=${2:-30} line last='' since=$SECONDS
+    local next=$((SECONDS + interval)) remaining elapsed
+    while :; do
+        remaining=$((next - SECONDS))
+        if (( remaining > 0 )); then
+            if IFS= read -r -t "$remaining" line; then
+                [ "$line" != "$last" ] || continue
+                last=$line
+                since=$SECONDS
+                progress "$name" "$line"
+                say "$line"
+                next=$((since + interval))
+                continue
+            fi
+            # Bash 3.2 的 read 在超时和读到末尾时都返回 1。
+            (( SECONDS >= next )) || break
+        fi
+        elapsed=$((SECONDS - since))
+        [ -z "$last" ] || say "${last%。}（已等 $elapsed 秒）"
+        next=$((SECONDS + interval))
+    done
+}
+
 cmd_add() (
     [ "$#" -eq 1 ] || die "请告诉我要连接哪台电脑。"
     _enroll_name "$1"
-    local lock
+    local lock rc message
     lock="$(hive_home)/add-$1.lock"
     hive_lock "$lock" || die "正在连接工蜂 $1，请稍等。"
     hive_on_exit hive_unlock "$lock"
-    progress "$1" "正在连接工蜂 $1。"
-    _enroll_add "$1" || { progress "$1" "暂时没能添加工蜂 $1，请重试。"; exit 1; }
-    progress "$1" "工蜂 $1 准备好了，正在检查 Codex 登录。"
+    _enroll_add "$1" | _enroll_report "$1"
+    rc=${PIPESTATUS[0]}
+    case $rc in
+        0) return 0 ;;
+        124) message="我先暂停等候。另一台显示准备好了后，回来说‘继续’。"; say "$message" ;;
+        *) message="暂时没能添加工蜂 $1，请重试。" ;;
+    esac
+    progress "$1" "$message"
+    exit "$rc"
 )
 
 _enroll_rollback() {
@@ -332,6 +418,9 @@ _enroll_rollback() {
 }
 
 _enroll_add() (
+    # shellcheck disable=SC2034
+    local add_stream=yes
+    exec 3>&1
     _enroll_name "$1"
     load_config
     local home name=$1 tmp conf probe HOST USER OS ARCH ADDED old_host old_user PEER_DEVICE
@@ -358,22 +447,23 @@ _enroll_add() (
         hive_on_exit _enroll_rollback "$conf" "$home/ssh_config" "$tmp"
     fi
     _enroll_ssh_config "$home/ssh_config" "" || die "生成蜂王连接配置失败。"
-    say "已找到 ${name}，正在检查远程登录。"
-    probe=$(hive_ssh "$name" 'uname -s && uname -m') ||
-        die "还没连上工蜂 ${name}。请确认它没睡眠，并已打开"'“远程登录”，然后说“重试”。'
+    rm -f "$home/secrets/invite-$name"
+    _enroll_probe "$name" "$tmp/status"
     case $probe in *$'\n'*) ;; *) die "工蜂没有返回完整的系统信息。" ;; esac
     OS=$(printf '%s\n' "${probe%%$'\n'*}" | tr '[:upper:]' '[:lower:]')
     ARCH=${probe#*$'\n'}
     case $OS in ''|*[!a-z0-9_-]*) die "无法识别工蜂系统。" ;; esac
     case $ARCH in ''|*[!A-Za-z0-9_-]*) die "无法识别工蜂处理器。" ;; esac
     _enroll_write_conf "$tmp/conf" && mv -f "$tmp/conf" "$conf" || die "保存工蜂资料失败。"
+    say "远程登录已打开，正在准备工蜂 ${name}。"
     _enroll_keys "$name" add || die "工蜂 $name" '还没准备好，请确认它没睡眠，然后说“重试”。'
     hive_on_exit rm -rf "$tmp"
-    _enroll_auto_update "$name" add || die "工蜂 $name" '还没准备好，请确认它没睡眠，然后说“重试”。'
+    _enroll_auto_update "$name"
     agents_install "$name" || {
         [ "$?" != 2 ] || exit 1
         die "工蜂 $name" '还没准备好，请检查两台电脑的网络，再告诉我“重试”。'
     }
+    say "文件已检查完，正在完成连接。"
     _enroll_disable_expiry "$PEER_DEVICE" "$tmp/devices" ||
         warn "工蜂 $name 已连上，以后可能需要重新连接。"
     say "工蜂 $name 准备好了，正在检查 Codex 登录。"
@@ -389,7 +479,6 @@ _enroll_show() {
         say "$name  离线或无法连接  $OS/$ARCH"
         return 0
     fi
-    if [ "$mode" = status ]; then _enroll_auto_update "$name"; fi
     login=$(agents_status "$name") || login=
     case "$login" in
         logged_in) login=已登录 ;;
@@ -400,6 +489,11 @@ _enroll_show() {
     say "$name  在线  $OS/$ARCH  Codex $login"
     if [ "$mode" = status ]; then
         say "负载  $result"
+        case $(_enroll_version "$name" 2>/dev/null) in
+            older) say "工蜂 $name 的程序需同步。" ;;
+            ready) : ;;
+            *) say "暂时查不到工蜂 $name 的版本。" ;;
+        esac
     fi
 }
 

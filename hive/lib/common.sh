@@ -20,16 +20,20 @@ hive_stage() (
     umask 077
     cd "$1" || exit 1
     [ ! -L lib ] && [ ! -L bin ] && [ ! -d bin/hive ] && [ ! -d VERSION ] || exit 1
-    local stage
+    local stage expected reported file
     stage=$(mktemp -d .upgrade.XXXXXXXX) || exit 1
     hive_on_exit find "$stage" -depth -delete
     tar -xf - -C "$stage" && [ -s "$stage/VERSION" ] &&
         chmod 600 "$stage/VERSION" && chmod 700 "$stage/bin/hive" "$stage/lib" "$stage"/lib/*.sh &&
         "$stage/bin/hive" help >/dev/null && mkdir -p bin || exit 1
 
+    expected=$(cat "$stage/VERSION") && [ "$expected" = "${2:-$expected}" ] || exit 1
+    for file in bin/hive VERSION; do
+        [ ! -e "$file" ] || cp -p "$file" "$stage/old-${file##*/}" || exit 1
+    done
     if [ -d lib ]; then
         # macOS 的 mv 不能覆盖非空目录。用系统自带的脚本桥调用 RENAME_SWAP，
-        # 旧目录换到暂存区，随暂存区一起清理。
+        # 旧目录留到新入口和版本都回读成功为止。
         /usr/bin/osascript -l JavaScript -e '
             function run(args) {
                 ObjC.bindFunction("renamex_np", ["int", ["char *", "char *", "unsigned int"]])
@@ -38,7 +42,25 @@ hive_stage() (
     else
         [ ! -e lib ] && mv "$stage/lib" lib || exit 1
     fi
-    mv -f "$stage/bin/hive" bin/hive && mv -f "$stage/VERSION" VERSION
+    if mv -f "$stage/bin/hive" bin/hive && mv -f "$stage/VERSION" VERSION &&
+        reported=$(cat VERSION) && [ "$reported" = "$expected" ] && bin/hive help >/dev/null; then
+        [ "$#" -lt 2 ] || printf '%s\n' "$reported"
+        return 0
+    fi
+
+    # 切换后检查失败。恢复期间如磁盘再次出错，保留暂存区供恢复。
+    trap - EXIT
+    mv lib "$stage/failed" || exit 1
+    [ ! -d "$stage/lib" ] || mv "$stage/lib" lib || exit 1
+    for file in bin/hive VERSION; do
+        if [ -f "$stage/old-${file##*/}" ]; then
+            mv -f "$stage/old-${file##*/}" "$file" || exit 1
+        else
+            rm -f "$file" || exit 1
+        fi
+    done
+    find "$stage" -depth -delete
+    exit 1
 )
 
 hive_alive() {
@@ -104,17 +126,42 @@ shell_quote() {
     printf "'%s'" "$escaped"
 }
 
+# 探测时限制单次外部命令的用时，防止已建立的连接不回话。
+hive_before() {
+    local deadline=$1 pid delay=0.1
+    shift
+    (( SECONDS < deadline )) || return 124
+    "$@" </dev/null &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null; do
+        if (( SECONDS >= deadline )); then
+            kill -KILL "$pid" 2>/dev/null
+            wait "$pid" 2>/dev/null
+            return 124
+        fi
+        command sleep "$delay"
+        delay=1
+    done
+    wait "$pid"
+}
+
 hive_ssh_stdin() {
+    local deadline=${3:-}
     valid_name "$1" || die "工蜂名不正确。"
     if [ -n "${HIVE_SSH_SHIM:-}" ]; then
-        "$HIVE_SSH_SHIM" "$1" "$2"
+        set -- "$HIVE_SSH_SHIM" "$1" "$2"
     else
-        ssh -E "$(hive_home)/connection.log" -T -F "$(hive_home)/ssh_config" -o BatchMode=yes "hive-$1" -- "$2"
+        set -- ssh -E "$(hive_home)/connection.log" -T -F "$(hive_home)/ssh_config" -o BatchMode=yes "hive-$1" -- "$2"
+    fi
+    if [ -n "$deadline" ]; then
+        hive_before "$deadline" "$@"
+    else
+        "$@"
     fi
 }
 
 hive_ssh() {
-    hive_ssh_stdin "$1" "$2" </dev/null
+    hive_ssh_stdin "$@" </dev/null
 }
 
 remote_hive() {
