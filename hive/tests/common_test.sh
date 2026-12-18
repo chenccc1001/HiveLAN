@@ -1,0 +1,71 @@
+#!/bin/bash
+set -u
+umask 077
+fail() { printf '失败：%s\n' "$*" >&2; exit 1; }
+root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
+source "$root/lib/common.sh" || exit 1
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+export HOME="$tmp/queen home"
+unset HIVE_HOME HIVE_SSH_SHIM
+[ "$(hive_home)" = "$HOME/.hive" ] || fail "默认目录"
+export HIVE_HOME="$tmp/hive's home"
+mkdir -p "$HIVE_HOME/workers" "$tmp/bin" "$HOME/.hive/bin" || exit 1
+[ "$(hive_home)" = "$HIVE_HOME" ] || fail "自定义目录"
+if (load_config) 2>"$tmp/error"; then fail "没有配置也通过了"; fi
+grep -q 'hive init' "$tmp/error" || fail "缺少初始化提示"
+printf 'HIVE_ROLE=queen\n' >"$HIVE_HOME/config" || exit 1
+load_config
+[ "$HIVE_ROLE" = queen ] || fail "读配置"
+printf 'HOST=hive-a\nUSER=worker-a\nOS=darwin\nARCH=arm64\n' >"$HIVE_HOME/workers/a.conf" || exit 1
+worker_conf a
+[ "$HOST $USER $OS $ARCH" = 'hive-a worker-a darwin arm64' ] || fail "工蜂配置"
+if (worker_conf ../a) 2>/dev/null; then fail "接受了目录穿越"; fi
+for name in a a- 1234 1234567890abcdef; do valid_name "$name" || fail "$name"; done
+for name in '' -a 'a/b' 'a b' A a_ 1234567890abcdefg '工蜂'; do
+    if valid_name "$name"; then fail "接受了无效名字 $name"; fi
+done
+valid_task_id t260101-123456-0af9 || fail "活编号"
+for id in '' t260101-123456-0afg t260101-123456-0af9/ t260101-12345-0af9; do
+    if valid_task_id "$id"; then fail "接受了无效编号 $id"; fi
+done
+case $(now_iso) in ????-??-??T??:??:??Z) ;; *) fail "时间格式" ;; esac
+printf '%s\n' '{"Peer":{"nodekey:abc":{"Online":true,"TailscaleIPs":["100.x.y.z"]}}}' >"$tmp/status"
+[ "$(json_get "$tmp/status" Peer)" = nodekey:abc ] &&
+    [ "$(json_get "$tmp/status" Peer.nodekey:abc.TailscaleIPs.0)" = 100.x.y.z ] &&
+    [ "$(json_get "$tmp/status" Peer.nodekey:abc.Online)" = true ] || fail "设备 JSON"
+if json_get "$tmp/status" missing >"$tmp/out"; then fail "不存在的键"; fi
+[ ! -s "$tmp/out" ] || fail "错误混入 JSON 返回值"
+
+cat >"$tmp/bin/ssh" <<'SH'
+#!/bin/bash
+set -u
+printf '<%s>\n' "$@"
+SH
+cp "$tmp/bin/ssh" "$tmp/bin/tailscale" || exit 1
+chmod +x "$tmp/bin/"* || exit 1
+export PATH="$tmp/bin:$PATH"
+[ "$(tailscale_cli)" = "$tmp/bin/tailscale" ] || fail "查找命令"
+[ "$(hive_ssh a 'echo test')" = "$(printf '<%s>\n' -F "$HIVE_HOME/ssh_config" -o BatchMode=yes hive-a -- 'echo test')" ] || fail "SSH 参数"
+[ "$(bash -c "$(hive_git_ssh)")" = "$(printf '<%s>\n' -F "$HIVE_HOME/ssh_config" -o BatchMode=yes)" ] || fail "Git 连接参数"
+
+export HIVE_SSH_SHIM="$tmp/shim"
+cat >"$HIVE_SSH_SHIM" <<'SH'
+#!/bin/bash
+set -u
+[ "$#" = 2 ] && [ "$1" = a ] || exit 1
+exec bash -c "$2"
+SH
+cat >"$HOME/.hive/bin/hive" <<'SH'
+#!/bin/bash
+set -u
+printf '<%s>\n' "$@"
+cat
+SH
+chmod +x "$HIVE_SSH_SHIM" "$HOME/.hive/bin/hive" || exit 1
+[ "$(printf 'hello' | hive_ssh_stdin a cat)" = hello ] || fail "标准输入"
+arg="a'b \"c\"; "'$(exit 1) *'$'\n尾行\n'
+actual=$(printf 'stdin' | remote_hive a run "$arg" '') || fail "远程执行"
+expected=$(printf '<%s>\n' _worker run "$arg" ''; printf 'stdin')
+[ "$actual" = "$expected" ] || fail "特殊字符转义"
+say "通过：公共函数、参数校验、JSON、SSH 参数和标准输入"
