@@ -108,12 +108,37 @@ download() {
         --max-time 300 -o "$work/$1" "$base/tailscale-$version/$1" || die "下载 $1 失败，请检查网络和蜂王上的发布地址。"
 }
 
+backend_state() {
+    admin "$cli" status --json --peers=false >"$work/status" 2>/dev/null &&
+        plutil -extract BackendState raw -o - "$work/status" 2>/dev/null
+}
+
+resume_tailscale() {
+    local plist="$root/Library/LaunchDaemons/com.tailscale.tailscaled.plist"
+    local service=system/com.tailscale.tailscaled i
+    [[ -x $cli && -x ${cli}d && -f $plist ]] || return 1
+    # 能读到状态就说明后台在响应。是否已入网由 join_network 另外判断。
+    backend_state >/dev/null && return 0
+    say "Tailscale 后台没有响应，正在尝试启动。"
+    admin launchctl enable "$service" >/dev/null 2>&1 || :
+    admin launchctl print "$service" >/dev/null 2>&1 ||
+        admin launchctl bootstrap system "$plist" >/dev/null 2>&1 || :
+    admin launchctl kickstart "$service" >/dev/null 2>&1 || :
+    for ((i=0; i<5; i++)); do
+        run sleep 1
+        backend_state >/dev/null && return 0
+    done
+    # install-system-daemon 会先移除旧程序，必须从单独解压的安装包运行。
+    say "后台仍未响应，正在重新安装。"
+    return 1
+}
+
 install_tailscale() {
     local archive="tailscaled-$version-darwin-$arch.tar.gz" expected actual
     [[ ! -L $cli && ! -L ${cli}d ]] ||
         die "发现其他方式安装的 Tailscale 链接，请先检查安装来源，以免覆盖已有程序。"
-    if [[ -x $cli && -x ${cli}d && -f $root/Library/LaunchDaemons/com.tailscale.tailscaled.plist ]]; then
-        say "Tailscale 后台程序已安装。"
+    if resume_tailscale; then
+        say "Tailscale 后台程序已启动。"
         return
     fi
     say "正在下载并核对 Tailscale 后台程序。"
@@ -136,18 +161,20 @@ install_tailscale() {
 
 # 只查本机，不把其他设备的名字认成本机，也不打印登录链接。
 check_network() {
-    local status current
-    if status=$(admin "$cli" status --peers=false 2>/dev/null); then
-        current=$(printf '%s\n' "$status" | awk '$1 != "#" && $1 != "-" && NF >= 4 {print $2}') ||
-            die "无法读取 Tailscale 设备名，请检查后台程序。"
-        if [[ $current == "$hostname" ]]; then
-            network=joined
-        elif [[ -n $current ]]; then
-            die "Tailscale 已在使用其他设备名，请先让蜂王核对这台电脑的入网状态。"
-        fi
-    elif [[ $status == 'Logged out.'* ]]; then
-        network=login
-    fi
+    local state current
+    network=waiting
+    state=$(backend_state) || return
+    case $state in
+        NeedsLogin) network=login; return ;;
+        Running) ;;
+        *) return ;;
+    esac
+    # 同名设备的 DNS 名可能带编号，只有 HostName 对应入网时设置的名字。
+    current=$(plutil -extract Self.HostName raw -o - "$work/status" 2>/dev/null) || return
+    [[ -n $current ]] || return
+    [[ $current == "$hostname" ]] ||
+        die "Tailscale 已在使用其他设备名，请先让蜂王核对这台电脑的入网状态。"
+    network=joined
 }
 
 join_network() {
@@ -188,9 +215,11 @@ enable_remote() {
         admin launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist >/dev/null 2>&1
     remote_on && return
     run open 'x-apple.systempreferences:com.apple.Sharing-Settings.extension' >/dev/null 2>&1 || :
-    say '请在系统设置的“通用 → 共享”中打开“远程登录”，然后回到终端按回车。'
+    say '自动开启失败，可能是终端没有“完全磁盘访问权限”。'
+    say '请打开“系统设置 → 通用 → 共享 → 远程登录”，打开开关，并确认“允许访问”包含当前用户。'
+    say '设置好后回到终端按回车。'
     confirm
-    remote_on || die "远程登录还没打开，请确认开关和当前用户的访问权限后重试。"
+    remote_on || die "远程登录还没打开，请在系统设置的“共享 → 远程登录”中打开开关，确认“允许访问”包含当前用户后重试。"
 }
 
 authorize() {
@@ -251,7 +280,8 @@ main() {
     unset authkey
     enable_remote
     authorize
-    say "回到蜂王那台，说'好了'。"
+    say "请确认“共享 → 远程登录”的“允许访问”包含当前用户。"
+    say "回到蜂王那台，说“好了”，由蜂王运行 hive add $name 验证能否登录。"
     say "HIVE-JOIN-OK name=$name"
 }
 
