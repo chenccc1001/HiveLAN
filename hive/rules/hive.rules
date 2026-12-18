@@ -1,0 +1,12 @@
+# HiveLAN 蜂王。安装时补入本机入口的完整路径。
+host_executable(name = "hive", paths = ["/@HIVE_ENTRY@/hive"])
+prefix_rule(
+    pattern = [["hive", "/@HIVE_ENTRY@/hive"], [
+        "init", "token", "invite", "add", "login", "list", "status",
+        "send", "tasks", "show", "more", "fetch", "remove", "update",
+    ]],
+    decision = "allow",
+    justification = "允许蜂王联系自己的工蜂和 Tailscale。",
+    match = ["hive list", "hive send auto test"],
+    not_match = ["hive _worker", "hive unknown", "ssh hive-a"],
+)
