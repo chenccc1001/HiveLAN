@@ -1,0 +1,179 @@
+#!/bin/bash
+set -u
+umask 077
+fail() { printf '失败：%s\n' "$*" >&2; exit 1; }
+contains() { grep -Fq -- "$2" "$1" || fail "缺少 $2"; }
+absent() { if grep -Fq -- "$2" "$1"; then fail "出现了不该有的内容"; fi; }
+mode() { [ "$(stat -f %Lp "$1")" = "$2" ] || fail "权限不对 $1"; }
+
+root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+export FIXTURE="$tmp" HOME="$tmp/main" HIVE_HOME="$tmp/main/hive home"
+export HIVE_SSH_SHIM="$tmp/bin/shim" PATH="$tmp/bin:$PATH"
+export HIVE_RAW_BASE='https://example.invalid/src/' HIVE_RELEASE_BASE='https://example.invalid/dl' HIVE_TS_VERSION='1.2.3'
+mkdir -p "$tmp/bin" "$tmp/app/bin" "$tmp/app/lib" "$HOME" || exit 1
+cp "$root/bin/hive" "$tmp/app/bin/" && cp "$root/VERSION" "$tmp/app/" &&
+    cp "$root/lib/common.sh" "$root/lib/enroll.sh" "$tmp/app/lib/" || exit 1
+ln -s ../app/bin/hive "$tmp/bin/hive" || exit 1
+cat >"$tmp/app/lib/agents.sh" <<'SH'
+agents_install() { hive_ssh "$1" 'test -x "$HOME/.hive/bin/hive" && touch "$HOME/installed"'; }
+agents_status() { hive_ssh "$1" 'test -f "$HOME/installed" && echo 已登录'; }
+worker_main() { printf '%s\n' "$PATH" "$@"; }
+SH
+cat >"$tmp/bin/curl" <<'SH'
+#!/bin/bash
+set -u
+case $* in *fake-api-*) exit 2 ;; esac
+[ "$1" = -q ] || exit 3
+case $* in *"--config -"*) ;; *) exit 4 ;; esac
+[ "$(cat)" = 'user = "fake-api-ok:"' ] || exit 5
+case ${!#} in
+    */api/v2/tailnet/-/devices) echo '{"devices":[]}' ;;
+    */api/v2/tailnet/-/keys)
+        case $* in *'-X POST'*) ;; *) exit 6 ;; esac
+        while [ "$#" -gt 1 ]; do
+            if [ "$1" = --data ]; then printf '%s' "$2" >"$FIXTURE/body"; break; fi
+            shift
+        done
+        echo '{"key":"fake-join-key"}' ;;
+    *) exit 7 ;;
+esac
+SH
+cat >"$tmp/bin/tailscale" <<'SH'
+#!/bin/bash
+set -u
+[ "$*" = 'status --json' ] || exit 1
+if [ -e "$FIXTURE/duplicate" ]; then
+    echo '{"Peer":{"one":{"HostName":"hive-a--61","TailscaleIPs":["hive-a"],"Online":true},"two":{"HostName":"hive-a--62","TailscaleIPs":["hive-b"],"Online":true}}}'
+    exit 0
+fi
+cat <<'JSON'
+{
+  "Self":{"HostName":"hive-a--61","Online":true,"TailscaleIPs":["hive-self"]},
+  "Peer":{
+    "nodekey:old":{"HostName":"hive-a--61","Online":false,"TailscaleIPs":["hive-old"]},
+    "nodekey:a":{"HostName":"hive-a--776f726b65722d61","Online":true,"TailscaleIPs":["100.x.y.z"]},
+    "nodekey:b":{"HostName":"hive-b--776f726b65722d62","Online":true,"TailscaleIPs":["hive-b"]}
+  }
+}
+JSON
+SH
+cat >"$HIVE_SSH_SHIM" <<'SH'
+#!/bin/bash
+set -u
+[ "$#" = 2 ] || exit 1
+case $1 in a|b) ;; *) exit 1 ;; esac
+export HOME="$FIXTURE/$1"
+unset HIVE_HOME HIVE_SSH_SHIM
+[ ! -f "$HOME/offline" ] || exit 255
+cd "$HOME" || exit 1
+exec /bin/zsh -f -c "$2"
+SH
+chmod +x "$tmp/bin/"* || exit 1
+
+hive help >"$tmp/help" && contains "$tmp/help" 'hive <命令>' || fail "帮助"
+hive init || fail "初始化"
+mode "$HIVE_HOME" 700
+for key in queen swarm; do
+    path="$HIVE_HOME/keys/${key}_ed25519"
+    mode "$path" 600
+    contains "$path.pub" " hive-$key"
+    ssh-keygen -y -P '' -f "$path" >/dev/null || fail "无口令钥匙"
+    cp "$path" "$tmp/$key" || exit 1
+done
+unset HIVE_RAW_BASE HIVE_RELEASE_BASE HIVE_TS_VERSION
+hive init || fail "重复初始化"
+HIVE_TS_VERSION=1.2.4 hive init || fail "更新发布参数"
+for key in queen swarm; do
+    cmp "$tmp/$key" "$HIVE_HOME/keys/${key}_ed25519" || fail "意外更换钥匙"
+done
+[ ! -e "$HOME/.ssh" ] || fail "蜂王不应开放 SSH"
+hive list >"$tmp/list" && contains "$tmp/list" '还没有工蜂' || fail "空列表"
+printf '%s\n' fake-api-ok | hive token - >"$tmp/log" 2>&1 || fail "验证令牌"
+token="$HIVE_HOME/secrets/tailscale_api_token"
+mode "$token" 600
+if hive token fake-api-wrong >>"$tmp/log" 2>&1; then fail "接受错误令牌"; fi
+[ "$(cat "$token")" = fake-api-ok ] || fail "旧令牌丢失"
+absent "$tmp/log" fake-api-
+hive invite a >"$tmp/invite" 2>&1 || fail "一次性邀请"
+absent "$tmp/invite" fake-api-
+contains "$tmp/invite" '/src/hive/join.sh'
+contains "$tmp/invite" "--name a --queen-key '$(cat "$HIVE_HOME/keys/queen_ed25519.pub")'"
+contains "$tmp/invite" "--authkey 'fake-join-key' --ts-version '1.2.4' --release-base 'https://example.invalid/dl'"
+for path in "$HIVE_HOME"/secrets/*; do [ "$path" = "$token" ] || fail "留下临时凭据"; done
+source "$root/lib/common.sh" || exit 1
+for field in reusable:false ephemeral:false preauthorized:true; do
+    [ "$(json_get "$tmp/body" "capabilities.devices.create.${field%:*}")" = "${field#*:}" ] || fail "入网钥匙参数"
+done
+[ "$(json_get "$tmp/body" expirySeconds)" = 3600 ] || fail "有效期"
+say "通过：初始化、重复运行、令牌验证和一次性邀请"
+
+for name in a b; do
+    mkdir -p "$tmp/$name/.ssh" "$tmp/$name/hive/repos" || exit 1
+    printf '%s\n' 'ssh-ed25519 placeholder keep-me' >"$tmp/$name/.ssh/authorized_keys"
+    cat "$HIVE_HOME/keys/queen_ed25519.pub" >>"$tmp/$name/.ssh/authorized_keys" || exit 1
+done
+touch "$tmp/duplicate"
+if hive add a >"$tmp/log" 2>&1; then fail "同名设备"; fi
+contains "$tmp/log" '多台'
+mv "$tmp/duplicate" "$tmp/a/offline" || exit 1
+if hive add a >"$tmp/log" 2>&1; then fail "离线却加入成功"; fi
+[ ! -e "$HIVE_HOME/workers/a.conf" ] && [ ! -s "$HIVE_HOME/ssh_config" ] || fail "首次连接失败没有撤回"
+mv "$tmp/a/offline" "$tmp/online" || exit 1
+hive add a && hive add a && hive add b || fail "认领和重试"
+contains "$HIVE_HOME/workers/a.conf" 'USER=worker-a'
+contains "$HIVE_HOME/workers/a.conf" 'HOST=100.x.y.z'
+contains "$HIVE_HOME/workers/a.conf" 'OS=darwin'
+contains "$HIVE_HOME/ssh_config" 'ConnectTimeout 10'
+contains "$HIVE_HOME/ssh_config" queen_ed25519
+absent "$HIVE_HOME/ssh_config" swarm_ed25519
+# -G 只解析独立配置，绝不发起连接。
+/usr/bin/ssh -G -F "$HIVE_HOME/ssh_config" hive-a true >"$tmp/ssh-effective" || fail "解析蜂王 SSH 配置"
+contains "$tmp/ssh-effective" 'user worker-a'
+contains "$tmp/ssh-effective" "identityfile $HIVE_HOME/keys/queen_ed25519"
+for name in a b; do
+    remote="$tmp/$name/.hive"
+    mode "$remote" 700
+    mode "$remote/keys/swarm_ed25519" 600
+    cmp "$remote/keys/swarm_ed25519" "$tmp/swarm" || fail "蜂群私钥"
+    [ ! -e "$remote/keys/queen_ed25519" ] && [ ! -e "$remote/secrets" ] || fail "多传了秘密"
+    [ "$(cat "$remote/role")" = worker ] || fail "工蜂角色"
+    absent "$remote/ssh_config" "Host hive-$name"
+    absent "$remote/ssh_config" queen
+    contains "$remote/ssh_config" swarm_ed25519
+    keys="$tmp/$name/.ssh/authorized_keys"
+    [ "$(grep -c ' hive-swarm$' "$keys")" = 1 ] || fail "蜂群钥匙重复"
+    contains "$keys" ' hive-queen'
+    contains "$keys" 'keep-me'
+    HOME="$tmp/$name" "$remote/bin/hive" _worker test >"$tmp/worker" || fail "工蜂入口"
+    contains "$tmp/worker" "$tmp/$name/.local/bin:/opt/homebrew/bin:/usr/local/bin"
+    contains "$tmp/worker" test
+done
+contains "$tmp/a/.hive/ssh_config" 'Host hive-b'
+contains "$tmp/b/.hive/ssh_config" 'Host hive-a'
+mkdir -p "$tmp/a/.hive/tasks/t260101-123456-0af9" || exit 1
+echo running >"$tmp/a/.hive/tasks/t260101-123456-0af9/status"
+hive list >"$tmp/list" && contains "$tmp/list" '已登录' || fail "登录状态"
+hive status a >"$tmp/status" && contains "$tmp/status" t260101-123456-0af9 || fail "任务状态"
+echo new >"$tmp/app/VERSION"
+hive update || fail "更新"
+for name in a b; do cmp "$tmp/app/VERSION" "$tmp/$name/.hive/VERSION" || fail "版本"; done
+say "通过：查找设备、连接失败撤回、重复认领、互联、状态和更新"
+
+hive remove a || fail "移除"
+[ ! -d "$tmp/a/.hive" ] && [ -d "$tmp/a/hive/repos" ] || fail "移除范围"
+[ ! -s "$tmp/b/.hive/ssh_config" ] || fail "没有刷新剩余工蜂"
+keys="$tmp/a/.ssh/authorized_keys"
+absent "$keys" hive-
+contains "$keys" keep-me
+grep -q ' hive-swarm$' "$keys".hive-bak-* || fail "移除前备份"
+touch "$tmp/b/offline"
+hive list >"$tmp/list" && contains "$tmp/list" '离线' || fail "离线状态"
+if hive remove b >"$tmp/log" 2>&1; then fail "离线误删"; fi
+[ -f "$HIVE_HOME/workers/b.conf" ] || fail "离线没有保留记录"
+hive remove b --force >"$tmp/log" 2>&1 || fail "强制移除"
+contains "$tmp/log" '蜂群钥匙'
+[ ! -f "$HIVE_HOME/workers/b.conf" ] && [ ! -s "$HIVE_HOME/ssh_config" ] &&
+    [ -f "$tmp/b/.hive/role" ] && [ ! -e "$HOME/.ssh" ] || fail "强制移除范围"
+say "通过：备份、移除、保留项目、离线和强制本地移除"
