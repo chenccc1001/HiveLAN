@@ -23,7 +23,10 @@ description: 在主力机安装 HiveLAN，接入和管理其他电脑，在 Orca
 
 ## 在 Orca 连上工蜂
 
-以下 `orca` 代表主力机本机的 Orca 命令。先查 `orca host list --json` 和 `orca environment list --json`，按名称找候选，记下已有 SSH 行的 id。列表不提供用户名和地址，不能凭名称或隧道地址认定目标。
+以下 `orca` 代表主力机本机的 Orca 命令。
+按随包 orca-cli 的入口规则，Mac 上所有 `orca` 示例优先用本会话的 `"$ORCA_CLI_COMMAND"`，未设置才用 `command -v orca` 查找。执行时用查到的完整路径，找不到就停。
+
+先查 `orca host list --json` 和 `orca environment list --json`，按名称找候选，记下已有 SSH 行的 id。列表不提供用户名和地址，不能凭名称或隧道地址认定目标。
 
 1. 读取 `orca skills get orca-computer-use`，在本机按指南依次查 `orca computer permissions --json`、`orca computer capabilities --json`、`orca computer list-apps --json`。缺权限时一次引导一项，请用户在系统设置为 Orca Computer Use 打开“辅助功能”或“屏幕录制”。本人决定授权，首次信任电脑也由用户确认。
 2. 只操作本机 Orca。每次先用 `orca computer get-app-state --environment local --app Orca --no-screenshot --json` 获取当前控件，再用 click 或 set-value，操作后重读核对。在设置 → SSH 中，已有候选或重试时只读打开编辑页，逐项比对刚获得的名称、用户名、地址和钥匙路径，核实唯一对应的 SSH 行后关闭编辑页并复用。未连接且不在连接中时点该行 Connect，已连接或连接中就不要重复点。重名无法区分或资料不符就停，不覆盖。确实不存在才点 Add host。按三项填 Label（工蜂 a）、Host or alias（短用户名@组网地址，移焦后核对拆分结果）、Identity file（蜂王钥匙文件绝对路径）。只填路径，不打开文件。其余默认。回读表单核对全部四项，点 Add host 保存，再点 Connect。
