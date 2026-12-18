@@ -2,7 +2,7 @@
 
 左：好几台电脑一起用 —— 三个挨着的蜂巢格，各有一只工蜂和一个 AI 气泡。
 中：闲置电脑别吃灰 —— 落灰的笔记本上睡着一只蜜蜂，循环里醒来，屏幕里的蜂蜜升起（开始干活）。
-右：主力电脑不发烫 —— 笔记本里是平静的蜂王，任务气泡顺着虚线飞到工蜂格子里。
+右：给主力电脑减负 —— 笔记本里是平静的蜂王，任务气泡顺着虚线飞到工蜂格子里。
 动画 10 秒一循环；减少动态效果时停在"醒着、蜂蜜满、气泡已送到"的画面。
 """
 from hive_art import (FONT, NAVY, GREY, MUTED, LINE, INK, REDUCE, defs, board, card,
@@ -11,7 +11,7 @@ from hive_art import (FONT, NAVY, GREY, MUTED, LINE, INK, REDUCE, defs, board, c
 W, H = 1200, 400
 CW, CH, CY = 360, 340, 30
 XS = [36, 420, 804]
-LABELS = ["好几台电脑一起用", "闲置电脑别吃灰", "主力电脑不发烫"]
+LABELS = ["好几台电脑一起用", "闲置电脑别吃灰", "给主力电脑减负"]
 
 SLEEPY = ('<g transform="translate(-33 -34) scale(1.38)"><use href="#hl-wings"/><use href="#hl-feelers"/>'
           '<use href="#hl-body"/><path class="eyeC" fill="none" stroke-width="1.6" d="M34.6 27.6q3.4 2.6 6.8 0"/>'
@@ -97,7 +97,7 @@ def build():
                   "三张小卡。第一张：三个挨着的蜂巢格，每格一只蜜蜂，头顶分别是 Codex、Claude、Antigravity 的图标，"
                   "标签“好几台电脑一起用”。第二张：一台落灰的笔记本里睡着一只蜜蜂，它醒来后屏幕里的蜂蜜升起、开始干活，"
                   "标签“闲置电脑别吃灰”。第三张：笔记本里是平静的蜂王，任务气泡顺着虚线飞到另一台电脑的工蜂那里，"
-                  "标签“主力电脑不发烫”。",
+                  "标签“给主力电脑减负”。",
                   "\n".join(parts), css="\n".join(css), defs_xml=defs())
     write("who-for.svg", svg)
 

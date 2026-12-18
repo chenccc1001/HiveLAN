@@ -135,11 +135,12 @@ def build():
         ty = LY + FS * .36
         t = f'font-family="{FONT}" font-size="{FS}"'
         if i > 1:
-            parts.append(f'<g class="s{i}u"><circle cx="{ccx:g}" cy="{LY}" r="{r-1}" fill="none" stroke="{RING}" stroke-width="2.5"/>'
-                         f'<text x="{ccx:g}" y="{LY+9}" text-anchor="middle" font-family="{FONT}" font-size="26" fill="{MUTED}">{i}</text>'
-                         f'<text x="{tx_:g}" y="{ty:g}" {t} fill="{MUTED}">{label}</text></g>')
+            # 还没轮到：灰蓝色（#5b6275）整组淡到 .7，比原来的浅米灰对比更足
+            parts.append(f'<g class="s{i}u"><g opacity=".7"><circle cx="{ccx:g}" cy="{LY}" r="{r-1}" fill="none" stroke="{GREY}" stroke-width="2.5"/>'
+                         f'<text x="{ccx:g}" y="{LY+10}" text-anchor="middle" font-family="{FONT}" font-size="28" fill="{GREY}">{i}</text>'
+                         f'<text x="{tx_:g}" y="{ty:g}" {t} fill="{GREY}">{label}</text></g></g>')
         parts.append(f'<g class="s{i}c"><circle cx="{ccx:g}" cy="{LY}" r="{r}" fill="{NAVY}"/>'
-                     f'<text x="{ccx:g}" y="{LY+9}" text-anchor="middle" font-family="{FONT}" font-size="26" font-weight="600" fill="#fffbf6">{i}</text>'
+                     f'<text x="{ccx:g}" y="{LY+10}" text-anchor="middle" font-family="{FONT}" font-size="28" font-weight="600" fill="#fffbf6">{i}</text>'
                      f'<text x="{tx_:g}" y="{ty:g}" {t} font-weight="600" fill="{NAVY}">{label}</text></g>')
         parts.append(f'<g class="s{i}d">{check(ccx, LY, r, sw=4.2)}'
                      f'<text x="{tx_:g}" y="{ty:g}" {t} font-weight="600" fill="{GREY}">{label}</text></g>')
