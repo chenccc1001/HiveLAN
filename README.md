@@ -25,6 +25,10 @@
   <b><a href="#start">马上开始</a></b>&nbsp;·&nbsp;<b><a href="#add">加一台电脑</a></b>&nbsp;·&nbsp;<b><a href="#use">怎么用</a></b>&nbsp;·&nbsp;<b><a href="#safety">安全吗</a></b>&nbsp;·&nbsp;<b><a href="#faq">常见问题</a></b>
 </p>
 
+> **内测中：HiveLAN v3「连接蜂巢」**——新版在 [`hive/`](hive/README.md)，安装和用法看 [hive/README.md](hive/README.md)。本页下面是旧版说明，待更新。
+
+<p align="center"><img src="docs/assets/connect-hive-animated.svg" alt="连接蜂巢：散落的电脑拼成一个蜂巢" width="100%" /></p>
+
 ---
 
 ## 一句话，让另一台电脑替你干活
