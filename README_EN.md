@@ -3,89 +3,163 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/wordmark-dark.svg?v=1" />
     <img src="docs/assets/wordmark-light.svg?v=1" width="360" alt="HiveLAN" />
-  </picture><br />
-  <strong>One chat for all your Macs</strong><br />
-  <a href="#start"><b>Connect a Mac</b></a> · <a href="#everyday-tasks">Examples</a> · <a href="README.md">中文</a>
+  </picture>
 </p>
 
+<h3 align="center">One chat for all your Macs</h3>
+
+<p align="center"><sub>Under the hood: Tailscale + SSH bring your other Mac into Orca, and Codex on your main Mac sends it work.</sub></p>
+
+<div align="center">
+
+**[<kbd> <br> &nbsp; Connect a Mac &nbsp; <br> </kbd>](#start)** &nbsp; **[<kbd> <br> &nbsp; See what it does &nbsp; <br> </kbd>](#everyday-tasks)** &nbsp; <sub>[中文](README.md)</sub>
+
+</div>
+
 <p align="center">
-  <a href="https://github.com/chenccc1001/HiveLAN/releases"><img alt="Beta release" src="https://img.shields.io/github/v/release/chenccc1001/HiveLAN?filter=hive-*&label=beta&color=eda94a&style=flat-square" /></a>
-  <img alt="macOS" src="https://img.shields.io/badge/macOS-1d2233?style=flat-square&logo=apple&logoColor=white" />
-  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-1d2233?style=flat-square" /></a>
+  <a href="https://github.com/chenccc1001/HiveLAN/releases"><img alt="Beta release" src="https://img.shields.io/github/v/release/chenccc1001/HiveLAN?filter=hive-*&label=beta&labelColor=1d2233&color=eda94a&style=flat-square" /></a>
+  <img alt="Platform: macOS" src="https://img.shields.io/badge/platform-macOS-f3e6cc?labelColor=1d2233&style=flat-square&logo=apple&logoColor=white" />
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-f3e6cc?labelColor=1d2233&style=flat-square" /></a>
 </p>
+
+<br>
 
 ## Who is it for?
 
-HiveLAN works only with Codex on macOS. Other AI icons are illustrative.
-
 <p align="center">
-  <img src="docs/assets/who-for.svg?v=2" width="100%" alt="Split work across Macs, give an idle laptop a job, or take some load off your main Mac." />
+  <img src="docs/assets/who-for.svg?v=2" width="100%" alt="Split work across Macs, give an idle laptop a job, or take some load off your main Mac." /><br />
+  <sub>HiveLAN works only with Codex on macOS for now. Other AI icons in the picture are illustrative.</sub>
 </p>
 
-- **Several Macs?** Split the work and get results in one chat.
-- **A spare Mac?** Have it run tests and report failures.
-- **Short on disk space?** Process large files on another Mac and keep the output there.
+- **Several Macs, one team**: Split the work across your Macs and get every result back in one chat.
+- **Put an idle Mac to work**: Have an old Mac run the tests and report only the failures.
+- **Lighten your main Mac**: Hand large files to another Mac and keep the output there.
 
-Codex on your main Mac is the **queen**. It assigns tasks and checks results. Codex on each other Mac is a **worker** that reports back.
+Codex on your main Mac is the **queen**. It hands out tasks and checks results. Codex on each other Mac is a **worker** that reports back when it's done.
+
+<br>
 
 ## Start
 
-Setup prompts and illustrations are in Chinese. The steps below translate the buttons and messages you’ll see.
-
-- **Both Macs** need to stay awake and online.
-- **On the other Mac**, sign in as an administrator and check that you can reach OpenAI. If Tailscale is already installed, setup will stop, so tell Codex on your main Mac before pasting anything.
-- **On your main Mac**, install [Tailscale](https://tailscale.com/download/mac), sign in and connect. Move the latest [Orca](https://github.com/stablyai/orca) to Applications and open it there.
-
-> **Only connect Macs you control and trust.** Setup turns on Remote Login so your main Mac can control the other Mac. AI can read and change files there without asking each time. [Permissions](docs/03-安全待办.md)
+> [!NOTE]
+> Beta. Setup and connection have been tested in a simulated environment; the full process on two real Macs is still untested. If you get stuck, tell Codex on your main Mac first, or [report an issue](https://github.com/chenccc1001/HiveLAN/issues). Setup prompts and illustrations are in Chinese; the steps below translate what you'll see.
 
 <p align="center">
   <img src="docs/assets/start-steps.svg?v=3" width="100%" alt="Send a message on your main Mac, paste the invitation on the other Mac, then return to watch the first task." />
 </p>
 
+Three steps: send a message on your main Mac, paste one line on the other Mac, then come back to watch the first task.
+
+**Before you start:**
+
+- [ ] **Main Mac**: Install [Tailscale](https://tailscale.com/download/mac), sign in and connect. It's free for personal use and lets your Macs find each other, even behind different routers. The other Mac doesn't need it installed by hand.
+- [ ] **Main Mac**: Move the latest [Orca](https://github.com/stablyai/orca) to Applications and open it from there. It's a free, open-source desktop app that runs several AI chats in one window.
+- [ ] **Other Mac**: Sign in as an administrator, and make sure it can reach OpenAI.
+- [ ] **Both Macs**: Stay online and awake. Don't let them sleep.
+
+> [!IMPORTANT]
+> **Only connect Macs you control and trust.** Setup turns on Remote Login on the other Mac so your main Mac can control it. AI may read and change files there without asking each time. [What the other Mac opens up](hive/README.md)
+
 ### 1. Send a message on your main Mac
 
-Open a local Codex chat in Orca. Copy the message below using the button at the top right and send it in the chat.
+Open a local Codex chat in Orca.
+
+**Copy this message and send it to Codex on your main Mac:**
 
 ```text
 Install HiveLAN, connect one computer, then walk me through a practice run: https://github.com/chenccc1001/HiveLAN
 ```
 
-Stay at your main Mac to review the prompts. If asked for a Tailscale management key, paste it only into the dialog. Keep it out of chat.
+Codex asks you to approve a few actions, then opens an invitation dialog. Click 「复制邀请」 (Copy invitation) and go to the other Mac. The invitation works once, expires in an hour, and is not for sharing.
 
-Click 「复制邀请」 (Copy invitation). The invitation works once and expires one hour after it was first created. Keep it private.
+**You're on track when you see the 「复制邀请」 dialog.**
+
+<details>
+<summary>The chat says 「主力机需要一把管理钥匙」 (your main Mac needs a management key)</summary>
+
+This only appears when your main Mac has no working key. Open the [Tailscale keys page](https://login.tailscale.com/admin/settings/keys), find “API access tokens” and click “Generate access token”. Paste the key only into the dialog on your main Mac. Keep it out of chat.
+
+</details>
 
 ### 2. Paste one line on the other Mac
 
-Press ⌘ + Space and open Terminal. Paste the invitation with ⌘ + V and press Return. If nothing appears, privately transfer the full invitation line from the chat on your main Mac.
+On the other Mac, press <kbd>⌘</kbd> + <kbd>Space</kbd> and open Terminal. Paste the invitation with <kbd>⌘</kbd> + <kbd>V</kbd>, then press <kbd>Return</kbd>. Enter this Mac's login password when asked, then check progress on your main Mac.
 
-If prompted, enter this Mac’s login password and press Return. Nothing appears as you type. If asked to enable 「远程登录」 (Remote Login), open System Settings → General → Sharing, enable it and allow your account under ⓘ. Return to Terminal and press Return.
+**You're on track when you see 「准备好了」 (Ready).**
 
-When you see 「准备好了」 (Ready), check progress on your main Mac. Reply 「继续」 (Continue) in the original chat only if it says 「我先暂停等候」 (I’ve paused waiting).
+<details>
+<summary><kbd>⌘</kbd> + <kbd>V</kbd> pastes nothing</summary>
+
+If the two Macs can't share a clipboard, the chat on your main Mac also shows the full invitation line. Privately transfer that whole line to this Mac and paste it into Terminal.
+
+</details>
+
+<details>
+<summary>Nothing appears as you type the password</summary>
+
+That's normal. Type it anyway and press <kbd>Return</kbd>. A wrong password shows 「密码不对，请再试一次。」 (Wrong password, try again.)
+
+</details>
+
+<details>
+<summary>Terminal asks you to turn on 「远程登录」 (Remote Login)</summary>
+
+Open System Settings → General → Sharing and turn on Remote Login. Click the ⓘ next to it and allow your current account. Go back to the same Terminal window and press <kbd>Return</kbd>.
+
+</details>
+
+<details>
+<summary>Terminal says 「这台电脑已装了 Tailscale」 (Tailscale is already installed)</summary>
+
+Setup stops here and won't install anything further. Go back to your main Mac and tell Codex.
+
+</details>
+
+<details>
+<summary>The chat on your main Mac says 「我先暂停等候」 (I've paused waiting)</summary>
+
+Wait until Terminal on the other Mac shows 「准备好了」, then reply 「继续」 (Continue) in the original chat. If you don't see this message, there's no need to reply. Codex keeps waiting on its own.
+
+</details>
 
 ### 3. Watch the first task start
 
-Return to your main Mac. **Only if asked to sign in**, follow these steps.
+Back on your main Mac, confirm Orca's permissions and the first connection when prompted. Codex opens a new chat called 「main-蜂王」 and starts a practice task automatically: the worker looks at a practice folder and reports the filenames inside. The practice uses the Codex allowance on the worker Mac.
 
-1. In [ChatGPT security settings](https://chatgpt.com/settings/security), turn on 「设备代码登录」 (device code login) under 「应用安全」 (app security). Skip this if it’s already on.
-2. Click 「获取验证码」 (Get code), then 「复制并打开授权页」 (Copy and open authorization page). Paste the code into the page. Confirm only your own sign-in.
+**You're on track when you see 「第一次派活成功」 (First task successful).**
 
-Review Orca’s permissions and confirm the first connection. The new 「main-蜂王」 chat starts the practice task automatically using the worker’s Codex allowance. The worker lists filenames only. The queen reports **「第一次派活成功」 (First task successful)** only if the filename matches the example card’s name exactly.
+<details>
+<summary>Your main Mac shows 「登录工蜂 Codex」 (Sign in to worker Codex)</summary>
+
+This only appears if the other Mac isn't signed in to Codex yet.
+
+1. In [ChatGPT security settings](https://chatgpt.com/settings/security), turn on 「设备代码登录」 (device code login) under 「应用安全」 (app security). Skip this if it's already on.
+2. In the dialog, click 「获取验证码」 (Get code), then 「复制并打开授权页」 (Copy and open authorization page). Paste the code on the page with <kbd>⌘</kbd> + <kbd>V</kbd>. Confirm only a sign-in you started yourself.
+
+</details>
+
+<br>
 
 ## Everyday tasks
 
 <p align="center">
-  <img src="docs/assets/chat-demo.svg?v=3" width="100%" alt="In main-蜂王, the queen checks the card name sent back by the worker. You can now give the next task in the same chat." />
+  <img src="docs/assets/chat-demo.svg?v=3" width="100%" alt="In main-蜂王, the queen checks the card name sent back by the worker. You can now give the next task in the same chat." /><br />
+  <sub>Illustration. The real conversation happens in the 「main-蜂王」 chat in Orca.</sub>
 </p>
 
-**Project files don’t sync automatically.** Before running tests or checking a guide, make sure the worker Mac has your project files and tools.
+**Project files don't sync automatically.** Before running tests or checking a guide, make sure the worker Mac has your project files and tools.
 
-Try these in 「main-蜂王」. Replace “a” with your worker’s name.
+Replace “a” below with your worker's name.
 
-- “Ask worker a to use two assistants. Have one report the practice folder’s name and the other count its files.”
-- “Run the project tests on worker a and list only the failures.”
-- “Have two assistants on worker a check the guide for typos and confusing passages.”
+| Say in 「main-蜂王」 | What happens |
+|---|---|
+| “Ask worker a to split this two ways: one tells me the practice folder's name, the other counts its files.” | Worker a runs two Codex sessions at once, one job each. The queen checks both results and tells you together. |
+| “Run the project tests on worker a and tell me only what failed.” | The tests run on worker a's Mac. The queen passes on only the failures. |
+| “Have worker a check the guide two ways at once: one looks for typos, the other for confusing passages.” | Both read the same guide at the same time. The queen combines their notes for you. |
 
-You can specify the model and reasoning effort. To add a Mac, say “Connect another Mac.”
+You can specify the model and how hard it should think. To add a Mac, say “Connect another Mac.”
+
+<br>
 
 ## FAQ
 
@@ -99,14 +173,14 @@ No. HiveLAN is free. Workers use the Codex account signed in on their Mac. Macs 
 <details>
 <summary><b>What if I get stuck?</b></summary>
 
-Tell Codex on your main Mac which Mac and step you’re on. For example, “I’m stuck enabling Remote Login on the other Mac.” Hide passwords, keys, invitations, codes and personal details before [reporting an issue](https://github.com/chenccc1001/HiveLAN/issues).
+Tell Codex on your main Mac which Mac and step you're on. For example, “I'm stuck enabling Remote Login on the other Mac.” Hide passwords, keys, invitations, codes and personal details before [reporting an issue](https://github.com/chenccc1001/HiveLAN/issues).
 
 </details>
 
 <details>
 <summary><b>How do I remove a Mac?</b></summary>
 
-Once tasks finish, say “Remove worker a” using your worker’s name. Your files stay in place. Remove the device entries in Orca and Tailscale separately.
+Once tasks finish, say “Remove worker a” using your worker's name. Your files stay in place. Remove the device entries in Orca and Tailscale separately.
 
 </details>
 
@@ -116,4 +190,4 @@ Once tasks finish, say “Remove worker a” using your worker’s name. Your fi
 
 > For AI assistants: read [hive/SKILL.md](hive/SKILL.md) first and follow it from installation through opening the practice chat.
 
-<sub>Beta. The full process on two physical Macs is still untested. HiveLAN is independent of the products mentioned. Icons belong to their owners. <a href="LICENSE">MIT license</a>.</sub>
+<sub>HiveLAN is independent of the products mentioned. Icons belong to their owners. <a href="LICENSE">MIT license</a>.</sub>
