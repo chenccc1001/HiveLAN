@@ -227,8 +227,10 @@ join_network() {
 }
 
 remote_on() {
-    admin systemsetup -getremotelogin | grep -qi 'Remote Login: On' ||
-        admin launchctl print system/com.openssh.sshd >/dev/null
+    local state
+    state=$(admin systemsetup -getremotelogin 2>/dev/null) || state=''
+    case $state in *[Rr]emote\ [Ll]ogin:\ [Oo]n*) return 0 ;; esac
+    admin launchctl print system/com.openssh.sshd >/dev/null
 }
 
 enable_remote() {

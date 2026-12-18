@@ -173,7 +173,7 @@ done
 agents_install a || exit 1
 expect "$before" "$(cat "$HOME/downloads")"
 [ ! -e "$WORKER/downloads" ] || fail "工蜂发起下载"
-cmd_progress a | grep -q '文件已传完' || fail "没有传输进度"
+case $(cmd_progress a) in *文件已传完*) ;; *) fail "没有传输进度" ;; esac
 expect not_logged_in "$(agents_status a)"
 echo "通过：预检、双架构、坏包换源、保护旧文件、回执、断点续传、补装和缓存"
 
