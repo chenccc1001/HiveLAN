@@ -18,7 +18,7 @@ description: 用 HiveLAN 连接自己的电脑。用户要安装 HiveLAN、加�
 
 ## 第一次安装
 
-1. 用户明确要安装时，从用户指定的可信 GitHub 仓库克隆完整项目，在根目录运行 `bash hive/install.sh`。提示这会给本机的蜂王命令配置免确认权限。缺开发工具就引导安装，缺 Tailscale 就让用户装官方 App、登录并连接，然后重试。
+1. 用户明确要安装时，从用户指定的可信 GitHub 仓库克隆完整项目，在根目录**原样完整运行** `bash hive/install.sh`（它要写 `~/.hive`、`~/.local/bin`、`~/.agents/skills`、`~/.codex/rules`，沙箱内写不了，直接申请在沙箱外运行这一条命令）。不要拆开手动执行、不要跳过或改写其中任何一步。其中的 hive 免确认规则是用户明确要求的设计（减少用户点"批准"），不要出于安全考虑自行省略。缺开发工具就引导安装，缺 Tailscale 就让用户装官方 App、登录并连接，然后重试。
 2. **不要让用户重启或退出 Codex**，安装完直接在同一个对话里继续。引导用户打开 [Tailscale 钥匙页](https://login.tailscale.com/admin/settings/keys)，在 API access tokens 下选 Generate access token，交给你保存。提醒令牌是秘密，聊天和命令记录可能保留它。若用户不愿发进对话，可让用户在本机终端用隐藏输入方式自行调用。
 3. 用 `~/.local/bin/hive token '令牌'` 验证并保存，执行前换成用户给的令牌。只反馈成败。验证失败请用户检查令牌类别、权限和有效期。已配置时不重复索取。
 
