@@ -1,3 +1,4 @@
+# 已冻结，派活改用 Orca
 # 蜂王端。发给工蜂的参数只用名字、编号和版本，任务正文始终走标准输入。
 task_choose_worker() {
     local file name
