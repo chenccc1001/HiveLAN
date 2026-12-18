@@ -1,0 +1,89 @@
+#!/bin/bash
+# 同一个替身按命令名分发。未知请求一律失败，绝不转发给真实服务。
+set -u
+cmd=${0##*/}
+case $cmd in
+    ssh-shim)
+        [[ $# == 2 && $1 == [ab] ]] || exit 255
+        export HOME="$LAB/$1/home"
+        export CODEX_HOME="$HOME/.codex" PATH="$HOME/.local/bin:$LAB/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        unset HIVE_SSH_SHIM HIVE_GIT_URL_PREFIX
+        cd "$HOME" || exit 255
+        exec /bin/zsh -f -c "$2" ;;
+    open)
+        [ "$*" = https://auth.openai.com/codex/device ] || exit 2
+        echo "$1" >"$LAB/browser" ;;
+    tailscale|Tailscale)
+        [ "$*" = 'status --json' ] || exit 2
+        touch "$LAB/status" || exit 1
+        printf '{"BackendState":"Running","Peer":{'
+        sep=
+        for name in a b; do
+            file="$LAB/$name/joined"
+            [ -s "$file" ] || continue
+            printf '%s"nodekey:%s":{"HostName":"%s","Online":true,"TailscaleIPs":["peer-%s"]}' \
+                "$sep" "$name" "$(cat "$file")" "$name"
+            sep=,
+        done
+        echo '}}' ;;
+    curl)
+        url=${!#}
+        case $url in
+            https://api.tailscale.com/api/v2/tailnet/-/*)
+                [[ $* == *'--config -'* && $(cat) == 'user = "fake-api:"' ]] || exit 2
+                case ${url##*/} in
+                    devices) echo '{"devices":[]}' ;;
+                    keys)
+                        [[ $* == *'-X POST'* ]] || exit 2
+                        prefix=tskey
+                        printf '%s-auth-XXXX-%s\n' "$prefix" "$INVITEE" >"$LAB/$INVITEE/key" || exit 1
+                        printf '{"key":"%s"}\n' "$(cat "$LAB/$INVITEE/key")" ;;
+                    *) exit 2 ;;
+                esac ;;
+            "https://raw.githubusercontent.com/hive-a/example/$REV/hive/join.sh")
+                git -C "$LAB/src" show "$REV:hive/join.sh" ;;
+            *)
+                while [[ $# -gt 2 && $1 != -o ]]; do shift; done
+                [[ $# == 3 && $1 == -o && $2 == "$LAB/"* ]] || exit 2
+                case $url in
+                    "$RELEASE/tailscale-$VERSION/"*)
+                        if [ ! -f "$LAB/dist/${url##*/}" ]; then
+                            echo "$url" >"$HIVE_JOIN_ROOT/missing"
+                            exit 22
+                        fi
+                        cp "$LAB/dist/${url##*/}" "$2" ;;
+                    "$RELEASE/"*)
+                        echo "$url" >"$HIVE_JOIN_ROOT/missing"
+                        exit 22 ;;
+                    https://api.github.com/repos/openai/codex/releases/latest)
+                        cp "$LAB/dist/codex.json" "$2" ;;
+                    "https://github.com/openai/codex/releases/download/rust-v1.2.3/$BIN.tar.gz")
+                        cp "$LAB/dist/$BIN.tar.gz" "$2" ;;
+                    *) exit 2 ;;
+                esac ;;
+        esac ;;
+    uname)
+        case $1 in
+            -s) echo Darwin ;;
+            -m) cat "$HOME/../arch" ;;
+            *) exit 2 ;;
+        esac ;;
+    id) echo "worker-${HIVE_JOIN_ROOT##*/}" ;;
+    xcode-select) [ "$*" = -p ] ;;
+    git) [ "$*" = --version ] ;;
+    sudo)
+        r=$HIVE_JOIN_ROOT
+        [[ $r == "$LAB"/[ab] ]] || exit 2
+        case "$*" in
+            -v|'-n -v'|'-n mkdir -p '*|'-n install -m 755 '*|'-n '*' install-system-daemon') : ;;
+            '-n systemsetup -getremotelogin') echo 'Remote Login: On' ;;
+            "-n $r/usr/local/bin/tailscale status --peers=false")
+                [ -s "$r/joined" ] || { echo 'Logged out.'; exit 1; }
+                echo "100.x.y.z $(cat "$r/joined") hive-a macOS -" ;;
+            "-n $r/usr/local/bin/tailscale up --auth-key=file:/dev/stdin --hostname="*)
+                cmp - "$r/key" && rm "$r/key" || exit 2
+                echo "${5#--hostname=}" >"$r/joined" ;;
+            *) exit 2 ;;
+        esac ;;
+    *) exit 2 ;;
+esac
