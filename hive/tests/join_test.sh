@@ -58,6 +58,7 @@ case $cmd in
         esac
         case "$mode" in
             bad) echo broken >"$2" ;;
+            slow) sleep 3; cp "$r/fixture/${3##*/}" "$2" ;;
             error) echo 'curl: error' >&2; exit 22 ;;
             ok) cp "$r/fixture/${3##*/}" "$2" ;;
         esac ;;
@@ -219,8 +220,24 @@ for mode in bad error; do
     MIRROR=$mode ORIGIN=$mode reject '连接程序没能完整下载' "${args[@]}"
     [[ $(grep -c '^curl ' "$log") == 2 ]] || fail '未尝试两个来源'
     if grep -Eq '^(install|tailscaled|systemsetup) ' "$log" || [[ -e $file ]]; then fail '下载失败后继续安装'; fi
+    absent "$tmp/out" '正在加入网络'
 done
 echo '通过：坏包或断网自动换源，两源都失败时不安装，不调用开发工具'
+
+reset_root
+# 只在临时副本缩短报时周期。慢下载也要在终端显示进度，且不能阻塞后续阶段。
+original=$script
+sed 's/repeat_every 15 download_status/repeat_every 1 download_status/' "$original" >"$tmp/slow.sh" || exit 1
+script=$tmp/slow.sh
+MIRROR=error ORIGIN=slow invoke "${args[@]}" || fail '长下载'
+script=$original
+awk '/^还在下载连接程序，已等 [0-9]+ 秒。$/ {
+    if (joined || $2 <= last) exit 1
+    last=$2; count++
+}
+/^正在加入网络/ {joined=1}
+END {if (count < 2 || !joined) exit 1}' "$tmp/out" || fail '换源后未持续报时或入网后仍在报时'
+echo '通过：长下载定时报时'
 
 reset_root
 touch "$r/service_error"
@@ -243,7 +260,10 @@ cat "$tmp/out"
 [[ $(cat "$r/joined") == hive-a--686976652d61 ]] || fail '设备名'
 [[ $(grep -cx 'tailscale status --json --peers=false' "$log") == 3 ]] || fail '应等到 Running'
 [[ $(awk '/^curl / {print $NF}' "$log") == "https://gh-proxy.com/$url" ]] || fail '首源成功时多余下载'
-if grep -q '远程登录' "$tmp/out"; then fail '自动成功时不该要求检查设置'; fi
+finish='准备好了。回主力电脑看进度就行，这个窗口可以关了。'
+printf '%s\n' '正在下载连接程序……' '正在加入网络……' '正在打开远程登录……' "$finish" >"$tmp/stages"
+grep -E '^(正在|准备好了)' "$tmp/out" | cmp "$tmp/stages" - || fail '进度顺序或收尾'
+absent "$tmp/out" '系统设置'
 [[ $(grep -cx 'sudo -v' "$log") == 1 && -f $r/remote ]] || fail '密码或远程登录'
 grep -q '^tailscaled install-system-daemon' "$log" || fail '安装服务'
 grep -q '^systemsetup -setremotelogin on' "$log" || fail '打开远程登录'
@@ -251,11 +271,12 @@ grep -q '^systemsetup -setremotelogin on' "$log" || fail '打开远程登录'
 printf '原有内容' | cmp - "$file".hive-bak-* || fail '备份'
 printf '原有内容\n%s\n' "$key" | cmp - "$file" || fail '保留内容和换行'
 invoke "${args[@]}" || fail '重复运行'
+absent "$tmp/out" '正在下载连接程序'
 if grep -Eq '^(curl|tailscaled|tailscale up|systemsetup -set|launchctl enable)' "$log"; then fail '重复执行'; fi
 [[ $(grep -Fxc "$key" "$file") == 1 ]] || fail '添加重复公钥'
 printf '原有内容' | cmp - "$file".hive-bak-* || fail '重复备份'
 /usr/bin/script -q /dev/null /bin/bash "$script" "${args[@]}" </dev/null >"$tmp/tty" 2>&1 || fail '终端演练'
-grep -Fq "这台电脑准备好了。请回到蜂王的对话，说‘好了’。" "$tmp/tty" || fail '终端中文收尾'
+grep -Fq "$finish" "$tmp/tty" || fail '终端中文收尾'
 if grep -Fq 'HIVE-JOIN-OK' "$tmp/tty"; then fail '终端泄露机器标记'; fi
 reset_root
 touch "$r/sudo_expired"
@@ -294,7 +315,7 @@ reset_root
 touch "$r/manual"
 invoke "${args[@]}" || fail '手动回退'
 grep -q '^open ' "$log" || fail '缺少手动回退'
-for hint in '系统设置 → 通用 → 共享' '打开“远程登录”' '允许当前账号登录' '按回车'; do
+for hint in '系统设置 → 通用 → 共享' '打开“远程登录”' '允许当前账号登录' '刚才粘贴邀请的“终端”窗口，按回车'; do
     grep -Fq "$hint" "$tmp/out" || fail "缺少提示 $hint"
 done
 rm "$r/remote" "$file"

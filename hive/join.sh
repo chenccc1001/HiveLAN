@@ -91,23 +91,33 @@ preflight() {
         die "这台电脑已装了 Tailscale，不能同时使用两种连接程序。请先回蜂王说明情况。"
 }
 
+stop_timer() {
+    [[ -n $1 ]] || return 0
+    kill "$1" 2>/dev/null
+    wait "$1" 2>/dev/null
+}
+
 cleanup() {
     local result=$?
-    if [[ -n $keeper ]]; then
-        kill "$keeper" 2>/dev/null
-        wait "$keeper" 2>/dev/null
-    fi
+    stop_timer "$reporter"
+    stop_timer "$keeper"
     if [[ -n $work ]]; then rm -rf "$work"; fi
     if (( result == 0 )) || [[ ! -s $diagnostic ]]; then rm -f "$diagnostic"; fi
 }
 
-keep_sudo() {
+repeat_every() {
+    local interval=$1 timer=''
+    shift
     trap 'kill "$timer" 2>/dev/null; exit 0' TERM
     while kill -0 "$$" 2>/dev/null; do
-        sleep 45 & timer=$!
+        sleep "$interval" & timer=$!
         wait "$timer" || return
-        run sudo -n -v || return
+        "$@" || return
     done
+}
+
+download_status() {
+    say "还在下载连接程序，已等 $((SECONDS - $1)) 秒。" >&3
 }
 
 confirm() {
@@ -160,7 +170,12 @@ install_tailscale() {
         arm64) expected=c36ff64c620c0c25c59ffdc64ced813e6f66127020772e215f73932768bc92f8 ;;
         amd64) expected=a54f2f62358022851cfba8d0eaa6999842aa9dd90ff77d632bfd51f79e567659 ;;
     esac
+    # 安装输出进诊断文件，只有进度直接发给终端。换源时继续累计时间。
+    say "正在下载连接程序……" >&3
+    repeat_every 15 download_status "$SECONDS" & reporter=$!
     download "$archive" "$expected"
+    stop_timer "$reporter"
+    reporter=''
     tar -xzf "$work/$archive" -C "$work" || die "连接程序打不开。请回蜂王说‘加入失败’。"
     [[ -f $work/tailscale && -f $work/tailscaled && ! -L $work/tailscale && ! -L $work/tailscaled ]] ||
         die "连接程序打不开。请回蜂王说‘加入失败’。"
@@ -224,7 +239,8 @@ enable_remote() {
         admin launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist >/dev/null
     remote_on && return
     run open 'x-apple.systempreferences:com.apple.Sharing-Settings.extension' >/dev/null || :
-    say '请在“系统设置 → 通用 → 共享”打开“远程登录”，确认允许当前账号登录。完成后回到这个窗口按回车。'
+    say '请在“系统设置 → 通用 → 共享”打开“远程登录”，点旁边的 ⓘ，确认允许当前账号登录。'
+    say '再回到这台电脑刚才粘贴邀请的“终端”窗口，按回车。'
     confirm
     remote_on || die '远程登录还没打开。请在“系统设置 → 通用 → 共享”打开“远程登录”，再粘贴一次邀请。'
 }
@@ -261,7 +277,7 @@ main() {
     export LC_ALL=C
     PATH=/usr/bin:/bin:/usr/sbin:/sbin
     umask 022
-    root='' home=${HOME:-} keeper='' work=''
+    root='' home=${HOME:-} keeper='' reporter='' work=''
     case ${HIVE_JOIN_DRYRUN:-0} in
         1)
             root=${HIVE_JOIN_ROOT:-}
@@ -284,14 +300,15 @@ main() {
     work=$(mktemp -d "$root/tmp/hive-join.XXXXXXXX") || die "无法建立临时目录，请检查磁盘空间。"
     say "如需密码，请输入这台 Mac 的开机密码并按回车。输入时屏幕不会显示字符，输错会请你重试。"
     verify_admin || exit 1
-    keep_sudo >&2 & keeper=$!
-    say "正在准备连接这台电脑……"
+    repeat_every 45 run sudo -n -v >&2 & keeper=$!
     install_tailscale >&2
+    say "正在加入网络……"
     join_network
     unset authkey
+    say "正在打开远程登录……"
     enable_remote
     authorize
-    say "这台电脑准备好了。请回到蜂王的对话，说‘好了’。"
+    say "准备好了。回主力电脑看进度就行，这个窗口可以关了。"
     # 供自动验收读取，终端里只显示上面的中文提示。
     if [[ ! -t 1 ]]; then say "HIVE-JOIN-OK name=$name"; fi
 }

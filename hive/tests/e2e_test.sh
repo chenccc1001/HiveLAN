@@ -96,7 +96,10 @@ while [ "$#" -gt 1 ]; do
 done
 [[ $out = "$LAB/"* ]] || exit 2
 case $url in
-    "https://cdn.jsdelivr.net/gh/hive-a/example@$REV/hive/join.sh") echo broken >"$out"; exit ;;
+    "https://cdn.jsdelivr.net/gh/hive-a/example@$REV/hive/join.sh")
+        [ "$(head -1 "$HIVE_JOIN_ROOT/log")" = '正在准备连接，请别关这个窗口……' ] &&
+            touch "$HIVE_JOIN_ROOT/prompt-before-download"
+        echo broken >"$out"; exit ;;
     "https://gh-proxy.com/https://raw.githubusercontent.com/hive-a/example/$REV/hive/join.sh") file="$LAB/src/hive/join.sh" ;;
     "https://gh-proxy.com/$RELEASE/tailscale-$VERSION/"*) file="$LAB/dist/${url##*/}" ;;
     https://registry.npmmirror.com/*|https://npmmirror.com/mirrors/node/*)
@@ -135,6 +138,7 @@ join_worker() {
     line='mktemp() { /usr/bin/mktemp "$LAB/join.XXXXXXXX"; }; '"$line"
     HOME="$r/home" CODEX_HOME="$r/home/.codex" HIVE_JOIN_ROOT="$r" HIVE_JOIN_DRYRUN=1 \
         /bin/bash -o pipefail -c "$line" >"$r/log" 2>&1 || return 1
+    [ -f "$r/prompt-before-download" ] || fail "首次下载前没有显示邀请提示"
     [ "$(tail -1 "$r/log")" = "HIVE-JOIN-OK name=$name" ] &&
         [ -s "$r/joined" ] && [ ! -e "$r/key" ] || fail "join $name 未完成"
     contains "$r/home/.ssh/authorized_keys" "$(cat "$q/keys/queen_ed25519.pub")"

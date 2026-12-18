@@ -124,7 +124,7 @@ cmd_invite() (
         _enroll_api_error "$?"
     auth=$(json_get "$response" key) && [ -n "$auth" ] || die "没能收到邀请，请检查主力机的授权。"
     say '请把下面这一整行复制到新电脑的“终端”，按回车。一小时内有效，只能用一次，请勿转发。'
-    printf '( f=$(mktemp) || exit 1; trap %s EXIT; for u in %s %s %s; do if curl -qfsSL --proto "=https" --connect-timeout 10 --max-time 45 -o "$f" "$u" 2>/dev/null && h=$(shasum -a 256 <"$f") && [ "${h%%%% *}" = %s ]; then /bin/bash "$f" --name %s --queen-key %s --authkey %s --ts-version %s --release-base %s; exit $?; fi; done; echo "邀请没下载好，请再粘贴一次。" >&2; exit 1 )\n' \
+    printf '( echo "正在准备连接，请别关这个窗口……"; f=$(mktemp) || exit 1; trap %s EXIT; for u in %s %s %s; do if curl -qfsSL --proto "=https" --connect-timeout 10 --max-time 45 -o "$f" "$u" 2>/dev/null && h=$(shasum -a 256 <"$f") && [ "${h%%%% *}" = %s ]; then /bin/bash "$f" --name %s --queen-key %s --authkey %s --ts-version %s --release-base %s; exit $?; fi; done; echo "邀请没下载好，请再粘贴一次。" >&2; exit 1 )\n' \
         "$(shell_quote 'rm -f "$f"')" "$(shell_quote "$cdn")" "$(shell_quote "https://gh-proxy.com/$raw/hive/join.sh")" \
         "$(shell_quote "$raw/hive/join.sh")" "$HIVE_JOIN_SHA256" "$1" "$(shell_quote "$public")" \
         "$(shell_quote "$auth")" "$(shell_quote "$HIVE_TS_VERSION")" "$(shell_quote "$HIVE_RELEASE_BASE")"
