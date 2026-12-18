@@ -1,0 +1,27 @@
+name: 发布 HiveLAN 安装包
+on:
+  workflow_dispatch:
+  push:
+    tags: ['hive-*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: 检查入网脚本并发布安装包
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(cat hive/VERSION)
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="hive-$version"
+          [[ $GITHUB_REF_TYPE != tag || $GITHUB_REF_NAME == "$tag" ]]
+          curl -fsSL --retry 3 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/hive/join.sh" | cmp - hive/join.sh
+          printf '%s\n' "$GITHUB_REPOSITORY" "$GITHUB_SHA" >hive/SOURCE
+          tar -czf "$tag.tar.gz" hive
+          sha256sum "$tag.tar.gz" | tee -a "$GITHUB_STEP_SUMMARY"
+          gh release create "$tag" --target "$GITHUB_SHA" --title "HiveLAN $version" --notes "$(sha256sum "$tag.tar.gz")" "$tag.tar.gz"

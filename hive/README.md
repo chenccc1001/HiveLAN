@@ -7,7 +7,11 @@
 ## 第一次用
 
 1. 在主力机装好[官方 Tailscale](https://tailscale.com/download/mac)，打开、登录并连接。只登录网页还不够。
-2. 把可信的 HiveLAN 仓库地址发给本机 Codex，说“帮我安装 HiveLAN，请先看 hive/SKILL.md”。它会克隆仓库，在仓库根目录运行 `bash hive/install.sh`。若缺 Git，按提示运行 `xcode-select --install`，装好再试。
+2. 请在主力机上安装 HiveLAN。
+
+```bash
+( d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' EXIT; u='<URL>'; for url in "https://gh-proxy.com/$u" "$u"; do if curl -qfsSL --proto '=https' --connect-timeout 15 --max-time 180 -o "$d/pkg" "$url" && h=$(shasum -a 256 <"$d/pkg") && [ "${h%% *}" = '<SHA256>' ] && tar -xzf "$d/pkg" -C "$d"; then /bin/bash "$d/hive/install.sh"; exit $?; fi; done; echo '暂时没装上。请稍后说“重试安装”。' >&2; exit 1 )
+```
 3. 安装时可能需要你批准一次。以后蜂王命令可以免确认在 Codex 沙箱外运行，包括发送项目、添加和移除工蜂。不用重启 Codex，直接接着说“继续设置 HiveLAN”。
 4. 打开 [Tailscale 钥匙页](https://login.tailscale.com/admin/settings/keys)，在 **API access tokens** 下点 **Generate access token**。把令牌交给蜂王，它用 `~/.local/bin/hive token` 验证并保存在本机，以后就能自己发邀请。
 
