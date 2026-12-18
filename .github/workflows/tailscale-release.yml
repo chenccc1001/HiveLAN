@@ -1,0 +1,96 @@
+name: 发布 macOS Tailscale 下载包
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Tailscale 正式版本号（不带 v）
+        required: true
+        type: string
+        default: '1.106.7'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: 编译并核对校验清单
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          bash hive/build/build-tailscale.sh "$VERSION"
+          cd "$HOME/hive-build-out"
+          shasum -a 256 -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: darwin
+          path: |
+            ~/hive-build-out/*.tar.gz
+            ~/hive-build-out/SHA256SUMS
+            ~/hive-build-out/Tailscale-LICENSE.txt
+          if-no-files-found: error
+          compression-level: 0
+
+  verify:
+    needs: build
+    strategy:
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: amd64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: darwin
+      - name: 在对应架构的 Mac 上核对版本
+        env:
+          VERSION: ${{ inputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          shasum -a 256 -c SHA256SUMS
+          tar -xzf "tailscaled-$VERSION-darwin-$ARCH.tar.gz"
+          file tailscale tailscaled
+          for bin in tailscale tailscaled; do
+            lipo -info "$bin"
+            test "$(lipo -archs "$bin")" = "$(uname -m)"
+          done
+          ./tailscale version > client.txt
+          ./tailscaled --version > daemon.txt
+          cat client.txt daemon.txt
+          test "$(head -n 1 client.txt)" = "$VERSION"
+          cmp client.txt daemon.txt
+
+  release:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: darwin
+      - name: 核对下载包并创建 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          sha256sum -c SHA256SUMS
+          printf 'HiveLAN 从 Tailscale v%s 源码编译。下载后请用 SHA256SUMS 校验。\n\n' "$VERSION" > notes.md
+          cat Tailscale-LICENSE.txt >> notes.md
+          gh release create "tailscale-$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --latest=false --title "Tailscale $VERSION for macOS" \
+            --notes-file notes.md \
+            "tailscaled-$VERSION-darwin-arm64.tar.gz" \
+            "tailscaled-$VERSION-darwin-amd64.tar.gz" SHA256SUMS
