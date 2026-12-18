@@ -31,6 +31,7 @@ cmd_help() {
   invite <工蜂名>             生成一小时内有效的一次性入网命令
   add <工蜂名>                等新电脑上线，连接并安装 Codex
   login <工蜂名>              登录工蜂上的 Codex
+  practice <工蜂名> <连接编号> <环境编号> [蜂王练习目录]   准备练习文件夹
   list                        查看所有工蜂的在线和登录状态
   status [工蜂名]             查看负载和正在跑的活
   remove <工蜂名> [--force]   移除工蜂，保留项目（离线时可强制本地移除）
@@ -45,7 +46,7 @@ if [ "$#" -gt 0 ]; then shift; fi
 case $command_name in
     help|-h|--help) cmd_help ;;
     _worker) worker_main "$@" ;;
-    init|token|invite|add|login|list|status|progress|remove|update)
+    init|token|invite|add|login|practice|list|status|progress|remove|update)
         "cmd_$command_name" "$@" ;;
     *) die "暂时不支持这个操作，请告诉我你想让哪台电脑做什么。" ;;
 esac

@@ -117,7 +117,7 @@ if command -v codex >/dev/null 2>&1; then
             [ "$result" = '{"matchedRules":[]}' ] || die "误放行 $*"
         fi
     }
-    for sub in init token invite add login list status progress remove update; do
+    for sub in init token invite add login practice list status progress remove update; do
         check_policy miss hive "$sub"
         check_policy allow "$entry" "$sub"
     done
@@ -130,7 +130,7 @@ if command -v codex >/dev/null 2>&1; then
     check_policy miss /tmp/hive send
     check_policy miss ssh hive-a
     check_policy miss bash -c 'hive list'
-    echo "通过：Codex 仅放行完整路径的 10 个子命令，旧入口均未匹配"
+    echo "通过：Codex 仅放行完整路径的 11 个子命令，旧入口均未匹配"
 else
     echo "跳过规则实测：未安装 Codex CLI"
 fi

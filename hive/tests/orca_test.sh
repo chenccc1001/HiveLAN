@@ -65,17 +65,32 @@ printf '名称：工蜂 a\n电脑地址：worker-a@100.x.y.z\n钥匙文件位置
 orca_hint a >out && cmp expected out || fail "连接三项"
 echo "通过：两种架构、清单校验、重复安装、损坏缓存和连接提示"
 
-# 执行说明书中的交接命令，确认新增工蜂不会覆盖原记录。
-Q="$tmp/练习 目录"
-mkdir "$Q" || exit 1
-save=$(grep -F '>"$Q/.hive-orca-$A.txt"' "$root/SKILL.md") || fail "缺少交接命令"
-for A in a b; do
-    H="ssh-$A" E="env-$A" W="/练习 目录/$A"
-    ( H=; eval "$save" ) && fail "缺少编号也能写入"
-    eval "$save" || fail "交接失败"
+# 每次独立进程调用，重试和新增共用蜂王目录。
+mkdir -p "$HOME" || exit 1
+cp "$root/MAIN.md" "$HIVE_HOME/" && cp "$HIVE_HOME/workers/"{a,b}.conf || exit 1
+export HIVE_SSH_SHIM="$tmp/shim"
+cat >"$HIVE_SSH_SHIM" <<'SH'
+#!/bin/bash
+[ -z "${BAD:-}" ] || { echo relative; exit; }
+HOME="$HOME/$1" /bin/zsh -fc "$2"
+SH
+chmod +x "$HIVE_SSH_SHIM" && mkdir "$HOME/a" "$HOME/b" || exit 1
+practice() { "$root/bin/hive" practice "$@"; }
+for args in 'a H' 'a H E relative'; do
+    if practice $args 2>/dev/null; then fail "接受不完整参数"; fi
 done
+if practice '' H E 2>/dev/null || practice a '' E 2>/dev/null || practice a H E '' 2>/dev/null ||
+    BAD=1 practice a H E 2>/dev/null; then fail "空值或相对路径通过"; fi
 for A in a b; do
-    printf '%s\n' "ssh-$A" "env-$A" "/练习 目录/$A" | cmp - "$Q/.hive-orca-$A.txt" || fail "记录不符"
+    practice "$A" "ssh-$A" "env-$A" >out || fail "准备练习"
+    Q=$(head -1 out); W=$(tail -1 out)
+    [[ -f "$Q/入门指引.md" && -d $W && $W = "$HOME/$A/"* ]] || fail "目录不符"
+    practice "$A" "ssh-$A" "env-$A" "$Q" >again && cmp out again || fail "重试丢目录"
+    printf '%s\n' "ssh-$A" "env-$A" "$W" >"expected-$A"
+done
+if practice a ssh-a env-b 2>/dev/null; then fail "复用错误环境"; fi
+for A in a b; do
+    cmp "expected-$A" "$Q/.hive-orca-$A.txt" || fail "记录不符"
 done
 grep -Fq '.hive-orca-a.txt' "$root/MAIN.md" && grep -Fq 'orcadDeployment.sshTargetId' "$root/MAIN.md" || fail "教程未核对记录"
 [ "$(grep -c '关闭编辑页.*未连接且不在连接中时点该行 Connect' "$root/SKILL.md")" = 2 ] || fail "自动或手动复用漏了连接"

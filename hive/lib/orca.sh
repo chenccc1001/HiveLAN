@@ -64,3 +64,39 @@ orca_hint() (
     worker_conf "$1"
     printf '名称：工蜂 %s\n电脑地址：%s@%s\n钥匙文件位置：%s/keys/queen_ed25519\n' "$1" "$USER" "$HOST" "$(hive_home)"
 )
+
+# 练习目录分属两台电脑。保存蜂王路径，便于换会话重试或新增工蜂。
+cmd_practice() (
+    local name=${1:-} host_id=${2:-} env_id=${3:-} q=${4:-} w home record old_h old_e old_w extra saved
+    local HOST USER OS ARCH ADDED
+    home=$(hive_home)
+    [[ $# -eq 3 || ( $# -eq 4 && $q = /* ) ]] && valid_name "$name" &&
+        [[ -n $host_id && -n $env_id && $host_id$env_id$q != *[[:cntrl:]]* ]] ||
+        die "练习资料不完整，请重新核对工蜂和文件夹。"
+    worker_conf "$name"
+    if [ -f "$home/practice-path" ]; then
+        IFS= read -r saved <"$home/practice-path" && [[ -z $q || $q = "$saved" ]] ||
+            die "蜂王的练习文件夹不一致，请先核对。"
+        q=$saved
+    elif [ -z "$q" ]; then
+        q=$(mktemp -d "$HOME/蜂群练习.XXXXXX") &&
+            cp "$home/MAIN.md" "$q/入门指引.md" || die "没能准备蜂王的练习文件夹。"
+    fi
+    [[ $q = /* && -f $q/入门指引.md ]] || die "找不到蜂王的练习文件夹。"
+    if [ ! -f "$home/practice-path" ]; then
+        printf '%s\n' "$q" >"$home/practice-path" || die "没能记住蜂王的练习文件夹。"
+    fi
+    record="$q/.hive-orca-$name.txt"
+    if [ ! -e "$record" ]; then
+        w=$(hive_ssh "$name" 'mktemp -d "$HOME/工蜂练习.XXXXXX"') &&
+            [[ $w = /* && $w != *[[:cntrl:]]* ]] || die "没能准备工蜂的练习文件夹。"
+        printf '%s\n' "$host_id" "$env_id" "$w" >"$record" || die "没能保存练习资料。"
+    fi
+    {
+        IFS= read -r old_h && IFS= read -r old_e && IFS= read -r old_w &&
+            ! IFS= read -r extra && [ -z "$extra" ]
+    } <"$record" && [[ $old_h = "$host_id" && $old_e = "$env_id" &&
+        $old_w = /* && $old_w != *[[:cntrl:]]* && $old_w = "${w:-$old_w}" ]] ||
+        die "练习资料和这台工蜂对不上，请先核对。"
+    printf '%s\n' "$q" "$old_w"
+)

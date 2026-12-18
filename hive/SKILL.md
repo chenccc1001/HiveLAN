@@ -39,14 +39,11 @@ description: 在主力机安装 HiveLAN，接入和管理其他电脑，在 Orca
 
 在蜂王查 `orca skills installed --json`，缺失时才运行 `orca skills install --skill orchestration --agent codex`，不覆盖已有文件。先核对已登记的文件夹和聊天。重试只补缺失步骤。新增工蜂只给新工蜂建练习目录，复用已有蜂王项目和 main-蜂王，告诉用户新工蜂名及练习文件夹名，不重复开课。
 
-首次按顺序执行以下各行，每步检查成功再继续。新增或重试时沿用原来的 Q，在登记工蜂目录前也要写入并回读该工蜂的记录。A 是本次工蜂名，每台单独保存。Q、W 分别是两台机器自己的普通文件夹，无自动同步。跨会话保留实测值，替换例子里的工蜂名。
+先运行 `~/.local/bin/hive practice a "$H" "$E"`，用本次工蜂名和核实的两个编号。已有蜂王练习目录时末尾追加其绝对路径。命令会逐台保存、回读交接记录，成功输出两行，依次是蜂王目录 Q、工蜂目录 W。两者必须是绝对路径。换会话可用相同参数重取，核对已有登记，记录不符就停。
+
+以下逐条执行，每次都把变量替换成已核实的实际值并正确引用，不依赖上次命令的变量。`${W##*/}` 换成工蜂文件夹名。缺值、执行失败或回执不符就停，不能整段粘贴。用 `orca repo list` 分别核对两端登记，已登记就跳过对应行。
 
 ```bash
-Q=$(mktemp -d "$HOME/蜂群练习.XXXXXX")
-W=$(ssh -T -F "$HOME/.hive/ssh_config" -o BatchMode=yes hive-a 'mktemp -d "$HOME/工蜂练习.XXXXXX"')
-cp "$HOME/.hive/MAIN.md" "$Q/入门指引.md"
-A=a
-test -n "$H" && test -n "$E" && test -n "$W" && printf '%s\n' "$H" "$E" "$W" >"$Q/.hive-orca-$A.txt"
 orca repo add --environment "$E" --path "$W" --kind folder --json
 orca repo add --environment local --path "$Q" --kind folder --json
 orca agent launch --environment local --agent codex --worktree "path:$Q" --surface chat --focus --prompt "请按《入门指引.md》从第一步带我练习，用工蜂 a 的「${W##*/}」文件夹。" --json
