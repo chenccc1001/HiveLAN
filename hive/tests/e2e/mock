@@ -7,7 +7,7 @@ case $cmd in
         [[ $# == 2 && $1 == [ab] ]] || exit 255
         export HOME="$LAB/$1/home"
         export CODEX_HOME="$HOME/.codex" PATH="$HOME/.local/bin:$LAB/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-        unset HIVE_SSH_SHIM HIVE_GIT_URL_PREFIX
+        unset HIVE_SSH_SHIM
         cd "$HOME" || exit 255
         exec /bin/zsh -f -c "$2" ;;
     open)
@@ -41,27 +41,7 @@ case $cmd in
                     *) exit 2 ;;
                 esac
                 echo 200 ;;
-            "https://raw.githubusercontent.com/hive-a/example/$REV/hive/join.sh")
-                git -C "$LAB/src" show "$REV:hive/join.sh" ;;
-            *)
-                while [[ $# -gt 2 && $1 != -o ]]; do shift; done
-                [[ $# == 3 && $1 == -o && $2 == "$LAB/"* ]] || exit 2
-                case $url in
-                    "$RELEASE/tailscale-$VERSION/"*)
-                        if [ ! -f "$LAB/dist/${url##*/}" ]; then
-                            echo "$url" >"$HIVE_JOIN_ROOT/missing"
-                            exit 22
-                        fi
-                        cp "$LAB/dist/${url##*/}" "$2" ;;
-                    "$RELEASE/"*)
-                        echo "$url" >"$HIVE_JOIN_ROOT/missing"
-                        exit 22 ;;
-                    https://api.github.com/repos/openai/codex/releases/latest)
-                        cp "$LAB/dist/codex.json" "$2" ;;
-                    "https://github.com/openai/codex/releases/download/rust-v1.2.3/$BIN.tar.gz")
-                        cp "$LAB/dist/$BIN.tar.gz" "$2" ;;
-                    *) exit 2 ;;
-                esac ;;
+            *) exit 2 ;;
         esac ;;
     uname)
         case $1 in
@@ -70,8 +50,6 @@ case $cmd in
             *) exit 2 ;;
         esac ;;
     id) echo "worker-${HIVE_JOIN_ROOT##*/}" ;;
-    xcode-select) [ "$*" = -p ] ;;
-    git) [ "$*" = --version ] ;;
     sudo)
         r=$HIVE_JOIN_ROOT
         [[ $r == "$LAB"/[ab] ]] || exit 2

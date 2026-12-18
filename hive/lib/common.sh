@@ -1,9 +1,45 @@
+# shellcheck shell=bash
 # 供 bin/hive 和各模块共用。加载时只定义函数。
 say()  { printf '%s\n' "$*"; }
 warn() { printf '提示：%s\n' "$*" >&2; }
 die()  { printf '出错了：%s\n' "$*" >&2; exit 1; }
 
 hive_home() { printf '%s\n' "${HIVE_HOME:-$HOME/.hive}"; }
+
+# Bash 3.2 异常退出时可能先释放局部变量，注册时就逐个转义并固定参数。
+hive_on_exit() {
+    local cleanup
+    printf -v cleanup '%q ' "$@" || return 1
+    # 清理命令须在本函数返回前确定，不能延后读取 cleanup。
+    # shellcheck disable=SC2064
+    trap "$cleanup" EXIT
+}
+
+# 蜂王和工蜂共用。先在同一卷解包，确认新入口能加载完整模块，再切换。
+hive_stage() (
+    umask 077
+    cd "$1" || exit 1
+    [ ! -L lib ] && [ ! -L bin ] && [ ! -d bin/hive ] && [ ! -d VERSION ] || exit 1
+    local stage
+    stage=$(mktemp -d .upgrade.XXXXXXXX) || exit 1
+    hive_on_exit find "$stage" -depth -delete
+    tar -xf - -C "$stage" && [ -s "$stage/VERSION" ] &&
+        chmod 600 "$stage/VERSION" && chmod 700 "$stage/bin/hive" "$stage/lib" "$stage"/lib/*.sh &&
+        "$stage/bin/hive" help >/dev/null && mkdir -p bin || exit 1
+
+    if [ -d lib ]; then
+        # macOS 的 mv 不能覆盖非空目录。用系统自带的脚本桥调用 RENAME_SWAP，
+        # 旧目录换到暂存区，随暂存区一起清理。
+        /usr/bin/osascript -l JavaScript -e '
+            function run(args) {
+                ObjC.bindFunction("renamex_np", ["int", ["char *", "char *", "unsigned int"]])
+                if ($.renamex_np(args[0], "lib", 2) !== 0) throw Error("无法交换模块目录")
+            }' "$stage/lib" || exit 1
+    else
+        [ ! -e lib ] && mv "$stage/lib" lib || exit 1
+    fi
+    mv -f "$stage/bin/hive" bin/hive && mv -f "$stage/VERSION" VERSION
+)
 
 hive_alive() {
     [[ $1 =~ ^[1-9][0-9]*$ ]] && kill -0 "$1" 2>/dev/null
@@ -38,7 +74,9 @@ hive_unlock() {
 load_config() {
     local file
     file="$(hive_home)/config"
-    [ -f "$file" ] || die "请先告诉我“设置主力机”。"
+    [ -f "$file" ] || die '请先告诉我“设置主力机”。'
+    # 本机生成的配置文件，仓库中没有固定路径。
+    # shellcheck source=/dev/null
     source "$file" || die "读取蜂王配置失败，请检查 config。"
 }
 
@@ -50,16 +88,13 @@ valid_name() {
     [ "${#1}" -le 16 ]
 }
 
-valid_task_id() {
-    local LC_ALL=C pattern='^t[0-9]{6}-[0-9]{6}-[0-9a-f]{4}$'
-    [[ ${1:-} =~ $pattern ]]
-}
-
 worker_conf() {
     local file
-    valid_name "${1:-}" || die "工蜂名不正确，请告诉我“查看工蜂”。"
+    valid_name "${1:-}" || die '工蜂名不正确，请告诉我“查看工蜂”。'
     file="$(hive_home)/workers/$1.conf"
-    [ -f "$file" ] || die "找不到工蜂 $1，请告诉我“再接入一台电脑”。"
+    [ -f "$file" ] || die "找不到工蜂 $1，请告诉我"'“再接入一台电脑”。'
+    # 本机生成的配置文件，仓库中没有固定路径。
+    # shellcheck source=/dev/null
     source "$file" || die "读取工蜂 $1 的配置失败。"
 }
 
@@ -82,12 +117,8 @@ hive_ssh() {
     hive_ssh_stdin "$1" "$2" </dev/null
 }
 
-hive_git_ssh() {
-    printf 'ssh -F %s -o BatchMode=yes\n' "$(shell_quote "$(hive_home)/ssh_config")"
-}
-
 remote_hive() {
-    local name=$1 arg cmd='~/.hive/bin/hive _worker'
+    local name=$1 arg cmd=\~'/.hive/bin/hive _worker'
     shift
     for arg in "$@"; do
         cmd="$cmd $(shell_quote "$arg")"

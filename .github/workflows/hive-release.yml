@@ -22,6 +22,6 @@ jobs:
           [[ $GITHUB_REF_TYPE != tag || $GITHUB_REF_NAME == "$tag" ]]
           curl -fsSL --retry 3 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/hive/join.sh" | cmp - hive/join.sh
           printf '%s\n' "$GITHUB_REPOSITORY" "$GITHUB_SHA" >hive/SOURCE
-          tar -czf "$tag.tar.gz" hive
+          tar -czf "$tag.tar.gz" -T hive/build/runtime-files.txt hive/SOURCE
           sha256sum "$tag.tar.gz" | tee -a "$GITHUB_STEP_SUMMARY"
           gh release create "$tag" --target "$GITHUB_SHA" --title "HiveLAN $version" --notes "$(sha256sum "$tag.tar.gz")" "$tag.tar.gz"

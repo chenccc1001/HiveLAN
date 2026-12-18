@@ -1,10 +1,11 @@
 #!/bin/bash
 # 只在临时假根目录运行。假 sudo 从不执行安装包里的代码。
 set -u -o pipefail
+source "$(dirname "$0")/helper.sh" || exit 1
 export LC_ALL=C HIVE_JOIN_DRYRUN=1
 script=$(cd "$(dirname "$0")/.." && pwd)/join.sh
-fail() { echo "失败：$*" >&2; cat "$tmp/out" >&2; exit 1; }
 tmp=$(mktemp -d) || exit 1
+test_log=$tmp/out
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/unused" HIVE_JOIN_ROOT="$tmp/root"
 r=$HIVE_JOIN_ROOT
@@ -254,7 +255,7 @@ if grep -Eq '^(curl|tailscaled|tailscale up|systemsetup -set|launchctl enable)' 
 [[ $(grep -Fxc "$key" "$file") == 1 ]] || fail '添加重复公钥'
 printf '原有内容' | cmp - "$file".hive-bak-* || fail '重复备份'
 /usr/bin/script -q /dev/null /bin/bash "$script" "${args[@]}" </dev/null >"$tmp/tty" 2>&1 || fail '终端演练'
-grep -Fq '这台电脑准备好了。请回到蜂王的对话，说‘好了’。' "$tmp/tty" || fail '终端中文收尾'
+grep -Fq "这台电脑准备好了。请回到蜂王的对话，说‘好了’。" "$tmp/tty" || fail '终端中文收尾'
 if grep -Fq 'HIVE-JOIN-OK' "$tmp/tty"; then fail '终端泄露机器标记'; fi
 reset_root
 touch "$r/sudo_expired"

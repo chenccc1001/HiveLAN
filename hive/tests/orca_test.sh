@@ -1,7 +1,7 @@
 #!/bin/bash
 set -u
+source "$(dirname "$0")/helper.sh" || exit 1
 umask 077
-fail() { echo "失败：$*" >&2; exit 1; }
 root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
@@ -9,6 +9,7 @@ export HOME="$tmp/home" HIVE_HOME="$tmp/hive home"
 source "$root/lib/common.sh" || exit 1
 # 即使本机装有 Orca，也只访问临时目录。
 sed 's|app=/Applications/Orca.app|app="$HOME/Applications/Orca.app"|' "$root/lib/orca.sh" >"$tmp/orca.sh" || exit 1
+# shellcheck source=lib/orca.sh
 source "$tmp/orca.sh" || exit 1
 targets="$HOME/Applications/Orca.app/Contents/Resources/orcad-template/targets"
 cd "$tmp" || exit 1
@@ -76,6 +77,10 @@ HOME="$HOME/$1" /bin/zsh -fc "$2"
 SH
 chmod +x "$HIVE_SSH_SHIM" && mkdir "$HOME/a" "$HOME/b" || exit 1
 practice() { "$root/bin/hive" practice "$@"; }
+for A in a b; do
+    mkdir -p "$HOME/$A/.hive" || exit 1
+    echo worker >"$HOME/$A/.hive/role"
+done
 for args in 'a H' 'a H E relative'; do
     if practice $args 2>/dev/null; then fail "接受不完整参数"; fi
 done
@@ -83,6 +88,7 @@ if practice '' H E 2>/dev/null || practice a '' E 2>/dev/null || practice a H E 
     BAD=1 practice a H E 2>/dev/null; then fail "空值或相对路径通过"; fi
 for A in a b; do
     practice "$A" "ssh-$A" "env-$A" >out || fail "准备练习"
+    cmp "$root/VERSION" "$HOME/$A/.hive/VERSION" || fail "练习前未同步"
     Q=$(head -1 out); W=$(tail -1 out)
     [[ -f "$Q/入门指引.md" && -d $W && $W = "$HOME/$A/"* ]] || fail "目录不符"
     practice "$A" "ssh-$A" "env-$A" "$Q" >again && cmp out again || fail "重试丢目录"

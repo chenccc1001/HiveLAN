@@ -1,7 +1,7 @@
 #!/bin/bash
 set -u
+source "$(dirname "$0")/helper.sh" || exit 1
 umask 077
-fail() { printf '失败：%s\n' "$*" >&2; exit 1; }
 root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
 source "$root/lib/common.sh" || exit 1
 tmp=$(mktemp -d) || exit 1
@@ -11,6 +11,12 @@ unset HIVE_HOME HIVE_SSH_SHIM
 [ "$(hive_home)" = "$HOME/.hive" ] || fail "默认目录"
 export HIVE_HOME="$tmp/hive's home"
 mkdir -p "$HIVE_HOME/workers" "$tmp/bin" "$HOME/.hive/bin" || exit 1
+if hive_stage "$HIVE_HOME" </dev/null 2>"$tmp/error"; then fail "接受了空包"; fi
+[ -z "$(find "$HIVE_HOME" -name '.upgrade.*')" ] || fail "无效安装包留下暂存目录"
+cleanup_file="$HIVE_HOME/待清理 ' *"
+touch "$cleanup_file" || exit 1
+( hive_on_exit unlink "$cleanup_file"; exit 1 )
+[ ! -e "$cleanup_file" ] || fail "退出时未清理特殊路径"
 [ "$(hive_home)" = "$HIVE_HOME" ] || fail "自定义目录"
 lock="$HIVE_HOME/test.lock.d"
 mkdir "$lock" && touch "$lock/99999999" || exit 1
@@ -35,10 +41,6 @@ for name in a a- 1234 1234567890abcdef; do valid_name "$name" || fail "$name"; d
 for name in '' -a 'a/b' 'a b' A a_ 1234567890abcdefg '工蜂'; do
     if valid_name "$name"; then fail "接受了无效名字 $name"; fi
 done
-valid_task_id t260101-123456-0af9 || fail "活编号"
-for id in '' t260101-123456-0afg t260101-123456-0af9/ t260101-12345-0af9; do
-    if valid_task_id "$id"; then fail "接受了无效编号 $id"; fi
-done
 case $(now_iso) in ????-??-??T??:??:??Z) ;; *) fail "时间格式" ;; esac
 printf '%s\n' '{"Peer":{"nodekey:abc":{"Online":true,"TailscaleIPs":["100.x.y.z"]}}}' >"$tmp/status"
 [ "$(json_get "$tmp/status" Peer)" = nodekey:abc ] &&
@@ -57,7 +59,6 @@ chmod +x "$tmp/bin/"* || exit 1
 export PATH="$tmp/bin:$PATH"
 [ "$(tailscale_cli)" = "$tmp/bin/tailscale" ] || fail "查找命令"
 [ "$(hive_ssh a 'echo test')" = "$(printf '<%s>\n' -E "$HIVE_HOME/connection.log" -T -F "$HIVE_HOME/ssh_config" -o BatchMode=yes hive-a -- 'echo test')" ] || fail "SSH 参数"
-[ "$(bash -c "$(hive_git_ssh)")" = "$(printf '<%s>\n' -F "$HIVE_HOME/ssh_config" -o BatchMode=yes)" ] || fail "Git 连接参数"
 
 export HIVE_SSH_SHIM="$tmp/shim"
 cat >"$HIVE_SSH_SHIM" <<'SH'
@@ -75,7 +76,7 @@ SH
 chmod +x "$HIVE_SSH_SHIM" "$HOME/.hive/bin/hive" || exit 1
 [ "$(printf 'hello' | hive_ssh_stdin a cat)" = hello ] || fail "标准输入"
 arg="a'b \"c\"; "'$(exit 1) *'$'\n尾行\n'
-actual=$(printf 'stdin' | remote_hive a run "$arg" '') || fail "远程执行"
-expected=$(printf '<%s>\n' _worker run "$arg" ''; printf 'stdin')
+actual=$(printf 'stdin' | remote_hive a receive "$arg" '') || fail "远程执行"
+expected=$(printf '<%s>\n' _worker receive "$arg" ''; printf 'stdin')
 [ "$actual" = "$expected" ] || fail "特殊字符转义"
 say "通过：公共函数、参数校验、JSON、SSH 参数和标准输入"

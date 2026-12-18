@@ -1,7 +1,3 @@
 *.bak-*
 .DS_Store
 .orca/
-config.json
-hivelan/hivelan
-node_modules/
-design/demo/demo-*.html

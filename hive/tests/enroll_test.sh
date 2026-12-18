@@ -1,10 +1,7 @@
 #!/bin/bash
 set -u
+source "$(dirname "$0")/helper.sh" || exit 1
 umask 077
-fail() { printf '失败：%s\n' "$*" >&2; exit 1; }
-contains() { grep -Fq -- "$2" "$1" || fail "缺少 $2"; }
-absent() { if grep -Fq -- "$2" "$1"; then fail "出现了不该有的内容"; fi; }
-mode() { [ "$(stat -f %Lp "$1")" = "$2" ] || fail "权限不对 $1"; }
 
 root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
 tmp=$(mktemp -d) || exit 1
@@ -21,7 +18,7 @@ cat >"$tmp/app/lib/agents.sh" <<'SH'
 agents_install() { hive_ssh "$1" 'test -x "$HOME/.hive/bin/hive" && touch "$HOME/installed"'; }
 agents_status() { hive_ssh "$1" 'test -f "$HOME/installed" && echo logged_in'; }
 SH
-cat >"$tmp/app/lib/worker_agents.sh" <<'SH'
+cat >>"$tmp/app/lib/worker.sh" <<'SH'
 worker_codex_status() { printf '%s\n' "$PATH"; }
 SH
 cat >"$tmp/bin/curl" <<'SH'
@@ -107,6 +104,7 @@ chmod +x "$tmp/bin/"* || exit 1
 hive help >"$tmp/help" && contains "$tmp/help" 'hive <命令>' || fail "帮助"
 hive init || fail "初始化"
 mode "$HIVE_HOME" 700
+[ ! -e "$HIVE_HOME/tasks" ] || fail "创建了旧任务目录"
 path="$HIVE_HOME/keys/queen_ed25519"
 mode "$path" 600
 contains "$path.pub" " hive-queen"
@@ -218,17 +216,30 @@ for name in a b; do
     HOME="$tmp/$name" HIVE_HOME="$remote" "$remote/bin/hive" _worker codex-status >"$tmp/worker" || fail "工蜂入口"
     contains "$tmp/worker" "$tmp/$name/.local/bin:/opt/homebrew/bin:/usr/local/bin"
 done
-mkdir -p "$tmp/a/.hive/tasks/t260101-123456-0af9" || exit 1
-echo running >"$tmp/a/.hive/tasks/t260101-123456-0af9/status"
-echo "$$" >"$tmp/a/.hive/tasks/t260101-123456-0af9/pid"
 hive list >"$tmp/list" && contains "$tmp/list" '已登录' || fail "登录状态"
-hive status a >"$tmp/status" && contains "$tmp/status" t260101-123456-0af9 || fail "任务状态"
-echo 99999999 >"$tmp/a/.hive/tasks/t260101-123456-0af9/pid"
-hive status a >"$tmp/status" || fail "检查退出的进程"
-absent "$tmp/status" t260101-123456-0af9
-contains "$tmp/a/.hive/tasks/t260101-123456-0af9/status" failed
-contains "$tmp/a/.hive/tasks/t260101-123456-0af9/stderr.log" '任务进程已退出'
-echo new >"$tmp/app/VERSION"
+hive status a >"$tmp/status" && contains "$tmp/status" '负载' || fail "负载"
+# 逐段比较版本，拒绝无效值。自动更新失败仍能用原版本，下一次会重试。
+remote="$tmp/a/.hive"
+echo 0.10.0 >"$tmp/app/VERSION"
+echo 0.9.99 >"$remote/VERSION"
+hive add a >"$tmp/log" 2>&1 && cmp "$tmp/app/VERSION" "$remote/VERSION" || fail "重复添加未升级"
+touch "$remote/lib/legacy.sh"
+for version in 0.10.0 0.10.1 1.0.0 invalid; do
+    echo "$version" >"$remote/VERSION"
+    hive status a >"$tmp/log" 2>&1 && [ "$(cat "$remote/VERSION")" = "$version" ] &&
+        [ -f "$remote/lib/legacy.sh" ] || fail "不应更新 $version"
+done
+echo 0.10.1 >"$tmp/app/VERSION"
+echo 0.10.0 >"$remote/VERSION"
+mkdir "$HIVE_HOME/update-a.lock" && touch "$HIVE_HOME/update-a.lock/$$" || exit 1
+: >"$HIVE_HOME/connection.log"
+hive status a >"$tmp/log" 2>&1 && contains "$tmp/log" '已登录' || fail "更新失败阻断状态查询"
+absent "$tmp/log" '自动更新'
+contains "$HIVE_HOME/connection.log" '自动更新未完成'
+[ -e "$remote/lib/legacy.sh" ] || fail "并发更新未互斥"
+unlink "$HIVE_HOME/update-a.lock/$$" && rmdir "$HIVE_HOME/update-a.lock" || exit 1
+hive status a >"$tmp/log" 2>&1 && cmp "$tmp/app/VERSION" "$remote/VERSION" || fail "状态查询未重试更新"
+echo 0.10.2 >"$tmp/app/VERSION"
 hive update || fail "更新"
 for name in a b; do cmp "$tmp/app/VERSION" "$tmp/$name/.hive/VERSION" || fail "版本"; done
 say "通过：查找设备、连接失败撤回、重复认领、单向连接、状态和更新"

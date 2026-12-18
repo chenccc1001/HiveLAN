@@ -5,8 +5,7 @@ umask 077
 if [ "${1:-}" != --isolated ]; then
     exec /usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C /bin/bash "$0" --isolated
 fi
-fail() { echo "失败：$*" >&2; exit 1; }
-has() { grep -Fq -- "$2" "$1" || fail "$1 缺少 $2"; }
+source "$(dirname "$0")/helper.sh" || exit 1
 check_queen() {
     cmp "$LAB/original" "$HOME/.ssh/authorized_keys" && [ ! -e "$HOME/.ssh/config" ] ||
         fail "蜂王的 SSH 设置被修改"
@@ -31,17 +30,25 @@ for cmd in curl open ssh-shim tailscale ssh sudo; do
     ln -s "$src/tests/e2e/mock" "$LAB/bin/$cmd" || exit 1
 done
 
-# 在首次安装前生成两种机型的假包。只改临时副本中的固定值，仍走完整校验。
-cd "$LAB/src" && cp -R "$src" hive || exit 1
+# 从与发布工作流相同的文件清单打包，测试替身留在包外。
+ln -s "$src/tests/e2e/codex" "$LAB/codex" || exit 1
+mkdir "$LAB/build" && cd "$LAB/build" && cp -R "$src" hive || exit 1
 REV=$(printf '%040d' 1)
 VERSION=$(cat hive/TS_VERSION) || exit 1
 export REV VERSION
 printf 'hive-a/example\n%s\n' "$REV" >hive/SOURCE
+COPYFILE_DISABLE=1 tar -czf "$LAB/hive.tar.gz" -T hive/build/runtime-files.txt hive/SOURCE ||
+    fail "生成安装包"
+cd "$LAB/src" && tar -xzf "$LAB/hive.tar.gz" || fail "解开安装包"
+[ ! -e hive/tests ] && [ ! -e hive/build ] && [ ! -e hive/windows ] || fail "安装包包含开发文件"
+
+# 在首次安装前生成两种机型的假包。只改临时副本中的固定值，仍走完整校验。
 depot="$LAB/src/hive/lib/depot.sh"
 join="$LAB/src/hive/join.sh"
 sed -i '' 's|app=/Applications/Orca.app|app="$HOME/Applications/Orca.app"|' hive/lib/orca.sh || exit 1
-digest() { shasum -a 256 <"$1" | awk '{print $1}'; }
-source hive/lib/common.sh && source "$depot" || fail "缺少传输模块"
+source hive/lib/common.sh || exit 1
+# shellcheck source=lib/depot.sh
+source "$depot" || fail "缺少传输模块"
 for arch in arm64 x86_64; do
     case $arch in arm64) ts=arm64; cpu=arm64 ;; *) ts=amd64; cpu=x64 ;; esac
     dist="$LAB/dist"
@@ -50,19 +57,19 @@ for arch in arm64 x86_64; do
     pkg="$dist/tailscaled-$VERSION-darwin-$ts.tar.gz"
     tar -czf "$pkg" -C "$dist" tailscale tailscaled || exit 1
     sed -i '' -E "/ $ts\) expected=/s/[0-9a-f]{64}/$(digest "$pkg")/" "$join" || exit 1
-    has "$join" "$(digest "$pkg")"
+    contains "$join" "$(digest "$pkg")"
 
     asset "codex-$arch" || fail "读取平台包"
     pkg="$dist/codex-$version-darwin-$cpu.tgz"
     vendor="package/vendor/$target"
     mkdir -p "$vendor/bin" "$vendor/codex-path" || exit 1
     printf '{"version":"%s","target":"%s"}\n' "$version" "$target" >"$vendor/codex-package.json"
-    printf '#!/bin/bash\nif [ "$1" = --version ]; then echo "codex-cli %s"; exit; fi\nexec "$LAB/src/hive/tests/e2e/codex" "$@"\n' "$version" >"$vendor/bin/codex"
+    printf '#!/bin/bash\nif [ "$1" = --version ]; then echo "codex-cli %s"; exit; fi\nexec "$LAB/codex" "$@"\n' "$version" >"$vendor/bin/codex"
     touch "$vendor/bin/codex-code-mode-host" "$vendor/codex-path/rg"
     chmod +x "$vendor/bin/"* "$vendor/codex-path/rg"
     tar -czf "$pkg" "$vendor" || exit 1
     sed -i '' "s/n=$n sha=$sha/n=$(stat -f %z "$pkg") sha=$(digest "$pkg")/" "$depot" || exit 1
-    has "$depot" "$(digest "$pkg")"
+    contains "$depot" "$(digest "$pkg")"
 
     dir="$HOME/Applications/Orca.app/Contents/Resources/orcad-template/targets/darwin-$cpu"
     pkg="node-v23.4.5-darwin-$cpu"
@@ -109,8 +116,8 @@ BASH_ENV="$LAB/app.env" /bin/bash hive/install.sh || fail install
 [ -f "$LAB/status" ] && [ -x "$hive" ] && [ -s "$q/config" ] &&
     [ -s "$q/keys/queen_ed25519" ] && [ ! -e "$q/keys/swarm_ed25519" ] && cmp hive/MAIN.md "$q/MAIN.md" &&
     [ -s "$HOME/.agents/skills/hive/SKILL.md" ] || fail "安装文件"
-has "$HOME/.agents/skills/hive/SKILL.md" "'$hive' invite a"
-has "$CODEX_HOME/rules/hive.rules" "$hive"
+contains "$HOME/.agents/skills/hive/SKILL.md" "'$hive' invite a"
+contains "$CODEX_HOME/rules/hive.rules" "$hive"
 passed install
 "$hive" token fake-api || fail token
 token="$q/secrets/tailscale_api_token"
@@ -130,7 +137,7 @@ join_worker() {
         /bin/bash -o pipefail -c "$line" >"$r/log" 2>&1 || return 1
     [ "$(tail -1 "$r/log")" = "HIVE-JOIN-OK name=$name" ] &&
         [ -s "$r/joined" ] && [ ! -e "$r/key" ] || fail "join $name 未完成"
-    has "$r/home/.ssh/authorized_keys" "$(cat "$q/keys/queen_ed25519.pub")"
+    contains "$r/home/.ssh/authorized_keys" "$(cat "$q/keys/queen_ed25519.pub")"
     passed "join $name ($arch)"
 }
 
@@ -160,29 +167,34 @@ MOCK
     ln -s "$r/mock/uname" "$w/.local/bin/uname" &&
         ln -s "$LAB/bin/curl" "$w/.local/bin/curl" || exit 1
     "$hive" add "$name" || fail "add $name"
-    "$hive" progress "$name" >"$r/progress" && has "$r/progress" "工蜂 $name" || fail "添加进度"
+    "$hive" progress "$name" >"$r/progress" && contains "$r/progress" "工蜂 $name" || fail "添加进度"
     conf="$q/workers/$name.conf"
-    has "$conf" "HOST=peer-$name"
-    has "$conf" "USER=worker-$name"
-    has "$conf" "ARCH=$arch"
+    contains "$conf" "HOST=peer-$name"
+    contains "$conf" "USER=worker-$name"
+    contains "$conf" "ARCH=$arch"
+    local runtime
+    runtime="$w/.orca-remote/runtimes/node-$(digest "$w/.hive/opt/node/current/bin/node")"
     [ "$(cat "$w/.hive/role")" = worker ] && [ ! -e "$w/.hive/keys" ] &&
         [ ! -e "$w/.hive/ssh_config" ] && [ ! -e "$LAB/unexpected" ] &&
         cmp "$q/bin/hive" "$w/.hive/bin/hive" && [ -L "$w/.local/bin/codex" ] &&
         [ -L "$w/.hive/opt/codex/current" ] && [ -x "$w/.local/bin/codex" ] &&
-        [ -x "$w/.orca-remote/runtimes/"node-*/bin/node ] && [ -f "$w/.orca-remote/runtimes/"node-*/.verified ] ||
+        [ -x "$runtime/bin/node" ] && [ -f "$runtime/.verified" ] ||
         fail "add $name 未正确分发文件"
     if grep -q hive-swarm "$w/.ssh/authorized_keys"; then fail "工蜂获得互连权限"; fi
     passed "add $name"
 }
 
 enroll a arm64
+echo 0.0.0 >"$a/.hive/VERSION"
+echo 'exit 1' >"$a/.hive/lib/worker.sh"
 "$hive" login a >"$LAB/login" || fail "login a"
-has "$LAB/login" XXXX-XXXXX
-has "$LAB/login" '已登录'
-has "$LAB/login" '工蜂 a'
-has "$LAB/login" 'worker-a@peer-a'
-has "$LAB/login" "$q/keys/queen_ed25519"
+contains "$LAB/login" XXXX-XXXXX
+contains "$LAB/login" '已登录'
+contains "$LAB/login" '工蜂 a'
+contains "$LAB/login" 'worker-a@peer-a'
+contains "$LAB/login" "$q/keys/queen_ed25519"
 [ -f "$a/.codex/authorized" ] && [ ! -e "$a/.hive/login/output" ] || fail "设备码登录"
+cmp "$q/VERSION" "$a/.hive/VERSION" || fail "登录前未更新"
 passed "login a"
 enroll b x86_64
 
@@ -190,10 +202,10 @@ enroll b x86_64
 check_peer() {
     local cfg=$1 name=$2 key=$3
     /usr/bin/ssh -G -F "$cfg" "hive-$name" true >"$LAB/effective" || fail "解析 ssh_config"
-    has "$LAB/effective" "hostname peer-$name"
-    has "$LAB/effective" "user worker-$name"
-    has "$LAB/effective" "identityfile ~/.hive/keys/${key}_ed25519"
-    has "$LAB/$name/home/.ssh/authorized_keys" "$(cat "$q/keys/${key}_ed25519.pub")"
+    contains "$LAB/effective" "hostname peer-$name"
+    contains "$LAB/effective" "user worker-$name"
+    contains "$LAB/effective" "identityfile ~/.hive/keys/${key}_ed25519"
+    contains "$LAB/$name/home/.ssh/authorized_keys" "$(cat "$q/keys/${key}_ed25519.pub")"
 }
 for name in a b; do
     check_peer "$q/ssh_config" "$name" queen
@@ -204,6 +216,11 @@ for action in send tasks show more fetch; do
     if "$hive" "$action" >"$LAB/out" 2>&1; then fail "旧入口 $action"; fi
     cmp -s "$LAB/unknown" "$LAB/out" || fail "旧入口 $action 仍能进入"
 done
+"$hive" _worker unknown >"$LAB/unknown" 2>&1 && fail "接受未知工蜂命令"
+for action in prepare idle start run status resume codex-install list; do
+    if "$hive" _worker "$action" >"$LAB/out" 2>&1; then fail "旧工蜂命令 $action"; fi
+    cmp -s "$LAB/unknown" "$LAB/out" || fail "旧工蜂命令 $action 仍能进入"
+done
 for action in list status; do
     "$hive" "$action" >"$LAB/$action.out" || fail "$action"
     grep -Eq '^a .*在线.*Codex *(logged_in|已登录)$' "$LAB/$action.out" &&
@@ -213,7 +230,7 @@ for action in list status; do
         grep 'logged_in' "$LAB/$action.out" >&2
     fi
     if [ "$action" = status ]; then
-        [ "$(grep -c '^负载及运行情况  .' "$LAB/status.out")" = 2 ] || fail "负载"
+        [ "$(grep -c '^负载  .' "$LAB/status.out")" = 2 ] || fail "负载"
     fi
     passed "$action"
 done
@@ -226,8 +243,16 @@ done
     [ ! -e "$b/.hive/ssh_config" ] || fail "移除后未刷新连接配置"
 passed "remove a"
 echo 旧版 >"$b/.hive/VERSION" || exit 1
+echo 'exit 99' >"$b/.hive/lib/legacy.sh" || exit 1
+"$b/.hive/bin/hive" help >/dev/null || fail "入口加载了多余模块"
+mv "$q/lib/worker.sh" "$LAB/worker.sh" || exit 1
+if "$hive" update >"$LAB/update" 2>&1; then fail "缺少模块仍能更新"; fi
+[ -f "$b/.hive/lib/legacy.sh" ] && [ "$(cat "$b/.hive/VERSION")" = 旧版 ] || fail "损坏的包覆盖了工蜂程序"
+[ -z "$(find "$b/.hive" -name '.upgrade.*')" ] || fail "工蜂升级失败后残留暂存目录"
+mv "$LAB/worker.sh" "$q/lib/worker.sh" || exit 1
 "$hive" update >"$LAB/update" || fail update
-has "$LAB/update" "已更新工蜂 b"
+[ ! -e "$b/.hive/lib/legacy.sh" ] || fail "工蜂升级后保留了旧模块"
+contains "$LAB/update" "已更新工蜂 b"
 cmp "$q/VERSION" "$b/.hive/VERSION" && cmp "$q/lib/worker.sh" "$b/.hive/lib/worker.sh" &&
     [ ! -e "$a/.hive" ] && [ ! -e "$b/.hive/ssh_config" ] || fail "更新范围"
 passed "update b"

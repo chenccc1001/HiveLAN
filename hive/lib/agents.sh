@@ -1,5 +1,8 @@
+# shellcheck shell=bash
 # 蜂王端。工蜂负责保存登录凭据，蜂王只接收一次性验证码。
 agents_install() {
+    # worker_conf 会给这些字段赋值，全部保留在本函数内。
+    # shellcheck disable=SC2034
     local HOST USER OS ARCH ADDED
     worker_conf "$1"
     [ "$OS" = darwin ] || die "目前只能添加 Mac。"
@@ -34,13 +37,14 @@ cmd_login() {
     set -u
     local name=${1:-} info url code started status
     [ "$#" -eq 1 ] && valid_name "$name" || die "请告诉我要登录哪台工蜂。"
+    _enroll_auto_update "$name"
     case "$(agents_status "$name")" in
         logged_in) say "工蜂 $name 已登录，正在帮你接到 Orca。"; orca_hint "$name"; return ;;
         not_installed) die "工蜂 $name 还没安装 Codex，请先完成添加工蜂的步骤。" ;;
         offline) die "连不上工蜂 $name，请检查它是否在线。" ;;
     esac
 
-    say "请在蜂王浏览器打开 https://chatgpt.com/settings/security ，在“应用安全”里打开“设备代码登录”开关。已经打开就跳过这步。工作区账号可能需要管理员开启。"
+    say '请在蜂王浏览器打开 https://chatgpt.com/settings/security ，在“应用安全”里打开“设备代码登录”开关。已经打开就跳过这步。工作区账号可能需要管理员开启。'
     info=$(_login_request "$name" codex-login-start) || die "没拿到验证码，请检查工蜂网络后告诉我‘继续登录’。"
     if [ "$info" = logged_in ]; then
         say "工蜂 $name 已登录，正在帮你接到 Orca。"; orca_hint "$name"; return

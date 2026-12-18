@@ -16,9 +16,10 @@ if [ "${1:-}" = _worker ]; then
     export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 fi
 source "$HIVE_ROOT/lib/common.sh" || exit 1
-for module in "$HIVE_ROOT"/lib/*.sh; do
-    [ "$module" = "$HIVE_ROOT/lib/common.sh" ] && continue
-    source "$module" || die "加载模块失败，请重新安装 hive。"
+for module in agents depot enroll orca worker; do
+    # 按上面的清单动态加载，每个模块在 CI 中单独检查。
+    # shellcheck source=/dev/null
+    source "$HIVE_ROOT/lib/$module.sh" || die "加载模块失败，请重新安装 hive。"
 done
 
 cmd_help() {
@@ -33,7 +34,7 @@ cmd_help() {
   login <工蜂名>              登录工蜂上的 Codex
   practice <工蜂名> <连接编号> <环境编号> [蜂王练习目录]   准备练习文件夹
   list                        查看所有工蜂的在线和登录状态
-  status [工蜂名]             查看负载和正在跑的活
+  status [工蜂名]             查看负载
   remove <工蜂名> [--force]   移除工蜂，保留项目（离线时可强制本地移除）
   update                      把本机的 hive 同步给工蜂
   progress <工蜂名>           查看添加进度
