@@ -20,6 +20,11 @@ asset() {
 
 progress() {
     local dir tmp
+    # 即使正在用命令替换取文件名，也只往 add 保留的通道写进度。
+    if [ "${add_stream:-}" = yes ]; then
+        printf '%s\n' "$2${3:+，$3%。}" >&3
+        return
+    fi
     dir="$(hive_home)/progress"
     valid_name "$1" && mkdir -p "$dir" && tmp=$(mktemp "$dir/.progress.XXXXXXXX") &&
         printf '%s\n' "$2${3:+，$3%。}" >"$tmp" && mv -f "$tmp" "$dir/$1"

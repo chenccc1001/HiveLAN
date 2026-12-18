@@ -52,7 +52,23 @@ SH
 cat >"$tmp/bin/open" <<'SH'
 #!/bin/bash
 set -u
+[ "$(cat "$HOME/clipboard")" = XXXX-XXXXX ] || exit 1
 echo "$1" >>"$HOME/browser"
+SH
+cat >"$tmp/bin/osascript" <<'SH'
+#!/bin/bash
+echo "$*" >>"$HOME/dialogs"
+case $* in
+    *获取验证码*) [ ! -e "$HOME/blocked" ] || exit 1
+        if [ -e "$HOME/cancel" ]; then echo 取消; else echo 获取验证码; fi ;;
+    *XXXX-XXXXX*复制并打开授权页*) echo 复制并打开授权页 ;;
+    *) exit 1 ;;
+esac
+SH
+cat >"$tmp/bin/pbcopy" <<'SH'
+#!/bin/bash
+[ ! -e "$HOME/copy-fail" ] || exit 1
+cat >"$HOME/clipboard"
 SH
 cat >"$tmp/bin/curl" <<'SH'
 #!/bin/bash
@@ -80,6 +96,7 @@ set -u
 case "$*" in
     --version) echo "codex-cli 0.179.0" ;;
     "login status")
+        if [ -e "$HOME/unreadable" ]; then echo 'cannot read credentials' >&2; exit 1; fi
         if [ -e "$HOME/logged" ]; then echo 'Logged in using ChatGPT' >&2; exit 0; fi
         echo 'Not logged in' >&2; exit 1 ;;
     "login --device-auth")
@@ -162,6 +179,23 @@ echo "通过：预检、双架构、坏包换源、保护旧文件、回执、�
 
 # 这里只验证何时把工蜂交给 Orca，具体连接资料由 Orca 测试核对。
 orca_hint() { echo "$1" >>"$tmp/hints"; }
+touch "$WORKER/unreadable"
+expect unknown "$(agents_status a)"
+if (cmd_login a) >"$tmp/error" 2>&1; then fail "查不清却登录"; fi
+contains "$tmp/error" "暂时查不到"
+absent "$tmp/error" credentials
+expect unknown "$(remote_hive a codex-login-start)"
+expect unknown "$(remote_hive a codex-login-poll)"
+[ ! -e "$HOME/dialogs" ] && [ ! -e "$WORKER/starts" ] || fail "查不清却弹窗或发码"
+rm "$WORKER/unreadable"
+for action in blocked cancel; do
+    touch "$HOME/$action"
+    if (cmd_login a) >"$tmp/error" 2>&1; then fail "没有确认却登录"; fi
+    contains "$tmp/error" "https://chatgpt.com/settings/security"
+    [ ! -e "$WORKER/starts" ] || fail "用户没确认就发码"
+    rm "$HOME/$action"
+done
+echo "通过：查不到状态、弹窗失败和取消均不发码"
 touch "$WORKER/forge"
 if (cmd_login a) >"$tmp/error" 2>&1; then fail "蜂王接受了假网址"; fi
 unlink "$WORKER/forge"
@@ -192,7 +226,11 @@ awk '/设备代码登录/ {ready=1} /XXXX-XXXXX/ {if (!ready || $0!="XXXX-XXXXX"
 grep -q '已登录，正在帮你接到 Orca' "$tmp/login" || fail "未提示登录结果"
 expect a "$(cat "$tmp/hints")"
 expect logged_in "$(agents_status a)"
+expect XXXX-XXXXX "$(cat "$HOME/clipboard")"
+contains "$HOME/dialogs" "复制并打开授权页"
+before=$(cat "$HOME/dialogs")
 cmd_login a >"$tmp/again" || exit 1
+expect "$before" "$(cat "$HOME/dialogs")"
 if grep -Eq 'XXXX-XXXXX|设备代码登录' "$tmp/again"; then fail "已登录却又提示授权"; fi
 expect "$(printf 'a\na')" "$(cat "$tmp/hints")"
 expect https://auth.openai.com/codex/device "$(cat "$HOME/browser")"
@@ -221,6 +259,11 @@ for result in pending failed offline; do
     esac
     if grep -q 'hive login' "$tmp/error"; then fail "提示中不应出现内部命令"; fi
 done
+before=$(cat "$HOME/browser")
+touch "$HOME/copy-fail"
+if _login_copy a XXXX-XXXXX; then fail "复制失败未走后备"; fi
+expect "$before" "$(cat "$HOME/browser")"
+rm "$HOME/copy-fail"
 expect "$(printf 'a\na')" "$(cat "$tmp/hints")"
 echo "通过：失败和超时提示旧码作废，断线暂停填码，均不接入 Orca"
 
@@ -235,6 +278,7 @@ if (
 grep -q '已超时.*旧码作废' "$tmp/timeout" && [ ! -e "$WORKER/.hive/login/code" ] ||
     fail "工蜂尚未结束就宣布旧码作废"
 rm "$WORKER/fail" || exit 1
-cmd_login a >"$tmp/retry" || fail "超时后立即重试失败"
+cmd_login a --ready >"$tmp/retry" || fail "超时后立即重试失败"
+absent "$tmp/retry" "设备代码登录"
 expect 5 "$(grep -c start "$WORKER/starts")"
 echo "通过：蜂王计时提前时等工蜂结束，立即重试会重新发码"

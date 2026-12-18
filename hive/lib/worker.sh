@@ -36,13 +36,17 @@ worker_codex_install() (
 
 worker_codex_status() (
     set -u
+    local result
     export PATH="$HOME/.local/bin:$PATH"
     if ! command -v codex >/dev/null 2>&1; then
         echo not_installed
-    elif codex login status >/dev/null 2>&1; then
+    elif result=$(codex login status 2>&1); then
         echo logged_in
-    else
+    elif [ "$?" = 1 ] && [ "$result" = 'Not logged in' ]; then
         echo not_logged_in
+    else
+        # 读不到登录资料时不能发新码，也不把诊断或账号信息传回去。
+        echo unknown
     fi
 )
 
@@ -72,7 +76,11 @@ worker_codex_login_start() (
     export PATH="$HOME/.local/bin:$PATH"
     command -v codex >/dev/null 2>&1 || die "请先安装 Codex。"
     rm -f "$dir/code" || return 1
-    if [ "$(worker_codex_status)" = logged_in ]; then echo logged_in; return 0; fi
+    case $(worker_codex_status) in
+        logged_in) echo logged_in; return 0 ;;
+        not_logged_in) : ;;
+        *) echo unknown; return 0 ;;
+    esac
     : >"$dir/output" || die "无法写入登录信息。"
     started=$SECONDS
     # 断开 SSH 后继续等待授权。只向蜂王返回校验过的网址和验证码。
@@ -121,11 +129,11 @@ worker_codex_login_poll() (
         }
         hive_on_exit hive_unlock "$dir/lock.d"
     fi
-    if [ "$(worker_codex_status)" = logged_in ]; then
-        echo logged_in
-    else
-        echo failed
-    fi
+    case $(worker_codex_status) in
+        logged_in) echo logged_in ;;
+        not_logged_in) echo failed ;;
+        *) echo unknown ;;
+    esac
 )
 
 worker_main() {

@@ -56,12 +56,26 @@ echo 200
 SH
 cat >"$tmp/bin/osascript" <<'SH'
 #!/bin/bash
+if [[ $* = *复制邀请* ]]; then
+    echo "$*" >"$FIXTURE/dialog"
+    case ${DIALOG:-} in
+        cancel) echo 取消 ;;
+        blocked) exit 1 ;;
+        *) echo 复制邀请 ;;
+    esac
+    exit
+fi
 [[ $* = *'with hidden answer'* ]] || exit 2
 case ${DIALOG:-} in
     cancel) echo 'User canceled. (-128)' >&2; exit 1 ;;
     blocked) echo 'Not allowed (-1743)' >&2; exit 1 ;;
     *) printf '%s\n' "${DIALOG:-fake-api-ok}" ;;
 esac
+SH
+cat >"$tmp/bin/pbcopy" <<'SH'
+#!/bin/bash
+[ "${DIALOG:-}" != copy-fail ] || exit 1
+cat >"$FIXTURE/clipboard"
 SH
 cat >"$tmp/bin/tailscale" <<'SH'
 #!/bin/bash
@@ -96,6 +110,7 @@ case $1 in a|b) ;; *) exit 1 ;; esac
 export HOME="$FIXTURE/$1"
 unset HIVE_HOME HIVE_SSH_SHIM
 [ ! -f "$HOME/offline" ] || exit 255
+if [ -f "$HOME/late" ]; then mv "$HOME/late" "$HOME/tried"; exit 255; fi
 cd "$HOME" || exit 1
 exec /bin/zsh -f -c "$2"
 SH
@@ -122,9 +137,13 @@ absent "$tmp/list" 'hive invite'
 if hive token 'bad input' >"$tmp/log" 2>&1; then fail "错误格式通过"; fi
 contains "$tmp/log" '重新授权'
 absent "$tmp/log" 'hive token'
-sed 's/SECONDS + 180/SECONDS + 0/' "$root/lib/enroll.sh" >"$tmp/timeout.sh"
-if ( source "$root/lib/common.sh"; source "$tmp/timeout.sh"; _enroll_wait c "$tmp/status" ) >"$tmp/log" 2>&1; then fail "等待超时"; fi
-contains "$tmp/log" '准备好了'
+# 推进重试的计时，避免实际等待 10 分钟和 3 分钟。
+echo 'sleep() { SECONDS=$((SECONDS + 600)); }' >"$tmp/fast"
+BASH_ENV="$tmp/fast" hive add c >"$tmp/log" 2>&1
+[ "$?" = 124 ] || fail "等待上线未按时暂停"
+contains "$tmp/log" '10 分钟'
+contains "$tmp/log" "我先暂停等候。另一台显示准备好了后，回来说‘继续’。"
+absent "$tmp/log" '远程登录'
 absent "$tmp/log" 'hive add'
 printf '%s\n' fake-api-ok | hive token - >"$tmp/log" 2>&1 || fail "验证令牌"
 token="$HIVE_HOME/secrets/tailscale_api_token"
@@ -167,8 +186,37 @@ absent "$tmp/invite" fake-api-
 contains "$tmp/invite" "/$rev/hive/join.sh"
 contains "$tmp/invite" "--name a --queen-key '$(cat "$HIVE_HOME/keys/queen_ed25519.pub")'"
 contains "$tmp/invite" "--authkey 'fake-join-key' --ts-version '1.2.4' --release-base 'https://example.invalid/dl'"
-for path in "$HIVE_HOME"/secrets/*; do [ "$path" = "$token" ] || fail "留下临时凭据"; done
+cache="$HIVE_HOME/secrets/invite-a"
+mode "$cache" 600
+for path in "$HIVE_HOME"/secrets/*; do [ "$path" = "$token" ] || [ "$path" = "$cache" ] || fail "留下临时凭据"; done
+contains "$tmp/dialog" '另一台 Mac'
+contains "$tmp/dialog" '⌘ 空格搜“终端”'
+contains "$tmp/dialog" '⌘V'
+line=$(grep -F -- '--queen-key' "$tmp/invite")
+[ "$line" = "$(cat "$tmp/clipboard")" ] || fail "复制的邀请不完整"
+rm "$tmp/clipboard"
+for dialog in cancel blocked copy-fail; do
+    DIALOG=$dialog API_RESULT=offline hive invite a >"$tmp/reuse" || fail "复用邀请"
+    contains "$tmp/reuse" "$line"
+    contains "$tmp/reuse" '没有自动复制'
+    [ ! -e "$tmp/clipboard" ] || fail "取消或弹窗失败仍然复制"
+done
+API_RESULT=offline hive invite a >"$tmp/reuse" && cmp "$tmp/invite" "$tmp/reuse" ||
+    fail "再次复制改了邀请"
+sed -i '' '1s/.*/1000000000/' "$cache"
+if API_RESULT=offline hive invite a >"$tmp/reuse" 2>&1; then fail "复用了过期邀请"; fi
+absent "$tmp/reuse" "$line"
+hive invite a >"$tmp/reuse" && [ "$(head -1 "$cache")" -gt "$(date +%s)" ] || fail "未重发邀请"
 source "$root/lib/common.sh" || exit 1
+(
+    source "$root/lib/enroll.sh" && source "$root/lib/depot.sh" || exit 1
+    { echo 正在传文件。; echo 正在传文件。; sleep 2; echo 传完了。; } | _enroll_report a 1 >"$tmp/stream"
+    [ "$(grep -c '^正在传文件。$' "$tmp/stream")" = 1 ] || fail "同一进度反复输出"
+    contains "$tmp/stream" '正在传文件（已等'
+    [ "$(cmd_progress a)" = 传完了。 ] || fail "前台进度没有保留"
+    hive_before "$((SECONDS + 1))" /bin/sleep 10
+    [ "$?" = 124 ] || fail "单次探测超出等待上限"
+) || fail "等待和前台进度"
 for field in reusable:false ephemeral:false preauthorized:true; do
     [ "$(json_get "$tmp/body" "capabilities.devices.create.${field%:*}")" = "${field#*:}" ] || fail "入网钥匙参数"
 done
@@ -184,11 +232,17 @@ touch "$tmp/duplicate"
 if hive add a >"$tmp/log" 2>&1; then fail "同名设备"; fi
 contains "$tmp/log" '多台'
 mv "$tmp/duplicate" "$tmp/a/offline" || exit 1
-if hive add a >"$tmp/log" 2>&1; then fail "离线却加入成功"; fi
+BASH_ENV="$tmp/fast" hive add a >"$tmp/log" 2>&1
+[ "$?" = 124 ] || fail "远程登录超时没有暂停"
+contains "$tmp/log" '3 分钟'
+contains "$tmp/log" '我先暂停等候'
+[ ! -e "$cache" ] || fail "上线后仍留着邀请"
 [ ! -e "$HIVE_HOME/workers/a.conf" ] && [ ! -s "$HIVE_HOME/ssh_config" ] || fail "首次连接失败没有撤回"
 mv "$tmp/a/offline" "$tmp/online" || exit 1
-touch "$tmp/alone"
-hive add a && hive add a && hive add b >"$tmp/log" 2>&1 || fail "认领和重试"
+touch "$tmp/alone" "$tmp/a/late"
+echo 'sleep() { if [ -f "$FIXTURE/a/late" ]; then SECONDS=$((SECONDS + 550)); else SECONDS=$((SECONDS + 90)); fi; }' >"$tmp/fast"
+BASH_ENV="$tmp/fast" hive add a && hive add a && hive add b >"$tmp/log" 2>&1 || fail "认领和重试"
+[ -e "$tmp/a/tried" ] || fail "未重试远程登录"
 [ -e "$tmp/waited" ] || fail "未等待第一台工蜂"
 contains "$tmp/expiry" '/api/v2/device/node-a/key'
 contains "$tmp/expiry" '/api/v2/device/3/key'
@@ -218,7 +272,7 @@ for name in a b; do
 done
 hive list >"$tmp/list" && contains "$tmp/list" '已登录' || fail "登录状态"
 hive status a >"$tmp/status" && contains "$tmp/status" '负载' || fail "负载"
-# 逐段比较版本，拒绝无效值。自动更新失败仍能用原版本，下一次会重试。
+# 逐段比较版本。状态查询只读，写入前台失败时不得继续安装。
 remote="$tmp/a/.hive"
 echo 0.10.0 >"$tmp/app/VERSION"
 echo 0.9.99 >"$remote/VERSION"
@@ -233,12 +287,32 @@ echo 0.10.1 >"$tmp/app/VERSION"
 echo 0.10.0 >"$remote/VERSION"
 mkdir "$HIVE_HOME/update-a.lock" && touch "$HIVE_HOME/update-a.lock/$$" || exit 1
 : >"$HIVE_HOME/connection.log"
-hive status a >"$tmp/log" 2>&1 && contains "$tmp/log" '已登录' || fail "更新失败阻断状态查询"
-absent "$tmp/log" '自动更新'
-contains "$HIVE_HOME/connection.log" '自动更新未完成'
-[ -e "$remote/lib/legacy.sh" ] || fail "并发更新未互斥"
+hive status a >"$tmp/log" 2>&1 && contains "$tmp/log" '已登录' || fail "状态查询"
+contains "$tmp/log" '需同步'
+[ ! -s "$HIVE_HOME/connection.log" ] || fail "查询时尝试同步"
+rm "$tmp/a/installed"
+if hive add a >"$tmp/log" 2>&1; then fail "同步被锁住仍继续"; fi
+contains "$tmp/log" '没能同步'
+[ -e "$remote/lib/legacy.sh" ] && [ ! -e "$tmp/a/installed" ] || fail "同步失败仍安装"
 unlink "$HIVE_HOME/update-a.lock/$$" && rmdir "$HIVE_HOME/update-a.lock" || exit 1
-hive status a >"$tmp/log" 2>&1 && cmp "$tmp/app/VERSION" "$remote/VERSION" || fail "状态查询未重试更新"
+hive status a >"$tmp/log" 2>&1 && [ "$(cat "$remote/VERSION")" = 0.10.0 ] || fail "查状态改了版本"
+mkdir -p "$remote/login/lock.d" && touch "$remote/login/lock.d/$$" || exit 1
+if hive add a >"$tmp/log" 2>&1; then fail "登录中换了程序"; fi
+contains "$tmp/log" '没能同步'
+rm "$remote/login/lock.d/$$"
+# 让暂存的入口正常，切换后回读 VERSION 却失败。
+cat >"$tmp/bin/cat" <<'SH'
+#!/bin/bash
+if [ "${1:-}" = VERSION ] && [ -e lib/worker.sh ] && [ ! -e lib/legacy.sh ]; then echo invalid; exit; fi
+exec /bin/cat "$@"
+SH
+chmod +x "$tmp/bin/cat"
+if hive add a >"$tmp/log" 2>&1; then fail "回读版本错误仍继续"; fi
+rm "$tmp/bin/cat"
+contains "$tmp/log" '没能同步'
+[ -e "$remote/lib/legacy.sh" ] && [ "$(cat "$remote/VERSION")" = 0.10.0 ] && [ ! -e "$tmp/a/installed" ] &&
+    "$remote/bin/hive" help >/dev/null || fail "回读错误没恢复旧版"
+hive add a >"$tmp/log" 2>&1 && cmp "$tmp/app/VERSION" "$remote/VERSION" || fail "前台重试更新"
 echo 0.10.2 >"$tmp/app/VERSION"
 hive update || fail "更新"
 for name in a b; do cmp "$tmp/app/VERSION" "$tmp/$name/.hive/VERSION" || fail "版本"; done
