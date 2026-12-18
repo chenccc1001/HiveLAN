@@ -1,55 +1,35 @@
 # 工蜂端。只在调用时改 PATH 和权限掩码。
-worker_codex_install() (
-    set -u
-    export PATH="$HOME/.local/bin:$PATH"
-    if command -v codex >/dev/null 2>&1; then
-        say "工蜂已有 Codex，跳过安装。"
-        return 0
+worker_codex_ready() (
+    local root="$(hive_home)/opt/codex" entry="$HOME/.local/bin/codex" dir
+    asset "$1" || return 1
+    dir=${2:-$root/$version}
+    if [ "$#" = 1 ]; then
+        [ "$(readlink "$entry")" = "$root/current/bin/codex" ] &&
+            [ "$(readlink "$root/current")" = "$version" ] || return 1
     fi
-
-    local arch bin tmp release tag count i asset digest actual
-    case "$(uname -s)-$(uname -m)" in
-        Darwin-arm64) arch=aarch64 ;;
-        Darwin-x86_64) arch=x86_64 ;;
-        *) die "目前只能在苹果芯片或英特尔芯片的 Mac 上安装 Codex。" ;;
-    esac
-    bin="codex-$arch-apple-darwin"
-    umask 077
-    mkdir -p "$HOME/.local/bin" || die "无法创建用户程序目录。"
-    tmp=$(mktemp -d "$HOME/.local/bin/.codex.XXXXXXXX") || die "无法创建下载目录。"
-    # Bash 3.2 异常退出时可能已释放 local 变量。
-    trap "rm -rf $(shell_quote "$tmp")" EXIT
-    release=$tmp/release.json
-    _codex_download https://api.github.com/repos/openai/codex/releases/latest "$release" ||
-        die "无法查询 Codex 版本，请检查工蜂能否访问 GitHub。"
-    tag=$(json_get "$release" tag_name) && [[ $tag =~ ^rust-v[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
-        die "无法识别 Codex 正式版版本号。"
-    # plutil 的 raw 模式对数组返回元素个数。按名称找摘要，下载也锁定同一版本。
-    count=$(json_get "$release" assets) && [[ $count =~ ^[0-9]+$ ]] ||
-        die "无法读取 Codex 下载列表。"
-    digest=
-    for ((i=0; i<count; i++)); do
-        asset=$(json_get "$release" "assets.$i.name") || die "无法读取 Codex 文件名。"
-        if [ "$asset" = "$bin.tar.gz" ]; then
-            digest=$(json_get "$release" "assets.$i.digest") || digest=
-            break
-        fi
-    done
-    [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || die "官方文件缺少 SHA-256 校验值，已停止安装。"
-    _codex_download "https://github.com/openai/codex/releases/download/$tag/$bin.tar.gz" "$tmp/archive" ||
-        die "Codex 下载失败，请检查网络后重试。"
-    actual=$(shasum -a 256 "$tmp/archive") || die "无法计算文件校验值。"
-    [ "${actual%% *}" = "${digest#sha256:}" ] || die "Codex 文件校验失败，已停止安装。"
-    tar -xzf "$tmp/archive" -C "$tmp" "$bin" && [ -f "$tmp/$bin" ] && [ ! -L "$tmp/$bin" ] ||
-        die "无法解开 Codex 安装包。"
-    chmod 755 "$tmp/$bin" && mv "$tmp/$bin" "$HOME/.local/bin/codex" ||
-        die "无法把 Codex 装到用户程序目录。"
-    say "工蜂已安装 Codex ${tag#rust-v}。"
+    [ -x "$dir/bin/codex" ] && [ -x "$dir/bin/codex-code-mode-host" ] && [ -x "$dir/codex-path/rg" ] &&
+        [ "$(cat "$dir/.sha256" 2>/dev/null)" = "$sha" ] &&
+        [ "$(json_get "$dir/codex-package.json" target)" = "$target" ] &&
+        [ "$(json_get "$dir/codex-package.json" version)" = "$version" ] &&
+        [ "$("$dir/bin/codex" --version)" = "codex-cli $version" ]
 )
 
-_codex_download() {
-    curl -fsSL --proto '=https' --connect-timeout 15 --max-time 600 -o "$2" "$1"
-}
+worker_codex_install() (
+    local root="$(hive_home)/opt/codex" entry="$HOME/.local/bin/codex" tmp dir
+    asset "$1" || return 1
+    if [ -e "$entry" ] || [ -L "$entry" ]; then
+        [ "$(readlink "$entry")" = "$root/current/bin/codex" ] ||
+            die "工蜂上已有另一份 Codex，我保留了原文件，暂时不能继续安装。"
+    fi
+    mkdir -p "$root" "${entry%/*}" && tmp=$(mktemp -d "$root/.install.XXXXXXXX") || return 1
+    trap "rm -rf $(shell_quote "$tmp")" EXIT
+    dir="$tmp/package/vendor/$target"
+    tar -xzf "$2" -C "$tmp" "package/vendor/$target" &&
+        echo "$sha" >"$dir/.sha256" && worker_codex_ready "$1" "$dir" || die "工蜂上的 Codex 没通过检查。"
+    if [ -d "$root/$version" ]; then mv "$root/$version" "$tmp/previous" || return 1; fi
+    mv "$dir" "$root/$version" && ln -sfn "$version" "$root/current" &&
+        { [ -L "$entry" ] || ln -s "$root/current/bin/codex" "$entry"; } && worker_codex_ready "$1"
+)
 
 worker_codex_status() (
     set -u

@@ -74,7 +74,7 @@ hive_ssh_stdin() {
     if [ -n "${HIVE_SSH_SHIM:-}" ]; then
         "$HIVE_SSH_SHIM" "$1" "$2"
     else
-        ssh -F "$(hive_home)/ssh_config" -o BatchMode=yes "hive-$1" -- "$2"
+        ssh -T -F "$(hive_home)/ssh_config" -o BatchMode=yes "hive-$1" -- "$2"
     fi
 }
 

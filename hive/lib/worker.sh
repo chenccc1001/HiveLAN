@@ -195,18 +195,9 @@ worker_main() {
     [ "$#" -ge 1 ] || die "缺少工蜂命令。"
     shift
     case $action in
-        start|run|status|resume) valid_task_id "${1:-}" || die "活编号格式不对。" ;;
-        codex-*) source "$(hive_home)/lib/worker_agents.sh" || die "无法加载工蜂 Codex 模块。" ;;
-    esac
-    case $action in
-        prepare) [ "$#" = 1 ] || die "缺少项目名。"; worker_prepare "$1" ;;
-        idle) ( worker_lock ) ;;
-        start) [ "$#" = 4 ] || die "派活参数不完整。"; worker_launch start "$@" ;;
-        run) [ "$#" = 2 ] || die "运行参数不完整。"; worker_run "$@" ;;
-        status) worker_status "$1" ;;
-        resume) worker_launch resume "$1" ;;
         list) worker_list "$@" ;;
-        codex-install) worker_codex_install "$@" ;;
+        offset) [ "$#" = 4 ] && worker_asset "$@" ;;
+        receive) [ "$#" = 6 ] && worker_asset "$@" ;;
         codex-status) worker_codex_status "$@" ;;
         codex-login-start) worker_codex_login_start "$@" ;;
         codex-login-poll) worker_codex_login_poll "$@" ;;

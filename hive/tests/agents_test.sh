@@ -7,15 +7,23 @@ trap 'rm -r "$tmp"' EXIT
 export HOME="$tmp/queen" HIVE_HOME="$tmp/queen/.hive" CODEX_HOME="$tmp/codex-home"
 export WORKER="$tmp/worker" HIVE_SSH_SHIM="$tmp/bin/ssh-shim" PATH="$tmp/bin:/usr/bin:/bin"
 mkdir -p "$HOME" "$WORKER/.hive/bin" "$tmp/bin" "$CODEX_HOME" || exit 1
-cp "$root/lib/common.sh" "$root/lib/worker_agents.sh" "$WORKER/.hive/" || exit 1
-source "$root/lib/agents.sh" || exit 1
-
-say() { echo "$1"; }
-warn() { echo "$1" >&2; }
-die() { warn "$1"; exit 1; }
-valid_name() { [ "$1" = a ]; }
-hive_ssh() { "$HIVE_SSH_SHIM" "$1" "$2"; }
-remote_hive() { hive_ssh "$1" "~/.hive/bin/hive _worker '$2'"; }
+export QUEEN="$HOME"
+mkdir -p "$HIVE_HOME/workers" "$WORKER/.hive/lib"
+cp "$root/bin/hive" "$WORKER/.hive/bin/" && cp "$root"/lib/{common,worker,worker_agents,depot}.sh "$WORKER/.hive/lib/" || exit 1
+source "$root/lib/common.sh" && source "$root/lib/agents.sh" || exit 1
+# 用测试小包替换固定的字节数与校验值，保留实际分派、解包和传输流程。
+sed -E 's/n=[0-9]+ sha=[0-9a-f]{64}/n=$TEST_N sha=$TEST_SHA/' "$root/lib/depot.sh" >"$WORKER/.hive/lib/depot.sh"
+source "$WORKER/.hive/lib/depot.sh"
+cat >"$WORKER/.hive/lib/orca.sh" <<'SHIM'
+orca_node_asset() {
+    version=1.2.3 sha=$NODE_ARCHIVE node_sha=$NODE_BIN
+    urls="https://example.invalid/node"
+}
+orca_preflight() { [ ! -e "$HOME/unsupported" ] && orca_node_asset "$1"; }
+worker_orca_node_ready() { [ -f "$HOME/node-$node_sha" ]; }
+worker_orca_node_install() { [ "$version" = 1.2.3 ] && cp "$2" "$HOME/node-$node_sha"; }
+SHIM
+source "$WORKER/.hive/lib/orca.sh"
 expect() { [ "$1" = "$2" ] || die "预期 $1，得到 $2"; }
 
 cat >"$HIVE_SSH_SHIM" <<'SH'
@@ -23,53 +31,31 @@ cat >"$HIVE_SSH_SHIM" <<'SH'
 set -u
 [ "$1" = a ] && [ ! -e "$WORKER/offline" ] || exit 255
 export HOME="$WORKER" HIVE_HOME="$WORKER/.hive"
-exec /bin/bash -c "$2"
-SH
-cat >"$WORKER/.hive/bin/hive" <<'SH'
-#!/bin/bash
-set -u
-source "$HIVE_HOME/common.sh" || exit 1
-source "$HIVE_HOME/worker_agents.sh" || exit 1
-[ "$1" = _worker ] || exit 1
 case "$2" in
-    codex-status) worker_codex_status ;;
-    codex-install) worker_codex_install ;;
-    codex-login-start)
-        if [ -e "$HOME/forge" ]; then
-            echo "https://auth.openai.com.invalid/codex/device XXXX-XXXXX"
-        else
-            worker_codex_login_start
-        fi ;;
-    codex-login-poll) worker_codex_login_poll ;;
-    *) exit 1 ;;
+    *codex-login-start*) if [ -e "$HOME/forge" ]; then echo "https://auth.openai.com.invalid/codex/device XXXX-XXXXX"; exit; fi ;;
+    *receive*) if [ -e "$HOME/no-ack" ]; then cat >/dev/null; echo INVALID; exit; fi ;;
 esac
+exec /bin/bash -c "$2"
 SH
 cat >"$tmp/bin/open" <<'SH'
 #!/bin/bash
 set -u
 echo "$1" >>"$HOME/browser"
 SH
-cat >"$tmp/bin/uname" <<'SH'
-#!/bin/bash
-set -u
-case "$1" in
-    -s) echo Darwin ;;
-    -m) echo "${ARCH_TEST:-arm64}" ;;
-esac
-SH
 cat >"$tmp/bin/curl" <<'SH'
 #!/bin/bash
 set -u
 while [ "$1" != -o ]; do shift; done
 echo "$3" >>"$HOME/downloads"
-[ ! -e "$HOME/no-network" ] || exit 22
+[ "$HOME" = "$QUEEN" ] || exit 1
 case "$3" in
-    https://api.github.com/repos/openai/codex/releases/latest)
-        hash=$(shasum -a 256 "$HOME/archive") || exit 1
-        if [ -e "$HOME/bad" ]; then hash=$(printf '%064d' 0); fi
-        printf '{"tag_name":"rust-v1.2.3","assets":[{"name":"other"},{"name":"%s.tar.gz","digest":"sha256:%s"}]}' "$BIN" "${hash%% *}" >"$2" ;;
-    "https://github.com/openai/codex/releases/download/rust-v1.2.3/$BIN.tar.gz")
-        cp "$HOME/archive" "$2" ;;
+    *npmmirror*) echo bad >"$2" ;;
+    *npmjs.org*)
+        [ ! -e "$HOME/bad" ] || exit 22
+        if [ ! -f "$2" ]; then head -c 9 "$HOME/archive" >"$2"; exit 18; fi
+        [ "$(stat -f %z "$2")" = 9 ] || exit 1
+        tail -c +10 "$HOME/archive" >>"$2" ;;
+    *invalid/node) cp "$HOME/node" "$2" ;;
     *) exit 1 ;;
 esac
 SH
@@ -80,6 +66,7 @@ cat >"$WORKER/fake" <<'SH'
 #!/bin/bash
 set -u
 case "$*" in
+    --version) echo "codex-cli 0.179.0" ;;
     "login status")
         if [ -e "$HOME/logged" ]; then echo 'Logged in using ChatGPT' >&2; exit 0; fi
         echo 'Not logged in' >&2; exit 1 ;;
@@ -100,31 +87,62 @@ expect not_installed "$(agents_status a)"
 touch "$WORKER/offline"
 expect offline "$(agents_status a)"
 unlink "$WORKER/offline"
-touch "$WORKER/no-network"
-if (agents_install a) >"$tmp/error" 2>&1; then die "断网却继续安装"; fi
-grep -q '无法查询 Codex 版本' "$tmp/error" || die "下载错误提示缺失"
-if grep -q 'unbound variable' "$tmp/error" || compgen -G "$WORKER/.local/bin/.codex.*"; then
-    die "下载失败后未正确清理临时目录"
-fi
-unlink "$WORKER/no-network"
-echo "通过：下载失败清理临时目录"
-for arch in aarch64 x86_64; do
-    export BIN="codex-$arch-apple-darwin" ARCH_TEST="$arch"
-    if [ "$arch" = aarch64 ]; then ARCH_TEST=arm64; fi
-    cp "$WORKER/fake" "$WORKER/$BIN" && tar -czf "$WORKER/archive" -C "$WORKER" "$BIN" || exit 1
-    touch "$WORKER/bad"
-    if (agents_install a) >"$tmp/error" 2>&1; then die "校验失败却继续安装"; fi
-    grep -q 校验失败 "$tmp/error" && [ ! -e "$WORKER/.local/bin/codex" ] || die "校验失败处理异常"
-    unlink "$WORKER/bad"
+digest() { shasum -a 256 <"$1" | cut -d' ' -f1; }
+entry="$WORKER/.local/bin/codex"
+dir="$WORKER/.hive/opt/codex/current"
+mkdir -p "${entry%/*}"
+echo keep >"$entry"
+for arch in arm64 x86_64; do
+    echo "ARCH=$arch" >"$HIVE_HOME/workers/a.conf"
+    echo OS=darwin >>"$HIVE_HOME/workers/a.conf"
+    target="${arch/arm64/aarch64}-apple-darwin"
+    src="$tmp/pkg-$arch/package/vendor/$target"
+    mkdir -p "$src/bin" "$src/codex-path" || exit 1
+    printf '{"version":"0.179.0","target":"%s"}\n' "$target" >"$src/codex-package.json"
+    for item in bin/codex bin/codex-code-mode-host codex-path/rg; do
+        cp "$WORKER/fake" "$src/$item" && chmod +x "$src/$item" || exit 1
+    done
+    tar -czf "$HOME/archive" -C "$tmp/pkg-$arch" package || exit 1
+    echo "$arch" >"$HOME/node"
+    export TEST_N=$(stat -f %z "$HOME/archive") TEST_SHA=$(digest "$HOME/archive")
+    export NODE_ARCHIVE=$(digest "$HOME/node") NODE_BIN=$(digest "$WORKER/fake")
+    if [ "$arch" = arm64 ]; then
+        touch "$HOME/unsupported"
+        if (agents_install a) || [ -e "$HOME/downloads" ]; then die "预检失败仍下载"; fi
+        unlink "$HOME/unsupported"
+        touch "$HOME/bad"
+        if (agents_install a) 2>"$tmp/error"; then die "坏包通过"; fi
+        unlink "$HOME/bad"
+        if (agents_install a) 2>"$tmp/error"; then die "不同来源的同名文件被覆盖"; fi
+        grep -q '已有另一份' "$tmp/error" && expect keep "$(cat "$entry")" || die "未保护同名文件"
+        unlink "$entry"
+        touch "$WORKER/no-ack"
+        if (agents_install a); then die "错误回执通过"; fi
+        unlink "$WORKER/no-ack"
+        part="$WORKER/.hive/cache/$TEST_SHA.part"
+        rm -f "$part"
+        if head -c "$TEST_N" /dev/zero | remote_hive a receive codex-arm64 0.179.0 "$TEST_SHA" - 0 "$TEST_N" 2>"$tmp/error" >"$tmp/log"; then
+            die "损坏的整包通过"
+        fi
+        [ ! -e "$part" ] || die "损坏的整包未清除"
+        head -c 20 "$HOME/archive" | remote_hive a receive codex-arm64 0.179.0 "$TEST_SHA" - 0 "$TEST_N" >"$tmp/log" && die "短包通过"
+        expect 20 "$(remote_hive a offset codex-arm64 0.179.0 "$TEST_SHA" -)"
+    fi
     agents_install a || die "安装失败"
-    [ -x "$WORKER/.local/bin/codex" ] || die "安装位置错误"
-    if [ "$arch" = aarch64 ]; then unlink "$WORKER/.local/bin/codex"; fi
+    [ -L "$entry" ] && [ -L "$dir" ] && [ -x "$entry" ] || die "链接错误"
+    cmp "$HOME/node" "$WORKER/node-$NODE_BIN" || die "未安装 Orca 所需文件"
+    rm "$WORKER/node-$NODE_BIN"
 done
-before=$(cat "$WORKER/downloads")
+before=$(cat "$HOME/downloads")
+for item in bin/codex-code-mode-host codex-path/rg; do
+    unlink "$dir/$item" && agents_install a && [ -x "$dir/$item" ] || die "缺件未补装"
+done
 agents_install a || exit 1
-expect "$before" "$(cat "$WORKER/downloads")"
+expect "$before" "$(cat "$HOME/downloads")"
+[ ! -e "$WORKER/downloads" ] || die "工蜂发起下载"
+cmd_progress a | grep -q '文件已传完' || die "没有传输进度"
 expect not_logged_in "$(agents_status a)"
-echo "通过：两种架构安装、校验失败、已安装跳过、离线与未登录状态"
+echo "通过：预检、双架构、坏包换源、保护旧文件、回执、断点续传、补装和缓存"
 
 touch "$WORKER/forge"
 if (cmd_login a) >"$tmp/error" 2>&1; then die "蜂王接受了假网址"; fi
