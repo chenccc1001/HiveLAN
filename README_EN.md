@@ -10,16 +10,16 @@
 
 <p align="center"><sub>Under the hood: Tailscale + SSH bring your other Mac into Orca, and Codex on your main Mac sends it work.</sub></p>
 
-<div align="center">
-
-**[<kbd> <br> &nbsp; Connect a Mac &nbsp; <br> </kbd>](#start)** &nbsp; **[<kbd> <br> &nbsp; See what it does &nbsp; <br> </kbd>](#everyday-tasks)** &nbsp; <sub>[中文](README.md)</sub>
-
-</div>
+<p align="center">
+  <a href="#start"><img src="docs/assets/btn-start-en.svg?v=1" height="52" alt="Connect another Mac" /></a>
+  <a href="#everyday-tasks"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/btn-more-en-dark.svg?v=1" /><img src="docs/assets/btn-more-en.svg?v=1" height="52" alt="See what it can do" /></picture></a>
+</p>
 
 <p align="center">
   <a href="https://github.com/chenccc1001/HiveLAN/releases"><img alt="Beta release" src="https://img.shields.io/github/v/release/chenccc1001/HiveLAN?filter=hive-*&label=beta&labelColor=1d2233&color=eda94a&style=flat-square" /></a>
   <img alt="Platform: macOS" src="https://img.shields.io/badge/platform-macOS-f3e6cc?labelColor=1d2233&style=flat-square&logo=apple&logoColor=white" />
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-f3e6cc?labelColor=1d2233&style=flat-square" /></a>
+  &nbsp;<sup><a href="README.md">中文</a></sup>
 </p>
 
 <br>
@@ -27,7 +27,10 @@
 ## Who is it for?
 
 <p align="center">
-  <img src="docs/assets/who-for.svg?v=3" width="100%" alt="Split work across Macs, give an idle laptop a job, or take some load off your main Mac." /><br />
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/assets/who-for-mobile.svg?v=1" />
+    <img src="docs/assets/who-for.svg?v=3" width="100%" alt="Split work across Macs, give an idle laptop a job, or take some load off your main Mac." />
+  </picture><br />
   <sub>HiveLAN works only with Codex on macOS for now. Other AI icons in the picture are illustrative.</sub>
 </p>
 
@@ -45,7 +48,10 @@ Codex on your main Mac is the **queen**. It hands out tasks and checks results. 
 > Beta. Setup and connection have been tested in a simulated environment; the full process on two real Macs is still untested. If you get stuck, tell Codex on your main Mac first, or [report an issue](https://github.com/chenccc1001/HiveLAN/issues). Setup prompts and illustrations are in Chinese; the steps below translate what you'll see.
 
 <p align="center">
-  <img src="docs/assets/start-steps.svg?v=4" width="100%" alt="Send a message on your main Mac, paste the invitation on the other Mac, then return to watch the first task." />
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/assets/start-steps-mobile.svg?v=1" />
+    <img src="docs/assets/start-steps.svg?v=4" width="100%" alt="Send a message on your main Mac, paste the invitation on the other Mac, then return to watch the first task." />
+  </picture>
 </p>
 
 Three steps: send a message on your main Mac, paste one line on the other Mac, then come back to watch the first task.
@@ -58,7 +64,7 @@ Three steps: send a message on your main Mac, paste one line on the other Mac, t
 - [ ] **Both Macs**: Stay online and awake. Don't let them sleep.
 
 > [!IMPORTANT]
-> **Only connect Macs you control and trust.** Setup turns on Remote Login on the other Mac so your main Mac can control it. AI may read and change files there without asking each time. [What the other Mac opens up](hive/README.md)
+> **Only connect Macs you control and trust.** Setup turns on Remote Login on the other Mac so your main Mac can control it. AI may read and change files there without asking each time. [What the other Mac opens up](hive/README.md#接入后另一台-mac-会开放什么)
 
 ### 1. Send a message on your main Mac
 
@@ -143,7 +149,10 @@ This only appears if the other Mac isn't signed in to Codex yet.
 ## Everyday tasks
 
 <p align="center">
-  <img src="docs/assets/chat-demo.svg?v=4" width="100%" alt="In main-蜂王, the queen checks the card name sent back by the worker. You can now give the next task in the same chat." /><br />
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/assets/chat-demo-mobile.svg?v=1" />
+    <img src="docs/assets/chat-demo.svg?v=4" width="100%" alt="In main-蜂王, the queen checks the card name sent back by the worker. You can now give the next task in the same chat." />
+  </picture><br />
   <sub>Illustration. The real conversation happens in the 「main-蜂王」 chat in Orca.</sub>
 </p>
 

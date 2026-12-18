@@ -1,4 +1,5 @@
 """一次重新生成 docs/assets/ 下的全部插图：python3 build.py"""
+import buttons
 import chat_demo
 import footer
 import hive_story  # 导入时就算好了主动画
@@ -12,7 +13,11 @@ if __name__ == "__main__":
     print(f"hive-story.svg: {len(hive_story.svg.encode())} bytes")
     wordmark.build()
     who_for.build()
+    who_for.build_mobile()
     start_steps.build()
+    start_steps.build_mobile()
     chat_demo.build()
+    chat_demo.build_mobile()
+    buttons.build()
     footer.build()
     social.build()

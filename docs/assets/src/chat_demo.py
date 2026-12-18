@@ -34,18 +34,45 @@ MSGS = [  # (谁, 文字, 附件)
 LOOP = 12
 
 
-def build():
+class Layout:
+    """桌面版和手机版的尺寸。手机版：窗口 552 宽，“第一次派活成功”换到第二行，工蜂 a 的笔记本放在窗口下面。"""
+    def __init__(self, mobile=False):
+        self.mobile = mobile
+        if not mobile:
+            self.W, self.WW, self.AVX, self.L = W, WW, WX + 46, WX + 90
+            self.heights = [BH] * len(MSGS)
+        else:
+            self.W, self.WW, self.AVX, self.L = 600, 552, WX + 42, WX + 86
+            self.heights = [BH, BH, BH + LINE2, BH, BH]
+        self.gap = PITCH - BH
+        self.slots = [TOP + sum(h + self.gap for h in self.heights[:i]) for i in range(len(MSGS))]
+        self.scroll = self.slots[1] - self.slots[0]
+        # 窗口高：正好放下前 ROWS 行（往上滚一行后正好放下后 ROWS 行）
+        self.WH = HEAD + 18 + self.slots[ROWS - 1] + self.heights[ROWS - 1] - TOP + 18
+        if not mobile:
+            self.H = H
+            self.LX, self.LTOP = 1008, 116
+        else:
+            self.LX, self.LTOP = 244, WY + self.WH + 64
+            self.H = self.LTOP + 120 + 12 + 26
+
+
+LINE2 = 40   # 手机版气泡第二行的行高
+
+
+def _render(m):
     css = []
     T = f"{LOOP}s infinite"
     rise = "opacity:0;transform:translateY(10px)"
     on = "opacity:1;transform:translateY(0)"
+    W_, WW_, WH_ = m.W, m.WW, m.WH
 
     # ---- 循环：第 4 条 8% 出现；14–18% 窗口上滚一行；第 5 条 44% 出现；88–96% 滚回、后两条淡出 ----
     css.append(f"@keyframes m3{{0%,8%{{{rise}}}11%,88%{{{on}}}94%,100%{{opacity:0;transform:translateY(0)}}}}"
                f".m3{{opacity:0;animation:m3 {T} ease-out}}")
     css.append(f"@keyframes m4{{0%,44%{{{rise}}}47%,88%{{{on}}}94%,100%{{opacity:0;transform:translateY(0)}}}}"
                f".m4{{opacity:0;animation:m4 {T} ease-out}}")
-    css.append(f"@keyframes scr{{0%,14%{{transform:translateY(0)}}18%,88%{{transform:translateY(-{PITCH}px)}}"
+    css.append(f"@keyframes scr{{0%,14%{{transform:translateY(0)}}18%,88%{{transform:translateY(-{m.scroll}px)}}"
                f"96%,100%{{transform:translateY(0)}}}}.scr{{animation:scr {T} cubic-bezier(.45,0,.2,1)}}")
     # “…”正在输入（第 5 行）
     typ = [(4, "0%,19%{opacity:0}20%,43%{opacity:1}44%,100%{opacity:0}", T)]
@@ -54,11 +81,19 @@ def build():
     css.append("@keyframes dot{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}"
                ".d1{animation:dot 1s infinite}.d2{animation:dot 1s .15s infinite}.d3{animation:dot 1s .3s infinite}")
 
-    # ---- 右边：工蜂 a 的笔记本 ----
-    LX, LTOP = 1008, 116
+    # ---- 工蜂 a 的笔记本：桌面版在窗口右边（横线连过去），手机版在窗口下面（竖线连下来）----
+    LX, LTOP = m.LX, m.LTOP
     ix, iy, iw, ih = screen_box(LX, LTOP)
-    ly = LTOP + 60                                # 连线高度 = 屏幕中线
-    x0, x1 = WX + WW, LX - 92                     # 连线两端：窗口右边、笔记本左边
+    if not m.mobile:
+        ly = LTOP + 60                                # 连线高度 = 屏幕中线
+        x0, x1 = WX + WW_, LX - 92                    # 连线两端：窗口右边、笔记本左边
+        span = x1 - x0
+        tr = lambda d: f"transform:translateX({d:g}px)"
+    else:
+        lx = LX                                       # 竖线 x = 笔记本中线
+        y0, y1 = WY + WH_, LTOP
+        span = y1 - y0
+        tr = lambda d: f"transform:translateY({d:g}px)"
     # 蜂蜜：平时 0（空），干活时升起
     css.append("@keyframes wk{0%,25%{transform:translateY(0)}31%,38%{transform:translateY(-70px)}52%,100%{transform:translateY(0)}}"
                f".wk{{animation:wk {T} cubic-bezier(.45,0,.2,1)}}")
@@ -66,40 +101,36 @@ def build():
     css.append("@keyframes wb{0%,24.5%{opacity:0;transform:translateY(8px)}25.5%,39%{opacity:1;transform:translateY(0)}40%,100%{opacity:0}}"
                f".wb{{opacity:0;animation:wb {T}}}")
     # 沿线跑：去程气泡 g*，回程蜂蜜点 r*
-    span = x1 - x0
-    tr = lambda d: f"transform:translateX({d:g}px)"
     css.append(f"@keyframes gl{{0%,19.5%{{{tr(0)};opacity:0}}20%{{opacity:1}}24.5%{{{tr(span)};opacity:1}}"
                f"25.5%,100%{{{tr(span)};opacity:0}}}}.gl{{opacity:0;animation:gl {T} ease-in}}")
     css.append(f"@keyframes rl{{0%,39.5%{{{tr(span)};opacity:0}}40%{{opacity:1}}43.5%{{{tr(0)};opacity:1}}"
                f"44%,100%{{{tr(0)};opacity:0}}}}.rl{{opacity:0;animation:rl {T} ease-in}}")
     css.append(REDUCE + "*{animation:none!important}.m1,.m2,.m3,.m4{opacity:1;transform:none}"
-               f".scr{{transform:translateY(-{PITCH}px)}}"
+               f".scr{{transform:translateY(-{m.scroll}px)}}"
                ".t0,.wb,.gl,.rl{opacity:0}.wk{transform:none}}")
 
-    parts = [card(W, H), board(600, 200, W, H, opacity=".07")]
+    parts = [card(W_, m.H), board(W_ // 2, m.H // 2 if m.mobile else 200, W_, m.H, opacity=".07")]
 
     # ---- 窗口 ----
-    parts.append(f'<rect x="{WX}" y="{WY}" width="{WW}" height="{WH}" rx="14" fill="#ffffff" stroke="{NAVY}" '
+    parts.append(f'<rect x="{WX}" y="{WY}" width="{WW_}" height="{WH_}" rx="14" fill="#ffffff" stroke="{NAVY}" '
                  f'stroke-opacity=".14" stroke-width="{LW_FINE}"/>')
     parts.append("".join(f'<circle cx="{WX+28+i*20}" cy="{WY+28}" r="6" fill="{c}"/>'
                          for i, c in enumerate(("#e7b0a3", "#efd39a", "#b9d6a8"))))
-    parts.append(f'<text x="{WX+WW/2:g}" y="{WY+38}" text-anchor="middle" font-family="{FONT}" font-size="{FS_BODY}" '
+    parts.append(f'<text x="{WX+WW_/2:g}" y="{WY+38}" text-anchor="middle" font-family="{FONT}" font-size="{FS_BODY}" '
                  f'font-weight="500" fill="{NAVY}">{latin_hyphen("main-蜂王")}</text>')
-    parts.append(f'<path d="M{WX} {WY+HEAD}H{WX+WW}" stroke="{NAVY}" stroke-opacity=".08" stroke-width="{LW_FINE}"/>')
-    parts.append(f'<clipPath id="body"><rect x="{WX}" y="{WY+HEAD+6}" width="{WW}" height="{WH-HEAD-8}"/></clipPath>')
+    parts.append(f'<path d="M{WX} {WY+HEAD}H{WX+WW_}" stroke="{NAVY}" stroke-opacity=".08" stroke-width="{LW_FINE}"/>')
+    parts.append(f'<clipPath id="body"><rect x="{WX}" y="{WY+HEAD+6}" width="{WW_}" height="{WH_-HEAD-8}"/></clipPath>')
 
     tf = f'font-family="{FONT}" font-size="{FS_BODY}" fill="{NAVY}"'
-    L = WX + 90          # 蜂王消息左边
-    R = WX + WW - 24     # 我的消息右边
+    L = m.L              # 蜂王消息左边
+    R = WX + WW_ - 24    # 我的消息右边
     PAD = 22
     AV = 29              # 头像半径
 
-    def slot_y(i):
-        return TOP + i * PITCH
-
     msgs = []
     for i, (who, txt, att) in enumerate(MSGS):
-        y = slot_y(i)
+        y = m.slots[i]
+        bh = m.heights[i]
         tw = text_w(txt)
         inner = []
         shown = latin_hyphen(txt)
@@ -113,56 +144,82 @@ def build():
             extra, tail = 0, ""
             if att == "ok":
                 after = "第一次派活成功"
-                extra = 12 + 30 + 10 + text_w(after)
-                cx_ = L + PAD + tw + 12 + 15
-                tail = (check(cx_, y + BH / 2, 15, sw=3.4)
-                        + f'<text x="{cx_+25:g}" y="{y+BH/2+FS_BODY*.36:g}" {tf} font-weight="600">{after}</text>')
+                if bh == BH:          # 同一行：文字后面接对勾和“第一次派活成功”
+                    extra = 12 + 30 + 10 + text_w(after)
+                    cx_, cy_ = L + PAD + tw + 12 + 15, y + BH / 2
+                else:                 # 换到第二行
+                    extra = max(0, 30 + 10 + text_w(after) - tw)
+                    cx_, cy_ = L + PAD + 15, y + BH / 2 + LINE2
+                tail = (check(cx_, cy_, 15, sw=3.4)
+                        + f'<text x="{cx_+25:g}" y="{cy_+FS_BODY*.36:g}" {tf} font-weight="600">{after}</text>')
             bw = tw + extra + 2 * PAD
             # 头像：蜂蜜色圆底 + 戴王冠的蜂王（比原来大一圈，一眼看出是蜂王）
             ay = y + BH / 2
-            inner.append(f'<circle cx="{WX+46}" cy="{ay}" r="{AV}" fill="{HONEY}" fill-opacity=".18" '
+            inner.append(f'<circle cx="{m.AVX}" cy="{ay}" r="{AV}" fill="{HONEY}" fill-opacity=".18" '
                          f'stroke="{HONEY}" stroke-opacity=".7" stroke-width="{LW_FINE}"/>'
-                         + bee(WX + 44, ay + 3, .78, "queen"))
-            inner.append(f'<rect x="{L}" y="{y}" width="{bw:g}" height="{BH}" rx="18" fill="{CREAM}" '
+                         + bee(m.AVX - 2, ay + 3, .78, "queen"))
+            inner.append(f'<rect x="{L}" y="{y}" width="{bw:g}" height="{bh}" rx="18" fill="{CREAM}" '
                          f'stroke="{NAVY}" stroke-opacity=".3" stroke-width="{LW_FINE}"/>')
             inner.append(f'<text x="{L+PAD}" y="{y+BH/2+FS_BODY*.36:g}" {tf}>{shown}</text>' + tail)
             if att == "codex":
                 inner.append(f'<g transform="translate({L+bw+28:g} {y+BH/2-4})" stroke="{NAVY}">{bubble("codex", BUB)}</g>')
+                assert L + bw + 28 + 24 <= WX + WW_, "Codex 气泡超出窗口"
+            assert L + bw <= WX + WW_ - 12, f"气泡超出窗口：{txt}"
         msgs.append(f'<g class="m{i}">{"".join(inner)}</g>')
 
     for j, (slot, _, _) in enumerate(typ):
-        y = slot_y(slot)
+        y = m.slots[slot]
         msgs.append(f'<g class="t{j}"><rect x="{L}" y="{y}" width="96" height="{BH}" rx="18" fill="{CREAM}" '
                     f'stroke="{NAVY}" stroke-opacity=".3" stroke-width="{LW_FINE}"/>'
                     + "".join(f'<circle class="d{k+1}" cx="{L+28+k*20}" cy="{y+BH/2}" r="5" fill="{GREY}"/>' for k in range(3))
                     + "</g>")
     parts.append(f'<g clip-path="url(#body)"><g class="scr">{"".join(msgs)}</g></g>')
 
-    # ---- 连线：窗口右边 → 工蜂 a 的笔记本，两端各一个接口点 ----
-    parts.append(f'<path d="M{x0} {ly}H{x1}" stroke="{NAVY}" stroke-opacity=".28" stroke-width="{LW}" stroke-linecap="round"/>'
-                 f'<circle cx="{x0}" cy="{ly}" r="5" fill="#ffffff" stroke="{NAVY}" stroke-opacity=".5" stroke-width="{LW_FINE}"/>')
     honey = (f'<g clip-path="url(#scr)"><g transform="translate({LX} {iy+ih+10})"><g class="wk">'
              f'<path d="M-100 0C-40 -10 40 10 100 0V140H-100Z" fill="{HONEY}"/></g></g></g>')
-    parts.append(laptop(LX, LTOP, inner=honey + bee(LX - 6, iy + ih / 2 + 4, BEE_HERO), clip_id="scr")[0])
-    parts.append(f'<circle cx="{x1}" cy="{ly}" r="5" fill="#ffffff" stroke="{NAVY}" stroke-opacity=".5" stroke-width="{LW_FINE}"/>')
-    for c in ("wb",):
-        parts.append(f'<g class="{c}"><g transform="translate({LX} {LTOP-26})" stroke="{NAVY}">{bubble("codex", BUB)}</g></g>')
+    port = lambda x, y: (f'<circle cx="{x}" cy="{y}" r="5" fill="#ffffff" stroke="{NAVY}" stroke-opacity=".5" '
+                         f'stroke-width="{LW_FINE}"/>')
+    if not m.mobile:
+        # ---- 连线：窗口右边 → 工蜂 a 的笔记本，两端各一个接口点 ----
+        parts.append(f'<path d="M{x0} {ly}H{x1}" stroke="{NAVY}" stroke-opacity=".28" stroke-width="{LW}" stroke-linecap="round"/>'
+                     + port(x0, ly))
+        parts.append(laptop(LX, LTOP, inner=honey + bee(LX - 6, iy + ih / 2 + 4, BEE_HERO), clip_id="scr")[0])
+        parts.append(port(x1, ly))
+        wb_at, gl_at, rl_at = (LX, LTOP - 26), (x0, ly - 14), (x0, ly)
+        name = (f'<text x="{LX}" y="{LTOP+178}" text-anchor="middle" font-family="{FONT}" font-size="{FS_BODY}" '
+                f'font-weight="500" fill="{GREY}">工蜂 a</text>')
+    else:
+        # ---- 连线：窗口下边 → 工蜂 a 的笔记本顶边 ----
+        parts.append(f'<path d="M{lx} {y0}V{y1}" stroke="{NAVY}" stroke-opacity=".28" stroke-width="{LW}" stroke-linecap="round"/>')
+        parts.append(laptop(LX, LTOP, inner=honey + bee(LX - 6, iy + ih / 2 + 4, BEE_HERO), clip_id="scr")[0])
+        parts.append(port(lx, y0) + port(lx, y1))
+        wb_at, gl_at, rl_at = (LX + 60, LTOP - 26), (lx, y0 + 4), (lx, y0)
+        name = (f'<text x="{LX + 112 + 36}" y="{LTOP + 60 + FS_BODY*.36:g}" font-family="{FONT}" font-size="{FS_BODY}" '
+                f'font-weight="500" fill="{GREY}">工蜂 a</text>')
+    parts.append(f'<g class="wb"><g transform="translate({wb_at[0]} {wb_at[1]})" stroke="{NAVY}">{bubble("codex", BUB)}</g></g>')
     # 沿线跑的东西：去程小气泡、回程蜂蜜点
-    for c in ("gl",):
-        parts.append(f'<g class="{c}"><g transform="translate({x0} {ly-14})" stroke="{NAVY}">{bubble("codex", 1.8)}</g></g>')
-    for c in ("rl",):
-        parts.append(f'<g class="{c}">{check(x0, ly, 11, sw=2.6)}</g>')
-    parts.append(f'<text x="{LX}" y="{LTOP+178}" text-anchor="middle" font-family="{FONT}" font-size="{FS_BODY}" '
-                 f'font-weight="500" fill="{GREY}">工蜂 a</text>')
+    parts.append(f'<g class="gl"><g transform="translate({gl_at[0]} {gl_at[1]})" stroke="{NAVY}">{bubble("codex", 1.8)}</g></g>')
+    parts.append(f'<g class="rl">{check(rl_at[0], rl_at[1], 11, sw=2.6)}</g>')
+    parts.append(name)
 
-    svg = svg_doc(W, H, "在 main-蜂王 窗口里派活",
+    where = "右边" if not m.mobile else "下面"
+    svg = svg_doc(W_, m.H, "在 main-蜂王 窗口里派活",
                   "一个名为 main-蜂王 的对话窗口。蜂王先说“我来派第一件活”，接着说“已派给工蜂 a，去找练习卡片”，"
                   "旁边一个 Codex 气泡；最后回复“工蜂 a 报回「示例卡-7Q2mK8」”，后面一个对勾和“第一次派活成功”。"
                   "然后你说“让工蜂 a 把测试全跑一遍”，蜂王回复“跑完了：3 个失败”。"
-                  "右边一根线连着工蜂 a 的笔记本：派活时气泡沿线跑过去，笔记本里的蜂蜜升起，做完一个对勾沿线跑回来。",
+                  f"{where}一根线连着工蜂 a 的笔记本：派活时气泡沿线跑过去，笔记本里的蜂蜜升起，做完一个对勾沿线跑回来。",
                   "\n".join(parts), css="\n".join(css), defs_xml=defs())
-    write("chat-demo.svg", svg)
+    return svg
+
+
+def build():
+    write("chat-demo.svg", _render(Layout()))
+
+
+def build_mobile():
+    write("chat-demo-mobile.svg", _render(Layout(mobile=True)))
 
 
 if __name__ == "__main__":
     build()
+    build_mobile()

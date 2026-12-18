@@ -25,7 +25,8 @@ def perch(cx, kind):
     return bee(cx + LW_ / 2 - 40, TOP - 12, BEE_SMALL, kind)
 
 
-def build():
+def _scene():
+    """三块分镜（按桌面版坐标画好，各自包在 .p1/.p2/.p3 里）和共用的动画 CSS。返回 (css 列表, [p1, p2, p3])。"""
     T = "12s infinite"
     css = []
 
@@ -58,19 +59,7 @@ def build():
         css.append(kf(f"k{j}", [("0%,33%", 1), ("34%", 0), (f"{s}%", 0), (f"{s+2}%,100%", 1)]) + f".k{j}{{animation:k{j} {T}}}")
     css.append(kf("ok", [("0%,33%", 1), ("34%,56%", 0), ("59%,100%", 1)]) + f".ok{{animation:ok {T}}}")
 
-    parts = [card(W, H), board(600, 200, W, H, opacity=".07")]
-
-    # 面板底板
-    for x in XS:
-        parts.append(f'<rect x="{x}" y="{PY}" width="{PW}" height="{PH}" rx="14" fill="#ffffff" stroke="{NAVY}" stroke-opacity=".08"/>')
-
-    # 面板之间的箭头
-    ay = TOP + LH_ / 2
-    for i in range(2):
-        x1, x2 = XS[i] + PW + 10, XS[i + 1] - 10
-        for cls, col in (("", LINE), (f' class="a{i+1}"', HONEY)):
-            parts.append(f'<g{cls} fill="none" stroke="{col}" stroke-width="{LW}" stroke-linecap="round" stroke-linejoin="round">'
-                         f'<path d="M{x1} {ay}H{x2}"/><path d="M{x2-8} {ay-8}L{x2} {ay}L{x2-8} {ay+8}"/></g>')
+    parts = []
 
     pill = lambda x, y, w, fill=LINE, op="1", cls="": (
         f'<rect{(" class=" + chr(34) + cls + chr(34)) if cls else ""} x="{x:g}" y="{y:g}" width="{w}" height="12" rx="6" '
@@ -131,34 +120,105 @@ def build():
     css.append(REDUCE + "*{animation:none!important}.p1,.p2,.p3,.k0,.k1,.k2,.ok,.fl,.s1d,.s2d,.s3d,.a1,.a2{opacity:1}"
                ".s1c,.s2c,.s3c,.s2u,.s3u{opacity:0}.say{transform:none}"
                f".fl{{{q(BC)}}}.hr{{transform:translateY(20px)}}}}")
+    return css, parts
 
-    # 序号圈 + 标签：未到和已完成用常规字重的灰蓝色（对比度约 6:1），只有当前这步加粗、用深蓝
+
+R_NUM = 19   # 序号圈半径
+
+
+def _marker(i, label, ccx, cy):
+    """序号圈 + 标签（三种状态叠在一起，由动画切换）：未到和已完成用常规字重的灰蓝色（对比度约 6:1），
+    只有当前这步加粗、用深蓝。(ccx, cy) 是圈心，标签紧跟在圈右边。"""
+    r = R_NUM
+    tx_ = ccx + r + 14
+    ty = cy + FS_LABEL * .36
+    t = f'font-family="{FONT}" font-size="{FS_LABEL}"'
+    n = f'x="{ccx:g}" y="{cy+10:g}" text-anchor="middle" font-family="{FONT}" font-size="{FS_BODY}"'
+    out = []
+    if i > 1:
+        out.append(f'<g class="s{i}u"><circle cx="{ccx:g}" cy="{cy:g}" r="{r-1}" fill="none" stroke="{GREY}" stroke-width="2"/>'
+                   f'<text {n} fill="{GREY}">{i}</text>'
+                   f'<text x="{tx_:g}" y="{ty:g}" {t} fill="{GREY}">{label}</text></g>')
+    out.append(f'<g class="s{i}c"><circle cx="{ccx:g}" cy="{cy:g}" r="{r}" fill="{NAVY}"/>'
+               f'<text {n} font-weight="{W_CURRENT}" fill="{CREAM}">{i}</text>'
+               f'<text x="{tx_:g}" y="{ty:g}" {t} font-weight="{W_CURRENT}" fill="{NAVY}">{label}</text></g>')
+    out.append(f'<g class="s{i}d">{check(ccx, cy, r, sw=4)}'
+               f'<text x="{tx_:g}" y="{ty:g}" {t} fill="{GREY}">{label}</text></g>')
+    return out
+
+
+DESC = ("三台笔记本依次亮起。第一步“主力电脑发一句话”：主力电脑（屏幕角上趴着蜂王）的对话窗口里发出“帮我装 HiveLAN”。"
+        "第二步“另一台粘贴一行”：另一台电脑（屏幕角上趴着工蜂）的终端里粘贴一行命令，出现对勾。"
+        "第三步“派出第一个任务”：回到主力电脑，在 Orca 的 main-蜂王 窗口里，一个 Codex 气泡从派活消息飞进工蜂格子，"
+        "格子里的蜂蜜升起。")
+
+
+def build():
+    css, panels = _scene()
+    parts = [card(W, H), board(600, 200, W, H, opacity=".07")]
+
+    # 面板底板
+    for x in XS:
+        parts.append(f'<rect x="{x}" y="{PY}" width="{PW}" height="{PH}" rx="14" fill="#ffffff" stroke="{NAVY}" stroke-opacity=".08"/>')
+
+    # 面板之间的箭头
+    ay = TOP + LH_ / 2
+    for i in range(2):
+        x1, x2 = XS[i] + PW + 10, XS[i + 1] - 10
+        for cls, col in (("", LINE), (f' class="a{i+1}"', HONEY)):
+            parts.append(f'<g{cls} fill="none" stroke="{col}" stroke-width="{LW}" stroke-linecap="round" stroke-linejoin="round">'
+                         f'<path d="M{x1} {ay}H{x2}"/><path d="M{x2-8} {ay-8}L{x2} {ay}L{x2-8} {ay+8}"/></g>')
+    parts += panels
+
     for i, (x, label) in enumerate(zip(XS, LABELS), 1):
-        r = 19
         tw = len(label) * FS_LABEL
-        gx_ = x + PW / 2 - (2 * r + 14 + tw) / 2
-        ccx, tx_ = gx_ + r, gx_ + 2 * r + 14
-        ty = LY + FS_LABEL * .36
-        t = f'font-family="{FONT}" font-size="{FS_LABEL}"'
-        n = f'x="{ccx:g}" y="{LY+10}" text-anchor="middle" font-family="{FONT}" font-size="{FS_BODY}"'
-        if i > 1:
-            parts.append(f'<g class="s{i}u"><circle cx="{ccx:g}" cy="{LY}" r="{r-1}" fill="none" stroke="{GREY}" stroke-width="2"/>'
-                         f'<text {n} fill="{GREY}">{i}</text>'
-                         f'<text x="{tx_:g}" y="{ty:g}" {t} fill="{GREY}">{label}</text></g>')
-        parts.append(f'<g class="s{i}c"><circle cx="{ccx:g}" cy="{LY}" r="{r}" fill="{NAVY}"/>'
-                     f'<text {n} font-weight="{W_CURRENT}" fill="{CREAM}">{i}</text>'
-                     f'<text x="{tx_:g}" y="{ty:g}" {t} font-weight="{W_CURRENT}" fill="{NAVY}">{label}</text></g>')
-        parts.append(f'<g class="s{i}d">{check(ccx, LY, r, sw=4)}'
-                     f'<text x="{tx_:g}" y="{ty:g}" {t} fill="{GREY}">{label}</text></g>')
+        gx_ = x + PW / 2 - (2 * R_NUM + 14 + tw) / 2
+        parts += _marker(i, label, gx_ + R_NUM, LY)
 
-    svg = svg_doc(W, H, "HiveLAN 开始三步",
-                  "三台笔记本依次亮起。第一步“主力电脑发一句话”：主力电脑（屏幕角上趴着蜂王）的对话窗口里发出“帮我装 HiveLAN”。"
-                  "第二步“另一台粘贴一行”：另一台电脑（屏幕角上趴着工蜂）的终端里粘贴一行命令，出现对勾。"
-                  "第三步“派出第一个任务”：回到主力电脑，在 Orca 的 main-蜂王 窗口里，一个 Codex 气泡从派活消息飞进工蜂格子，"
-                  "格子里的蜂蜜升起。下面的序号圈依次变成对勾。",
+    svg = svg_doc(W, H, "HiveLAN 开始三步", DESC + "下面的序号圈依次变成对勾。",
                   "\n".join(parts), css="\n".join(css), defs_xml=defs())
     write("start-steps.svg", svg)
 
 
+# ---- 手机版 start-steps-mobile.svg（600 宽）：三步竖着排，像一条时间线 ----
+# 每步：上面一行「序号圈 + 步骤名」，下面一块白底面板放笔记本；序号圈之间用竖线连起来（轮到下一步时变成蜂蜜色）。
+MW = 600
+M_PAD = 24
+M_CX = M_PAD + 40                 # 序号圈和时间线的 x
+M_PX = M_CX + 34                  # 面板左边
+M_PW = MW - M_PAD - M_PX          # 面板宽
+M_HEAD = 46                       # 标题行高（圈心在中间）
+M_PH = 246                        # 面板高
+M_STEP = M_HEAD + 12 + M_PH       # 一步的高度
+M_GAP = 24                        # 步与步之间
+ART_Y0, ART_Y1 = TOP - 37, TOP + LH_ + 12   # 一块分镜在桌面坐标里的上下范围（含趴着的蜜蜂和底座）
+
+
+def build_mobile():
+    css, panels = _scene()
+    H_ = M_PAD * 2 + 3 * M_STEP + 2 * M_GAP
+    parts = [card(MW, H_), board(300, H_ // 2, MW, H_, opacity=".07")]
+    tops = [M_PAD + i * (M_STEP + M_GAP) for i in range(3)]
+    # 时间线：圈 i 下沿 → 圈 i+1 上沿；底下一条浅线，上面一条蜂蜜色的（a1/a2 与桌面版箭头同一个动画）
+    for i in range(2):
+        y1 = tops[i] + M_HEAD / 2 + R_NUM + 10
+        y2 = tops[i + 1] + M_HEAD / 2 - R_NUM - 10
+        for cls, col in (("", "#ebe5db"), (f' class="a{i+1}"', HONEY)):
+            parts.append(f'<g{cls} fill="none" stroke="{col}" stroke-width="{LW}" stroke-linecap="round" stroke-linejoin="round">'
+                         f'<path d="M{M_CX} {y1:g}V{y2:g}"/><path d="M{M_CX-8} {y2-8:g}L{M_CX} {y2:g}L{M_CX+8} {y2-8:g}"/></g>')
+    for i, (g, label, top) in enumerate(zip(panels, LABELS, tops), 1):
+        py = top + M_HEAD + 12
+        parts.append(f'<rect x="{M_PX}" y="{py}" width="{M_PW}" height="{M_PH}" rx="14" fill="#ffffff" '
+                     f'stroke="{NAVY}" stroke-opacity=".08"/>')
+        dx = M_PX + M_PW / 2 - (XS[i - 1] + PW / 2)
+        dy = py + M_PH / 2 - (ART_Y0 + ART_Y1) / 2
+        parts.append(f'<g transform="translate({dx:g} {dy:g})">{g}</g>')
+        parts += _marker(i, label, M_CX, top + M_HEAD / 2)
+    svg = svg_doc(MW, H_, "HiveLAN 开始三步", DESC + "左边的序号圈依次变成对勾。",
+                  "\n".join(parts), css="\n".join(css), defs_xml=defs())
+    write("start-steps-mobile.svg", svg)
+
+
 if __name__ == "__main__":
     build()
+    build_mobile()

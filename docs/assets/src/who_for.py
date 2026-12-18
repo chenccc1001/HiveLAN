@@ -23,7 +23,8 @@ def qbez(p0, p1, p2, t):
     return tuple((1 - t) ** 2 * a + 2 * (1 - t) * t * b + t ** 2 * c for a, b, c in zip(p0, p1, p2))
 
 
-def build():
+def _scene():
+    """三幅插画（按桌面版坐标画好）和共用的动画 CSS。返回 (css 列表, [左, 中, 右])。"""
     css = [
         # 中间：睡 → 醒 → 再睡
         "@keyframes zz{0%,28%{opacity:1}34%,86%{opacity:0}92%,100%{opacity:1}}.zz{animation:zz 10s infinite}",
@@ -34,10 +35,7 @@ def build():
         ".hm{transform:translateY(74px);animation:hm 10s infinite cubic-bezier(.45,0,.2,1)}",
     ]
 
-    parts = [card(W, H), board(600, 200, W, H, opacity=".07")]
-    for x in XS:
-        parts.append(f'<rect x="{x}" y="{CY}" width="{CW}" height="{CH}" rx="14" fill="#ffffff" '
-                     f'stroke="{NAVY}" stroke-opacity=".08"/>')
+    parts = []
 
     # ---- 左卡：三个挨着的格子（格内蜂），头顶三个 AI 气泡 ----
     cx = XS[0] + CW / 2
@@ -110,20 +108,63 @@ def build():
     css.append(REDUCE + "*{animation:none!important}.zz,.eyeC,.dust{opacity:0}.eyeO{opacity:1}"
                f".hm{{transform:translateY(4px)}}.hr{{transform:translateY(14px)}}"
                f".fly{{opacity:1;transform:translate({rest[0]}px,{rest[1]}px)}}}}")
+    return css, [parts[0], parts[1], "\n".join(parts[2:])]
+
+
+DESC = ("三张小卡。第一张：三个挨着的蜂巢格，每格一只蜜蜂，头顶分别是 Codex、Claude、Antigravity 的图标，"
+        "标签“好几台电脑一起用”。第二张：一台落灰、结了蛛网的笔记本里睡着一只蜜蜂，它醒来后灰尘散掉、"
+        "屏幕里的蜂蜜升起、开始干活，标签“闲置电脑别吃灰”。第三张：主力电脑的笔记本里是平静的蜂王，"
+        "任务气泡顺着带箭头的虚线飞到另一台电脑的工蜂格子里，标签“给主力电脑减负”。")
+
+
+def build():
+    css, illos = _scene()
+    parts = [card(W, H), board(600, 200, W, H, opacity=".07")]
+    for x in XS:
+        parts.append(f'<rect x="{x}" y="{CY}" width="{CW}" height="{CH}" rx="14" fill="#ffffff" '
+                     f'stroke="{NAVY}" stroke-opacity=".08"/>')
+    parts += illos
 
     # ---- 标签（同一字号、中等字重）----
     for x, label in zip(XS, LABELS):
         parts.append(f'<text x="{x+CW/2:g}" y="{LBL_Y}" text-anchor="middle" font-family="{FONT}" '
                      f'font-size="{FS_LABEL}" font-weight="{W_LABEL}" fill="{NAVY}">{label}</text>')
 
-    svg = svg_doc(W, H, "HiveLAN 适合谁",
-                  "三张小卡。第一张：三个挨着的蜂巢格，每格一只蜜蜂，头顶分别是 Codex、Claude、Antigravity 的图标，"
-                  "标签“好几台电脑一起用”。第二张：一台落灰、结了蛛网的笔记本里睡着一只蜜蜂，它醒来后灰尘散掉、"
-                  "屏幕里的蜂蜜升起、开始干活，标签“闲置电脑别吃灰”。第三张：主力电脑的笔记本里是平静的蜂王，"
-                  "任务气泡顺着带箭头的虚线飞到另一台电脑的工蜂格子里，标签“给主力电脑减负”。",
-                  "\n".join(parts), css="\n".join(css), defs_xml=defs())
+    svg = svg_doc(W, H, "HiveLAN 适合谁", DESC, "\n".join(parts), css="\n".join(css), defs_xml=defs())
     write("who-for.svg", svg)
+
+
+# ---- 手机版 who-for-mobile.svg（600 宽）：三张卡竖着排，每张左边插画、右边两行标签 ----
+MW = 600
+M_PAD, M_GAP, M_PH = 24, 16, 224          # 外边距、卡间距、每张卡高
+M_LINES = [("好几台电脑", "一起用"), ("闲置电脑", "别吃灰"), ("给主力电脑", "减负")]
+# 每幅插画在桌面坐标里的范围（左右半宽、上下 y），用来在手机卡片里居中
+M_BOUNDS = [(120, 104, 254), (112, 124, 256), (140, 70, 256)]
+M_ART_CX = M_PAD + 24 + 140               # 插画中心 x（最宽的右图半宽 140，离卡片左边 24）
+M_TXT_X = M_ART_CX + 140 + 30             # 标签左边
+
+
+def build_mobile():
+    css, illos = _scene()
+    H_ = M_PAD * 2 + 3 * M_PH + 2 * M_GAP
+    parts = [card(MW, H_), board(300, H_ // 2, MW, H_, opacity=".07")]
+    for i, (g, (hw, y0, y1), lines) in enumerate(zip(illos, M_BOUNDS, M_LINES)):
+        top = M_PAD + i * (M_PH + M_GAP)
+        parts.append(f'<rect x="{M_PAD}" y="{top}" width="{MW - 2 * M_PAD}" height="{M_PH}" rx="14" fill="#ffffff" '
+                     f'stroke="{NAVY}" stroke-opacity=".08"/>')
+        dx = M_ART_CX - (XS[i] + CW / 2)
+        dy = top + M_PH / 2 - (y0 + y1) / 2
+        parts.append(f'<g transform="translate({dx:g} {dy:g})">{g}</g>')
+        mid = top + M_PH / 2
+        for k, line in enumerate(lines):
+            y = mid + (k - .5) * 42 + FS_LABEL * .36
+            parts.append(f'<text x="{M_TXT_X}" y="{y:g}" font-family="{FONT}" font-size="{FS_LABEL}" '
+                         f'font-weight="{W_LABEL}" fill="{NAVY}">{line}</text>')
+    svg = svg_doc(MW, H_, "HiveLAN 适合谁", DESC.replace("三张小卡", "三张竖着排的小卡"), "\n".join(parts),
+                  css="\n".join(css), defs_xml=defs())
+    write("who-for-mobile.svg", svg)
 
 
 if __name__ == "__main__":
     build()
+    build_mobile()

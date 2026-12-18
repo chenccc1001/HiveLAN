@@ -16,13 +16,14 @@ python3 hive_story.py     # 只生成主动画 hive-story.svg
 | `marks.svgfrag` | Codex / Claude / Antigravity 图标片段，图标归各自所有者，仅用于标识 |
 | `hive_story.py` | `hive-story.svg` 主动画（20 秒一循环） |
 | `wordmark.py` | `wordmark-light.svg` / `wordmark-dark.svg` 字标 |
-| `who_for.py` | `who-for.svg` 适合谁（10 秒一循环） |
-| `start_steps.py` | `start-steps.svg` 开始三步（12 秒一循环） |
-| `chat_demo.py` | `chat-demo.svg` 对话演示（12 秒一循环） |
+| `who_for.py` | `who-for.svg` 适合谁（10 秒一循环）；`who-for-mobile.svg` 手机竖排版 |
+| `start_steps.py` | `start-steps.svg` 开始三步（12 秒一循环）；`start-steps-mobile.svg` 手机竖排版 |
+| `chat_demo.py` | `chat-demo.svg` 对话演示（12 秒一循环）；`chat-demo-mobile.svg` 手机竖排版 |
+| `buttons.py` | 首屏入口按钮 `btn-start.svg`、`btn-more.svg`、`btn-more-dark.svg`，英文版 `*-en.svg`（静态） |
 | `footer.py` | `footer-light.svg` / `footer-dark.svg` 页尾收尾图（静态） |
 | `social.py` | `src/social.svg` → `social.png` 社交预览图（1280×640） |
 
-约定：画布宽 1200（社交图 1280）；图里文字不小于 28px（主动画的图例和步骤条约 20–22px）；每张 SVG 不超过 60KB；动画周期不短于 6 秒，并且在“减少动态效果”时停在完成后的画面。改图后在 README 的图片地址里把 `?v=` 版本号加一，避免 GitHub 缓存旧图。
+约定：画布宽 1200（社交图 1280；手机版 600；按钮按 1:1 像素画）；图里文字不小于 28px（主动画的图例和步骤条约 20–22px）；每张 SVG 不超过 60KB；动画周期不短于 6 秒，并且在“减少动态效果”时停在完成后的画面。改图后在 README 的图片地址里把 `?v=` 版本号加一，避免 GitHub 缓存旧图。
 
 ## 线稿规范
 
@@ -65,6 +66,20 @@ python3 hive_story.py     # 只生成主动画 hive-story.svg
 
 - 米色卡片图（适合谁、开始三步、对话演示）只有一版，深色页面上直接用。
 - 透明底的图（字标、页尾）做深浅两版：深色版线条和字改成浅米，蜂巢格内底仍是米色（蜜蜂白肚子要有底色）。
+
+**手机版（`*-mobile.svg`）**
+
+- 适合谁、开始三步、对话演示各有一张手机版，画布宽 600，内容竖着排。README 里用 `<picture>` 加 `<source media="(max-width: 600px)" srcset="…-mobile.svg?v=N" />`，窄屏自动换成手机版（已在真实 GitHub 页面上实测）。主动画不做手机版。
+- 手机版不重新画插画：同一个脚本里的同一套部件和动画，只是排法不同（插画按桌面坐标画好，再整体平移到手机卡片里），所以两版永远一致。
+- 图里字仍是 28：600 宽画布在 390 宽手机上缩到约 0.6 倍，字约 17px，能读。
+- 高度控制在手机上一屏以内（最高的开始三步约 600px）。
+- 放不下一行的文字换成两行（适合谁的标签、对话里“第一次派活成功”），不缩字号。
+
+**按钮**
+
+- 主按钮蜂蜜色实底 + 深蓝字，左边带加号的小蜂巢格，右边箭头；次按钮米色底 + 深蓝描边，右边向下箭头。都是深蓝描边加 4 像素深蓝“硬阴影”，和线稿插图一样不模糊。
+- 按 1:1 像素画（按钮本体高 46，加阴影共 52），README 里写 `height="52"`；字号 17（英文 16），系统字体。两个按钮同宽，手机放不下时上下换行也整齐。
+- 次按钮的米色在深色页面上太亮，做了深色版（深蓝底、浅米描边和字），用 `prefers-color-scheme` 的 `<picture>` 切换；主按钮只有一版。
 
 **动画**
 
