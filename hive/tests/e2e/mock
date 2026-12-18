@@ -75,7 +75,7 @@ case $cmd in
         r=$HIVE_JOIN_ROOT
         [[ $r == "$LAB"/[ab] ]] || exit 2
         case "$*" in
-            -v|'-n -v'|'-n mkdir -p '*|'-n install -m 755 '*|'-n '*' install-system-daemon') : ;;
+            -v|'-n -v'|'-n true'|'-n mkdir -p '*|'-n install -m 755 '*|'-n '*' install-system-daemon') : ;;
             '-n systemsetup -getremotelogin') echo 'Remote Login: On' ;;
             "-n $r/usr/local/bin/tailscale status --peers=false")
                 [ -s "$r/joined" ] || { echo 'Logged out.'; exit 1; }

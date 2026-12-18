@@ -34,6 +34,7 @@ echo "$cmd $*" >>"$r/calls"
 case $cmd in
     uname) if [[ $1 == -s ]]; then echo "${OS:-Darwin}"; else echo "${ARCH:-arm64}"; fi ;;
     id) echo "${LOGIN_NAME:-hive-a}" ;;
+    true) if [[ -f $r/sudo_expired ]]; then rm -f "$r/sudo_expired"; exit 1; fi ;;
     sleep) : ;;
     xcode-select)
         if [[ $1 == -p ]]; then [[ -f $r/tools ]]; else touch "$r/tools"; fi ;;
@@ -202,6 +203,11 @@ invoke "${args[@]}" || fail '重复运行'
 if grep -Eq '^(curl|softwareupdate|tailscaled|tailscale up|systemsetup -set|launchctl enable)' "$log"; then fail '重复执行'; fi
 [[ $(grep -Fxc "$key" "$file") == 1 ]] || fail '添加重复公钥'
 printf '原有内容' | cmp - "$file".hive-bak-* || fail '重复备份'
+reset_root
+touch "$r/sudo_expired"
+invoke "${args[@]}" || fail '权限过期后重新输入密码'
+grep -q '管理员权限已过期' "$tmp/out" || fail '未提示重新输入密码'
+[[ $(grep -cx 'sudo -v' "$log") == 2 ]] || fail '应再要一次密码'
 echo '通过：完整安装、设备名、权限、备份、去重、跳过已完成步骤、钥匙未写入日志'
 
 STATE=Starting reject 没有准备好 "${args[@]}"

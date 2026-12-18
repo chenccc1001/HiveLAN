@@ -11,7 +11,16 @@ run() {
         command "$@"
     fi
 }
-admin() { run sudo -n "$@"; }
+# 管理员权限可能在长时间等待（如装开发者工具）后过期：先检查，过期就请用户再输一次密码。
+admin() {
+    if ! run sudo -n true 2>/dev/null; then
+        say "管理员权限已过期，请再输入一次这台 Mac 的开机密码。" >&3  # 3 号是终端输出，调用处可能把 1、2 丢弃
+        local tty=/dev/tty
+        [[ -z $root ]] || tty=$root/confirm
+        run sudo -v <"$tty" || return 1
+    fi
+    run sudo -n "$@"
+}
 
 parse_args() {
     local name_re='^[a-z0-9][a-z0-9-]{0,15}$'
@@ -250,6 +259,7 @@ authorize() {
 }
 
 main() {
+    exec 3>&1
     set -u -o pipefail
     export LC_ALL=C
     PATH=/usr/bin:/bin:/usr/sbin:/sbin
