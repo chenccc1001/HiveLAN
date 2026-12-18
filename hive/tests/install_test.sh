@@ -93,7 +93,7 @@ echo broken >"$work/bad"
 for package in pkg.tgz bad; do
     export PACKAGE="$work/$package"
     sha=$(shasum -a 256 <"$PACKAGE") || exit 1
-    line=$(grep '^(' "$src/README.md" | sed "s|<URL>|https://example.invalid/pkg|;s|<SHA256>|${sha%% *}|")
+    line=$(grep '^(' "$src/README.md" | sed -E "s|u='[^']*'|u='https://example.invalid/pkg'|;s|= '([0-9a-f]{64}\|<SHA256>)'|= '${sha%% *}'|")
     /bin/zsh -fc "$line" >"$work/result" 2>&1
     rc=$?
     case $package in
