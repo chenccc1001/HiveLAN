@@ -72,7 +72,7 @@ cp "$root/MAIN.md" "$HIVE_HOME/" && cp "$HIVE_HOME/workers/"{a,b}.conf || exit 1
 export HIVE_SSH_SHIM="$tmp/shim"
 cat >"$HIVE_SSH_SHIM" <<'SH'
 #!/bin/bash
-[ -z "${BAD:-}" ] || { echo relative; exit; }
+if [[ $2 == *工蜂练习* && -n ${BAD:-} ]]; then printf '%s\n' "$BAD"; exit; fi
 HOME="$HOME/$1" /bin/zsh -fc "$2"
 SH
 chmod +x "$HIVE_SSH_SHIM" && mkdir "$HOME/a" "$HOME/b" || exit 1
@@ -85,22 +85,57 @@ for args in 'a H' 'a H E relative'; do
     if practice $args 2>/dev/null; then fail "接受不完整参数"; fi
 done
 if practice '' H E 2>/dev/null || practice a '' E 2>/dev/null || practice a H E '' 2>/dev/null ||
-    BAD=1 practice a H E 2>/dev/null; then fail "空值或相对路径通过"; fi
+    BAD=relative/示例卡-abcdef practice a H E 2>/dev/null; then fail "空值或相对路径通过"; fi
+for bad in '/folder' '/folder/other' $'/folder\n/示例卡-abcdef'; do
+    if BAD=$bad practice a H E 2>/dev/null; then fail "接受错误卡片路径"; fi
+done
 for A in a b; do
     practice "$A" "ssh-$A" "env-$A" >out || fail "准备练习"
     cmp "$root/VERSION" "$HOME/$A/.hive/VERSION" || fail "练习前未同步"
     Q=$(head -1 out); W=$(tail -1 out)
-    [[ -f "$Q/入门指引.md" && -d $W && $W = "$HOME/$A/"* ]] || fail "目录不符"
+    [[ $(wc -l <out) -eq 2 && -f "$Q/入门指引.md" && -d $W && $W = "$HOME/$A/"* ]] || fail "目录不符"
+    card=$(ls -A "$W") || fail "读取练习目录"
+    [[ $card =~ ^示例卡-[a-zA-Z0-9]{6}$ && -f $W/$card && ! -s $W/$card ]] || fail "缺少唯一空卡"
+    absent out "$card"
+    absent "$Q/入门指引.md" "$card"
+    printf '%s\n' "ssh-$A" "env-$A" "$W" "$card" >"expected-$A"
+    mode "$Q/.hive-orca-$A.txt" 600
     practice "$A" "ssh-$A" "env-$A" "$Q" >again && cmp out again || fail "重试丢目录"
-    printf '%s\n' "ssh-$A" "env-$A" "$W" >"expected-$A"
+    [[ $(ls -A "$W") = "$card" ]] || fail "重复生成或替换卡片"
 done
 if practice a ssh-a env-b 2>/dev/null; then fail "复用错误环境"; fi
 for A in a b; do
     cmp "expected-$A" "$Q/.hive-orca-$A.txt" || fail "记录不符"
 done
+record="$Q/.hive-orca-b.txt"
+for bad in '其他文件' $'示例卡-abcdef\n多余行' ''; do
+    head -3 expected-b >"$record"
+    printf '%s\n' "$bad" >>"$record"
+    if practice b ssh-b env-b 2>/dev/null; then fail "接受错误卡片记录"; fi
+done
+head -3 expected-b >"$record"
+rm "$W/$card" || exit 1
+echo 原有文件 >"$W/原有文件"
+echo 用户改过的教程 >"$Q/入门指引.md"
+practice b ssh-b env-b >again && cmp out again || fail "旧记录无法复用"
+[[ $(ls -A "$W") = 原有文件 && $(cat "$Q/入门指引.md") = 用户改过的教程 ]] || fail "改动旧练习"
+echo "通过：两台工蜂各有一张空卡，名字只记在蜂王，重试和升级不改旧目录"
+
 grep -Fq '.hive-orca-a.txt' "$root/MAIN.md" && grep -Fq 'orcadDeployment.sshTargetId' "$root/MAIN.md" || fail "教程未核对记录"
-[ "$(grep -c '关闭编辑页.*未连接且不在连接中时点该行 Connect' "$root/SKILL.md")" = 2 ] || fail "自动或手动复用漏了连接"
+grep -q '自动或手填.*关闭编辑页.*未连接且不在连接中时点该行 Connect' "$root/SKILL.md" || fail "复用漏了连接"
+for field in 'Label.*名称' 'Host or alias.*电脑地址' 'Identity file.*钥匙文件位置'; do
+    grep -q "^| $field" "$root/SKILL.md" || fail "手填漏项 $field"
+done
+contains "$root/SKILL.md" '只要求接入就到此为止，不派活'
+contains "$root/SKILL.md" '--prompt "本人已要求一次只读练习。工蜂 a，练习目录「${W##*/}」'
+contains "$root/MAIN.md" '不把卡片名'
+contains "$root/MAIN.md" '逐字相同'
+contains "$root/MAIN.md" 'task-list --environment local'
 for guide in SKILL.md MAIN.md; do
+    absent "$root/$guide" '下一步'
+    contains "$root/$guide" '查原任务，不重派'
+    contains "$root/$guide" '工蜂 a 找到了〈名字〉，第一次派活成功'
     grep -q 'ORCA_CLI_COMMAND.*未设置才用.*command -v orca' "$root/$guide" || fail "$guide 缺少命令定位"
     grep -q "普通文件夹，不用 Git 项目.*开发工具" "$root/$guide" || fail "$guide 漏了练习目录提醒"
 done
+echo "通过：连接手填三项、一次只读练习、回执丢失与核对话术"

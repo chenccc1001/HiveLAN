@@ -71,6 +71,7 @@ orca_hint() (
 # 练习目录分属两台电脑。保存蜂王路径，便于换会话重试或新增工蜂。
 cmd_practice() (
     local name=${1:-} host_id=${2:-} env_id=${3:-} q=${4:-} w home record old_h old_e old_w extra saved
+    local file card old_card card_re='^示例卡-[a-zA-Z0-9]{6}$'
     home=$(hive_home)
     [[ $# -eq 3 || ( $# -eq 4 && $q = /* ) ]] && valid_name "$name" &&
         [[ -n $host_id && -n $env_id && $host_id$env_id$q != *[[:cntrl:]]* ]] ||
@@ -88,18 +89,29 @@ cmd_practice() (
     if [ ! -f "$home/practice-path" ]; then
         printf '%s\n' "$q" >"$home/practice-path" || die "没能记住蜂王的练习文件夹。"
     fi
-    _enroll_auto_update "$name"
+    _enroll_auto_update "$name" || exit 1
     record="$q/.hive-orca-$name.txt"
     if [ ! -e "$record" ]; then
-        w=$(hive_ssh "$name" 'mktemp -d "$HOME/工蜂练习.XXXXXX"') &&
-            [[ $w = /* && $w != *[[:cntrl:]]* ]] || die "没能准备工蜂的练习文件夹。"
-        printf '%s\n' "$host_id" "$env_id" "$w" >"$record" || die "没能保存练习资料。"
+        # 只给新目录放一张空卡。工蜂只回传路径，答案留在蜂王的交接记录里。
+        file=$(hive_ssh "$name" 'd=$(mktemp -d "$HOME/工蜂练习.XXXXXX") && mktemp "$d/示例卡-XXXXXX"') ||
+            die "没能准备工蜂的练习文件夹。"
+        w=${file%/*}
+        card=${file##*/}
+        [[ $w = /* && $w != *[[:cntrl:]]* && $card =~ $card_re ]] ||
+            die "没能准备工蜂的练习文件夹。"
+        printf '%s\n' "$host_id" "$env_id" "$w" "$card" >"$record" || die "没能保存练习资料。"
     fi
+    # 旧版只有三行。复用原目录，不改动其中的文件，也不把它当成有卡片的新练习。
     {
         IFS= read -r old_h && IFS= read -r old_e && IFS= read -r old_w &&
-            ! IFS= read -r extra && [ -z "$extra" ]
+        if IFS= read -r old_card; then
+            [[ $old_card =~ $card_re ]] && ! IFS= read -r extra && [ -z "$extra" ]
+        else
+            [ -z "$old_card" ]
+        fi
     } <"$record" && [[ $old_h = "$host_id" && $old_e = "$env_id" &&
-        $old_w = /* && $old_w != *[[:cntrl:]]* && $old_w = "${w:-$old_w}" ]] ||
+        $old_w = /* && $old_w != *[[:cntrl:]]* && $old_w = "${w:-$old_w}" &&
+        $old_card = "${card:-$old_card}" ]] ||
         die "练习资料和这台工蜂对不上，请先核对。"
     printf '%s\n' "$q" "$old_w"
 )
