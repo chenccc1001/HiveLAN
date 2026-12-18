@@ -58,45 +58,57 @@ _enroll_api() {
 }
 
 cmd_token() (
-    [ "$#" -eq 1 ] || die "用法：hive token <令牌>，也可以用 hive token - 从标准输入读。"
+    [ "$#" -le 1 ] || die "请只提供一串授权信息。"
     load_config
-    local home token=$1 tmp
+    local home token=${1:-} tmp
     home=$(hive_home)
     if [ "$token" = - ]; then
         token=''
-        IFS= read -rs token || [ -n "$token" ] || die "没有读到令牌。"
+        IFS= read -rs token || [ -n "$token" ] || die "没有读到授权信息。"
+    elif [ "$#" -eq 0 ]; then
+        if [ ! -t 0 ]; then IFS= read -rs -t 1 token || :; fi
+        if [ -z "$token" ]; then
+            token=$(osascript -e 'text returned of (display dialog "请把刚生成的那串字符粘贴到这里，不要发到聊天里。" default answer "" with hidden answer)' 2>/dev/null) ||
+                die "已停止，原来的设置没有改动。"
+        fi
     fi
     tmp=$(mktemp -d "$home/secrets/check.XXXXXXXX") || die "创建临时目录失败。"
     # Bash 3.2 在异常退出时会先释放 local 变量，注册时就固定清理路径。
     trap "rm -rf $(shell_quote "$tmp")" EXIT
     _enroll_api "$token" tailnet/-/devices >"$tmp/response" &&
         json_get "$tmp/response" devices >/dev/null ||
-        die "验证失败，请检查网络、令牌和读取设备的权限。原令牌未改动。"
+        die "授权没有通过，请检查网络和刚粘贴的内容。原来的设置没有改动。"
     printf '%s\n' "$token" >"$tmp/token" && chmod 600 "$tmp/token" &&
         mv -f "$tmp/token" "$home/secrets/tailscale_api_token" ||
-        die "保存令牌失败，请检查写入权限。"
-    say "令牌已验证并保存。可以运行 hive invite <工蜂名> 了。"
+        die "没能保存授权信息，请检查主力机能否保存文件。"
+    say "主力机准备好了。"
 )
 
 cmd_invite() (
-    [ "$#" -eq 1 ] || die "用法：hive invite <工蜂名>"
+    [ "$#" -eq 1 ] || die "请告诉我新电脑叫什么。"
     _enroll_name "$1"
     load_config
-    local home token public response auth body
+    local home token public response auth body raw repo cdn
+    raw=${HIVE_RAW_BASE%/}
+    repo=${raw#https://raw.githubusercontent.com/}
+    [[ ${HIVE_JOIN_SHA256:-} =~ ^[0-9a-f]{64}$ && $repo =~ ^[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+/[0-9a-f]{40}$ ]] ||
+        die "缺少邀请所需的信息，请重新安装 HiveLAN。"
+    cdn="https://cdn.jsdelivr.net/gh/${repo%/*}@${repo##*/}/hive/join.sh"
     home=$(hive_home)
     [ ! -e "$home/workers/$1.conf" ] || die "已经有工蜂 $1 了，请换个名字。"
     token=$(cat "$home/secrets/tailscale_api_token" 2>/dev/null) ||
-        die "请先运行 hive token 保存 Tailscale API 令牌。"
-    public=$(cat "$home/keys/queen_ed25519.pub") || die "读不到蜂王公钥，请运行 hive init。"
+        die "请先在主力机上完成授权。"
+    public=$(cat "$home/keys/queen_ed25519.pub") || die "读不到主力机的钥匙，请重新安装 HiveLAN。"
     response=$(mktemp "$home/secrets/invite.XXXXXXXX") || die "创建临时文件失败。"
     trap "rm -f $(shell_quote "$response")" EXIT
     body='{"capabilities":{"devices":{"create":{"reusable":false,"preauthorized":true,"ephemeral":false}}},"expirySeconds":3600}'
     _enroll_api "$token" tailnet/-/keys -X POST -H 'Content-Type: application/json' --data "$body" >"$response" ||
-        die "生成邀请失败，请检查网络和令牌的发钥匙权限。"
-    auth=$(json_get "$response" key) && [ -n "$auth" ] || die "没有收到入网钥匙，请检查令牌权限。"
-    say "把这行发到新电脑的终端里粘贴。只用一次，一小时内有效，请勿公开。"
-    printf 'curl -fsSL %s | bash -s -- --name %s --queen-key %s --authkey %s --ts-version %s --release-base %s\n' \
-        "$(shell_quote "${HIVE_RAW_BASE%/}/hive/join.sh")" "$1" "$(shell_quote "$public")" \
+        die "没能生成邀请，请检查网络和主力机的授权。"
+    auth=$(json_get "$response" key) && [ -n "$auth" ] || die "没能收到邀请，请检查主力机的授权。"
+    say "请把下面这一整行复制到新电脑的“终端”，按回车。一小时内有效，只能用一次，请勿转发。"
+    printf '( f=$(mktemp) || exit 1; trap %s EXIT; for u in %s %s %s; do if curl -qfsSL --proto "=https" --connect-timeout 10 --max-time 45 -o "$f" "$u" 2>/dev/null && h=$(shasum -a 256 <"$f") && [ "${h%%%% *}" = %s ]; then /bin/bash "$f" --name %s --queen-key %s --authkey %s --ts-version %s --release-base %s; exit $?; fi; done; echo "邀请没下载好，请再粘贴一次。" >&2; exit 1 )\n' \
+        "$(shell_quote 'rm -f "$f"')" "$(shell_quote "$cdn")" "$(shell_quote "https://gh-proxy.com/$raw/hive/join.sh")" \
+        "$(shell_quote "$raw/hive/join.sh")" "$HIVE_JOIN_SHA256" "$1" "$(shell_quote "$public")" \
         "$(shell_quote "$auth")" "$(shell_quote "$HIVE_TS_VERSION")" "$(shell_quote "$HIVE_RELEASE_BASE")"
 )
 
@@ -284,7 +296,17 @@ _enroll_disable_expiry() (
 )
 
 cmd_add() (
-    [ "$#" -eq 1 ] || die "用法：hive add <工蜂名>"
+    [ "$#" -eq 1 ] || die "请告诉我要连接哪台电脑。"
+    _enroll_name "$1"
+    local lock="$(hive_home)/add-$1.lock"
+    hive_lock "$lock" || die "正在连接工蜂 $1，请稍等。"
+    trap "hive_unlock $(shell_quote "$lock")" EXIT
+    progress "$1" "正在连接工蜂 $1。"
+    _enroll_add "$1" || { progress "$1" "暂时没能添加工蜂 $1，请重试。"; exit 1; }
+    progress "$1" "工蜂 $1 准备好了，正在检查 Codex 登录。"
+)
+
+_enroll_add() (
     _enroll_name "$1"
     load_config
     local home name=$1 tmp conf probe HOST USER OS ARCH ADDED old_host old_user PEER_DEVICE
@@ -313,7 +335,7 @@ cmd_add() (
     _enroll_ssh_config "$home/ssh_config" "" || die "生成蜂王连接配置失败。"
     say "已找到 ${name}，正在检查远程登录。"
     probe=$(hive_ssh "$name" 'uname -s && uname -m') ||
-        die "连不上 ${name}，请检查新电脑是否完成入网和远程登录，再运行 hive add ${name}。"
+        die "还没连上工蜂 ${name}。请确认它没睡眠，并已打开“远程登录”，然后说“重试”。"
     case $probe in *$'\n'*) ;; *) die "工蜂没有返回完整的系统信息。" ;; esac
     OS=$(printf '%s\n' "${probe%%$'\n'*}" | tr '[:upper:]' '[:lower:]')
     ARCH=${probe#*$'\n'}
@@ -324,10 +346,10 @@ cmd_add() (
     trap "rm -rf $(shell_quote "$tmp")" EXIT
     _enroll_copy "$name" || die "复制 hive 失败，请重试 hive add ${name}。"
     _enroll_distribute || warn "部分工蜂稍后需要重新同步。"
-    agents_install "$name" || die "安装 Codex 失败，请重试 hive add ${name}。"
+    agents_install "$name" || die "工蜂 $name 还没准备好，请根据上面的提示重试。"
     _enroll_disable_expiry "$PEER_DEVICE" "$tmp/devices" ||
-        warn "未能关闭工蜂 $name 的密钥过期，请在 Tailscale 管理后台核对设备并关闭密钥过期。"
-    say "工蜂 $name 已加入，请运行 hive login ${name}。"
+        warn "工蜂 $name 已连上，以后可能需要重新连接。"
+    say "工蜂 $name 准备好了，正在检查 Codex 登录。"
 )
 
 _enroll_show() {

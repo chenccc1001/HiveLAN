@@ -2,10 +2,10 @@
 prefix_rule(
     pattern = ["/@HIVE_ENTRY@/hive", [
         "init", "token", "invite", "add", "login", "list", "status",
-        "send", "tasks", "show", "more", "fetch", "remove", "update",
+        "progress", "remove", "update",
     ]],
     decision = "allow",
     justification = "允许蜂王联系自己的工蜂和 Tailscale。",
-    match = [["/@HIVE_ENTRY@/hive", "list"], ["/@HIVE_ENTRY@/hive", "send", "auto", "test"]],
-    not_match = ["hive list", "hive send auto test", ["/@HIVE_ENTRY@/hive", "_worker"], "ssh hive-a"],
+    match = [["/@HIVE_ENTRY@/hive", "list"], ["/@HIVE_ENTRY@/hive", "progress", "a"]],
+    not_match = ["hive list", "hive progress a", ["/@HIVE_ENTRY@/hive", "_worker"], "ssh hive-a"],
 )

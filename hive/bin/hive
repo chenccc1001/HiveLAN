@@ -27,7 +27,7 @@ cmd_help() {
 
 连接电脑
   init                        初始化蜂王，保留已有钥匙
-  token <令牌>                验证并保存 Tailscale API 令牌（用 - 从标准输入读）
+  token                       在弹窗里粘贴授权信息
   invite <工蜂名>             生成一小时内有效的一次性入网命令
   add <工蜂名>                等新电脑上线，连接并安装 Codex
   login <工蜂名>              登录工蜂上的 Codex
@@ -35,13 +35,7 @@ cmd_help() {
   status [工蜂名]             查看负载和正在跑的活
   remove <工蜂名> [--force]   移除工蜂，保留项目（离线时可强制本地移除）
   update                      把本机的 hive 同步给工蜂
-
-派活和取回
-  send <工蜂名|auto> [--project <目录>] <任务|->   派活
-  tasks                       列出活
-  show <活编号>               查看进度和回复
-  more <活编号> <补充|->      接着上次的对话
-  fetch <活编号>              拉回改动到单独的分支
+  progress <工蜂名>           查看添加进度
   help                        显示帮助
 HELP
 }
@@ -51,7 +45,7 @@ if [ "$#" -gt 0 ]; then shift; fi
 case $command_name in
     help|-h|--help) cmd_help ;;
     _worker) worker_main "$@" ;;
-    init|token|invite|add|login|list|status|send|tasks|show|more|fetch|remove|update)
+    init|token|invite|add|login|list|status|progress|remove|update)
         "cmd_$command_name" "$@" ;;
     *) die "没有这个命令，请运行 hive help 查看用法。" ;;
 esac
