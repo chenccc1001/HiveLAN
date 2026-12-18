@@ -1,8 +1,18 @@
 # 蜂王只读 Orca 自带的清单，不执行其中的脚本。字段供 depot.sh 的 asset 使用。
-orca_node_asset() {
-    local app=/Applications/Orca.app cpu dir record marker suffix
-    case $1 in arm64) cpu=arm64 ;; x86_64|x64) cpu=x64 ;; *) return 1 ;; esac
+orca_app() {
+    local app=/Applications/Orca.app
     [ -d "$app" ] || app="$HOME/Applications/Orca.app"
+    [ -d "$app" ] || {
+        warn "请把 Orca 拖到主力机的“应用程序”里，保留原名，从那里打开后在本机聊天里继续。"
+        return 1
+    }
+    printf '%s\n' "$app"
+}
+
+orca_node_asset() {
+    local app cpu dir record marker suffix
+    case $1 in arm64) cpu=arm64 ;; x86_64|x64) cpu=x64 ;; *) return 1 ;; esac
+    app=$(orca_app) || return 2
     dir="$app/Contents/Resources/orcad-template/targets/darwin-$cpu"
     # .runtime-node 只含可执行文件摘要。只取同一条目标记录，拒绝歧义。
     marker=$(cat "$dir/.runtime-node" 2>/dev/null) && [[ $marker =~ ^[0-9a-f]{64}$ ]] || return 1
@@ -21,6 +31,7 @@ orca_node_asset() {
 
 orca_preflight() {
     orca_node_asset "$1" && return 0
+    [ "$?" != 2 ] || return 1
     warn "这个版本的 Orca 暂不支持自动准备，请联系我们"
     return 1
 }

@@ -118,6 +118,10 @@ if hive token fake-api-wrong >>"$tmp/log" 2>&1; then fail "接受错误令牌"; 
 absent "$tmp/log" fake-api-
 join_sha=$(printf "%064d" 2)
 printf "HIVE_JOIN_SHA256=%s\n" "$join_sha" >>"$HIVE_HOME/config"
+sed -i '' 's|app=/Applications/Orca.app|app="$HOME/Applications/Orca.app"|' "$tmp/app/lib/orca.sh" || exit 1
+if hive invite a >"$tmp/log" 2>&1 || [ -f "$tmp/body" ]; then fail "缺少应用仍发邀请"; fi
+contains "$tmp/log" '应用程序'
+mkdir -p "$HOME/Applications/Orca.app" || exit 1
 hive invite a >"$tmp/invite" 2>&1 || fail "一次性邀请"
 absent "$tmp/invite" fake-api-
 contains "$tmp/invite" "/$rev/hive/join.sh"

@@ -3,7 +3,8 @@ agents_install() {
     local HOST USER OS ARCH ADDED
     worker_conf "$1"
     [ "$OS" = darwin ] || die "目前只能添加 Mac。"
-    orca_preflight "$ARCH" && push_asset "$1" "codex-$ARCH" && push_asset "$1" "node-$ARCH"
+    orca_preflight "$ARCH" || return 2
+    push_asset "$1" "codex-$ARCH" && push_asset "$1" "node-$ARCH"
 }
 
 agents_status() {

@@ -97,6 +97,7 @@ cmd_invite() (
     [ ! -e "$home/workers/$1.conf" ] || die "已经有工蜂 $1 了，请换个名字。"
     token=$(cat "$home/secrets/tailscale_api_token" 2>/dev/null) ||
         die "请先在主力机上完成授权。"
+    orca_app >/dev/null || exit 1
     public=$(cat "$home/keys/queen_ed25519.pub") || die "读不到主力机的钥匙，请重新安装 HiveLAN。"
     response=$(mktemp "$home/secrets/invite.XXXXXXXX") || die "创建临时文件失败。"
     trap "rm -f $(shell_quote "$response")" EXIT
@@ -304,7 +305,10 @@ _enroll_add() (
     _enroll_keys "$name" add || die "工蜂 $name 还没准备好，请确认它没睡眠，然后说“重试”。"
     trap "rm -rf $(shell_quote "$tmp")" EXIT
     _enroll_copy "$name" || die "工蜂 $name 还没准备好，请确认它没睡眠，然后说“重试”。"
-    agents_install "$name" || die "工蜂 $name 还没准备好，请检查两台电脑的网络，再告诉我“重试”。"
+    agents_install "$name" || {
+        [ "$?" != 2 ] || exit 1
+        die "工蜂 $name 还没准备好，请检查两台电脑的网络，再告诉我“重试”。"
+    }
     _enroll_disable_expiry "$PEER_DEVICE" "$tmp/devices" ||
         warn "工蜂 $name 已连上，以后可能需要重新连接。"
     say "工蜂 $name 准备好了，正在检查 Codex 登录。"

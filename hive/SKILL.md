@@ -11,7 +11,7 @@ description: 在主力机安装 HiveLAN，接入和管理其他电脑，在 Orca
 
 ## 在主力机准备好
 
-1. 确认主力机已连接 Tailscale，正在最新版 Orca 的本机 Codex 聊天中。需要安装时，读用户给出的可信仓库中 `hive/README.md`，原样运行已发布的那一行安装命令。摘要仍是占位符、校验失败或安装失败就停。成功后直接读 `~/.agents/skills/hive/SKILL.md` 接着做，不要求重启。
+1. 确认主力机已连接 Tailscale，正在从“应用程序”打开的最新版 Orca 桌面版的本机 Codex 聊天中。找不到应用时先请用户把 Orca 拖进“应用程序”，保留原名，从那里打开后继续。需要安装时，读用户给出的可信仓库中 `hive/README.md`，原样运行已发布的那一行安装命令。摘要仍是占位符、校验失败或安装失败就停。成功后直接读 `~/.agents/skills/hive/SKILL.md` 接着做，不要求重启。
 2. 只检查 `~/.hive/secrets/tailscale_api_token` 是否已保存，不读内容。缺少时告诉用户“请打开 [Tailscale 钥匙页](https://login.tailscale.com/admin/settings/keys)，找到 API access tokens，点 Generate access token。把生成的那串字符粘到弹窗里，别发到聊天里。”运行 `~/.local/bin/hive token`。取消就停，验证通过才继续。
 3. 运行 `~/.local/bin/hive list`，从 a、b、c 顺延选空名，用户已指定就优先沿用。重试沿用原名，遇到同名且身份不明先请用户指出是哪一台。运行 `~/.local/bin/hive invite a`，把成功返回的整行邀请原样单独给当前用户。“请在新电脑打开‘终端’，粘贴这一整行并回车。这会打开远程登录。邀请一小时内有效，只能用一次，请勿转发。按提示在那台电脑输入开机密码，看到准备好了，回这里说‘好了’。”等待用户回复。
 

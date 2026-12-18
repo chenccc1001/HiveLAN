@@ -16,6 +16,9 @@ reject() {
     if orca_preflight "$1" >out 2>err; then fail "接受错误清单"; fi
     [ ! -s out ] && grep -Fq '这个版本的 Orca 暂不支持自动准备，请联系我们' err || fail "错误提示"
 }
+if orca_preflight arm64 >out 2>err; then fail "没有桌面应用"; fi
+grep -q '拖到.*应用程序' err && ! grep -q '版本' err || fail "未区分缺少应用"
+mkdir -p "$targets" || exit 1
 reject arm64
 reject unknown
 for arch in arm64 x86_64; do
