@@ -32,7 +32,14 @@ set -u
 [ "$1" = a ] && [ ! -e "$WORKER/offline" ] || exit 255
 export HOME="$WORKER" HIVE_HOME="$WORKER/.hive"
 case "$2" in
-    *codex-login-start*) if [ -e "$HOME/forge" ]; then echo "https://auth.openai.com.invalid/codex/device XXXX-XXXXX"; exit; fi ;;
+    *codex-login-poll*) if [ -e "$HOME/drop-poll" ]; then rm "$HOME/drop-poll"; exit 255; fi ;;
+    *codex-login-start*)
+        if [ -e "$HOME/drop-start" ]; then
+            rm "$HOME/drop-start"
+            /bin/bash -c "$2" >"$HOME/lost" || exit 1
+            exit 255
+        fi
+        if [ -e "$HOME/forge" ]; then echo "https://auth.openai.com.invalid/codex/device XXXX-XXXXX"; exit; fi ;;
     *receive*) if [ -e "$HOME/no-ack" ]; then cat >/dev/null; echo INVALID; exit; fi ;;
 esac
 exec /bin/bash -c "$2"
@@ -76,7 +83,7 @@ case "$*" in
         if [ -e "$HOME/badurl" ]; then url=http://auth.openai.com/codex/device; fi
         printf '   \033[94m%s\033[0m\r\n   \033[94mXXXX-XXXXX\033[0m\n' "$url" >&2
         if [ -e "$HOME/badurl" ]; then exit 1; fi
-        sleep 2
+        sleep 4
         if [ -e "$HOME/fail" ]; then exit 1; fi
         touch "$HOME/logged" ;;
     *) exit 1 ;;
@@ -160,13 +167,17 @@ mkdir -p "$WORKER/.hive/login/lock.d" && touch "$WORKER/.hive/login/lock.d/99999
 expect "https://auth.openai.com/codex/device XXXX-XXXXX" "$(remote_hive a codex-login-start)"
 [ ! -e "$WORKER/.hive/login/output" ] || die "转发后仍保留临时验证码"
 expect pending "$(remote_hive a codex-login-poll)"
-expect busy "$(remote_hive a codex-login-start)"
-sleep 4
+expect "https://auth.openai.com/codex/device XXXX-XXXXX" "$(remote_hive a codex-login-start)"
+sleep 6
 expect failed "$(remote_hive a codex-login-poll)"
+[ ! -e "$WORKER/.hive/login/code" ] || die "登录结束未清理验证码"
 unlink "$WORKER/fail"
 echo "通过：后台等待、重复登录互斥、失败后释放锁"
 
+touch "$WORKER/drop-start" "$WORKER/drop-poll"
 cmd_login a >"$tmp/login" || die "登录失败"
+expect "https://auth.openai.com/codex/device XXXX-XXXXX" "$(cat "$WORKER/lost")"
+[ ! -e "$WORKER/drop-poll" ] && [ ! -e "$WORKER/.hive/login/code" ] || die "未恢复轮询或未清理验证码"
 awk '/设备代码登录/ {ready=1} /XXXX-XXXXX/ {if (!ready || $0!="XXXX-XXXXX") exit 1; count++}
     END {if (count!=1) exit 1}' "$tmp/login" || die "开关提示须在独行验证码之前"
 grep -q '已登录，正在帮你接到 Orca' "$tmp/login" || die "未提示登录结果"

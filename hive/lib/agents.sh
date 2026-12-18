@@ -16,6 +16,19 @@ agents_status() {
     esac
 }
 
+# 登录开始可重复请求，同一轮只会返回同一个码。
+_login_request() {
+    local attempt reply
+    for attempt in 1 2 3; do
+        if reply=$(remote_hive "$1" "$2") && [ -n "$reply" ] && [ "$reply" != busy ]; then
+            printf '%s\n' "$reply"
+            return 0
+        fi
+        [ "$attempt" = 3 ] || sleep 1
+    done
+    return 1
+}
+
 cmd_login() {
     set -u
     local name=${1:-} info url code started status
@@ -28,8 +41,10 @@ cmd_login() {
 
     say "请在蜂王浏览器打开 https://chatgpt.com/settings/security ，在“应用安全”里打开“设备代码登录”开关。已经打开就跳过这步。工作区账号可能需要管理员开启。"
     started=$SECONDS
-    info=$(remote_hive "$name" codex-login-start) || die "工蜂 $name 未能开始登录，请稍后重试。"
-    [ "$info" != busy ] || die "工蜂 $name 正在等待授权，请完成上一次登录或等验证码过期。"
+    info=$(_login_request "$name" codex-login-start) || die "没拿到验证码，请检查工蜂网络后告诉我‘继续登录’。"
+    if [ "$info" = logged_in ]; then
+        say "工蜂 $name 已登录，正在帮你接到 Orca。"; orca_hint "$name"; return
+    fi
     url=${info%% *}
     code=${info#* }
     # 工蜂返回的内容不可信。只打开设备码页面，不接受参数、跳转地址或多余行。
@@ -42,8 +57,8 @@ cmd_login() {
     fi
     say "正在等待授权，最多等 15 分钟。"
     while (( SECONDS - started < 900 )); do
-        status=$(remote_hive "$name" codex-login-poll) ||
-            die "连接暂时断了，请先别填码，我会重新检查登录结果。"
+        status=$(_login_request "$name" codex-login-poll) ||
+            die "连接暂时断了，请先别填码，请检查工蜂网络后告诉我‘继续登录’。"
         case "$status" in
             logged_in) say "工蜂 $name 已登录，正在帮你接到 Orca。"; orca_hint "$name"; return ;;
             pending) sleep 3 ;;
