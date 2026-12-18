@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="140" viewBox="0 0 720 140" role="img" aria-labelledby="title desc">
+<title id="title">HiveLAN</title>
+<desc id="desc">HiveLAN 字标：一个装着蜂蜜的蜂巢格，里面一只小蜜蜂，右边写着 HiveLAN。</desc>
+<defs>
+<path id="hl-wings" fill="#fffbf6" fill-opacity=".93" d="M26 22C34 2 17 2 20 13L24 22Z M25 22C15 1 1 13 12 20Q17 23 25 22Z"/>
+<path id="hl-flight" fill="#fffbf6" fill-opacity=".93" d="M26 22C35 2 20 0 21 11L24 22Z M25 22C21 -5 3 5 13 16Q17 20 25 22Z"/>
+<g id="hl-feelers" fill="none"><path d="M32 20Q32 15 29 13M38 20Q39 14 43 13"/><circle cx="29" cy="13" r=".8"/><circle cx="43" cy="13" r=".8"/></g>
+<g id="hl-body"><path d="M6 27L1 29 6 31Z"/><ellipse cx="20" cy="29" rx="15" ry="10" fill="#fffbf6"/><path stroke="none" d="M13 20Q8 29 13 38L18 39Q13 29 18 19Z M21 19Q16 29 21 39L25 38Q20 29 25 20Z"/><circle cx="35" cy="28" r="9" fill="#fffbf6"/></g>
+<circle id="hl-smile" cx="38" cy="27" r="1.8" stroke="none"/>
+<g id="hl-royal"><path d="M1 29L7 26C16 15 39 15 41 28C41 41 15 43 7 32Z" fill="#eda94a"/><path stroke="none" d="M15 21Q9 29 15 37L20 39Q14 29 20 19Z M25 18Q19 29 25 39L30 38Q24 29 30 18Z"/><circle cx="43" cy="28" r="9.5" fill="#fffbf6"/><circle cx="46" cy="27" r="1.9" stroke="none"/></g>
+<path id="hl-tiara" fill="#eda94a" d="M35 16L32 5 40 10 43 3 47 10 54 5 51 16Z"/>
+<path id="cell" d="M0 -64L55.43 -32V32L0 64 -55.43 32V-32Z"/>
+<clipPath id="hc"><path d="M0 -63L54.56 -31.5V31.5L0 63 -54.56 31.5V-31.5Z"/></clipPath>
+
+
+</defs>
+<g transform="translate(186 70) scale(.94)">
+<g fill="#1d2233" stroke="#1d2233" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><use href="#cell" fill="#fffbf6" stroke="none"/><g clip-path="url(#hc)"><g transform="translate(0 8)"><path d="M-60 0C-14 -13 12 13 60 0V140H-60Z" fill="#eda94a" stroke="none"/></g></g><g transform="translate(-33 -34) scale(1.38)"><use href="#hl-wings"/><use href="#hl-feelers"/><use href="#hl-body"/><use href="#hl-smile"/></g><use href="#cell" fill="none" stroke="#1d2233" stroke-opacity="0"/></g><use href="#cell" fill="none" stroke="#f3ede3" stroke-opacity=".7" stroke-width="2.6"/>
+</g>
+<text x="270" y="97" font-family="-apple-system, &quot;PingFang SC&quot;, &quot;Hiragino Sans GB&quot;, &quot;Microsoft YaHei&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="80" font-weight="700" letter-spacing="1"><tspan fill="#f3ede3">Hive</tspan><tspan fill="#eda94a">LAN</tspan></text>
+</svg>
