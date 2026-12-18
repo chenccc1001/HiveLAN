@@ -61,3 +61,17 @@ printf 'HOST=100.x.y.z\nUSER=worker-a\n' >"$HIVE_HOME/workers/a.conf"
 printf '名称：工蜂 a\n电脑地址：worker-a@100.x.y.z\n钥匙文件位置：%s/keys/queen_ed25519\n' "$HIVE_HOME" >expected
 orca_hint a >out && cmp expected out || fail "连接三项"
 echo "通过：两种架构、清单校验、重复安装、损坏缓存和连接提示"
+
+# 执行说明书中的交接命令，确认新增工蜂不会覆盖原记录。
+Q="$tmp/练习 目录"
+mkdir "$Q" || exit 1
+save=$(grep -F '>"$Q/.hive-orca-$A.txt"' "$root/SKILL.md") || fail "缺少交接命令"
+for A in a b; do
+    H="ssh-$A" E="env-$A" W="/练习 目录/$A"
+    ( H=; eval "$save" ) && fail "缺少编号也能写入"
+    eval "$save" || fail "交接失败"
+done
+for A in a b; do
+    printf '%s\n' "ssh-$A" "env-$A" "/练习 目录/$A" | cmp - "$Q/.hive-orca-$A.txt" || fail "记录不符"
+done
+grep -Fq '.hive-orca-a.txt' "$root/MAIN.md" && grep -Fq 'orcadDeployment.sshTargetId' "$root/MAIN.md" || fail "教程未核对记录"
