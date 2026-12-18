@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/hive-story.svg?v=5" width="100%" alt="Each honeycomb cell is a Mac. The queen assigns work to the workers. More honey means a busier Mac." /><br />
+  <img src="docs/assets/hive-story-en.svg?v=1" width="100%" alt="Each honeycomb cell is a Mac. Connect the hive, add workers, dispatch tasks, crown the queen. More honey means a busier Mac." /><br />
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/wordmark-dark.svg?v=1" />
     <img src="docs/assets/wordmark-light.svg?v=1" width="360" alt="HiveLAN" />
@@ -28,8 +28,8 @@
 
 <p align="center">
   <picture>
-    <source media="(max-width: 600px)" srcset="docs/assets/who-for-mobile.svg?v=1" />
-    <img src="docs/assets/who-for.svg?v=3" width="100%" alt="Split work across Macs, give an idle laptop a job, or take some load off your main Mac." />
+    <source media="(max-width: 600px)" srcset="docs/assets/who-for-en-mobile.svg?v=1" />
+    <img src="docs/assets/who-for-en.svg?v=1" width="100%" alt="Split work across Macs, give an idle laptop a job, or take some load off your main Mac." />
   </picture><br />
   <sub>HiveLAN works only with Codex on macOS for now. Other AI icons in the picture are illustrative.</sub>
 </p>
@@ -45,12 +45,12 @@ Codex on your main Mac is the **queen**. It hands out tasks and checks results. 
 ## Start
 
 > [!NOTE]
-> Beta. Setup and connection have been tested in a simulated environment; the full process on two real Macs is still untested. If you get stuck, tell Codex on your main Mac first, or [report an issue](https://github.com/chenccc1001/HiveLAN/issues). Setup prompts and illustrations are in Chinese; the steps below translate what you'll see.
+> Beta. Setup and connection have been tested in a simulated environment; the full process on two real Macs is still untested. If you get stuck, tell Codex on your main Mac first, or [report an issue](https://github.com/chenccc1001/HiveLAN/issues). Setup prompts are in Chinese; the steps below translate what you'll see.
 
 <p align="center">
   <picture>
-    <source media="(max-width: 600px)" srcset="docs/assets/start-steps-mobile.svg?v=1" />
-    <img src="docs/assets/start-steps.svg?v=4" width="100%" alt="Send a message on your main Mac, paste the invitation on the other Mac, then return to watch the first task." />
+    <source media="(max-width: 600px)" srcset="docs/assets/start-steps-en-mobile.svg?v=1" />
+    <img src="docs/assets/start-steps-en.svg?v=1" width="100%" alt="Send a message on your main Mac, paste one line on the other Mac, then watch the first task start." />
   </picture>
 </p>
 
@@ -150,8 +150,8 @@ This only appears if the other Mac isn't signed in to Codex yet.
 
 <p align="center">
   <picture>
-    <source media="(max-width: 600px)" srcset="docs/assets/chat-demo-mobile.svg?v=1" />
-    <img src="docs/assets/chat-demo.svg?v=4" width="100%" alt="In main-蜂王, the queen checks the card name sent back by the worker. You can now give the next task in the same chat." />
+    <source media="(max-width: 600px)" srcset="docs/assets/chat-demo-en-mobile.svg?v=1" />
+    <img src="docs/assets/chat-demo-en.svg?v=1" width="100%" alt="In main-蜂王, the queen sends worker a its first task and it reports back the card name. Then you ask for the tests, and the queen reports 3 failures." />
   </picture><br />
   <sub>Illustration. The real conversation happens in the 「main-蜂王」 chat in Orca.</sub>
 </p>

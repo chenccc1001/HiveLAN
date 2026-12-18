@@ -7,18 +7,18 @@
 ```bash
 cd docs/assets/src
 python3 build.py          # 全部重新生成
-python3 hive_story.py     # 只生成主动画 hive-story.svg
+python3 hive_story.py     # 只生成主动画 hive-story.svg 和英文版 hive-story-en.svg
 ```
 
 | 脚本 | 生成 |
 |---|---|
 | `hive_art.py` | 公共部件和线稿规范：颜色、线宽、字号、蜂巢格 `cell()`、蜜蜂 `bee()`、笔记本 `laptop()`、气泡（不单独运行） |
 | `marks.svgfrag` | Codex / Claude / Antigravity 图标片段，图标归各自所有者，仅用于标识 |
-| `hive_story.py` | `hive-story.svg` 主动画（20 秒一循环） |
+| `hive_story.py` | `hive-story.svg` 主动画（20 秒一循环）；`hive-story-en.svg` 英文版（只换四步名和图例） |
 | `wordmark.py` | `wordmark-light.svg` / `wordmark-dark.svg` 字标 |
-| `who_for.py` | `who-for.svg` 适合谁（10 秒一循环）；`who-for-mobile.svg` 手机竖排版 |
-| `start_steps.py` | `start-steps.svg` 开始三步（12 秒一循环）；`start-steps-mobile.svg` 手机竖排版 |
-| `chat_demo.py` | `chat-demo.svg` 对话演示（12 秒一循环）；`chat-demo-mobile.svg` 手机竖排版 |
+| `who_for.py` | `who-for.svg` 适合谁（10 秒一循环）；`who-for-mobile.svg` 手机竖排版；英文版 `who-for-en.svg`、`who-for-en-mobile.svg` |
+| `start_steps.py` | `start-steps.svg` 开始三步（12 秒一循环）；`start-steps-mobile.svg` 手机竖排版；英文版 `start-steps-en.svg`、`start-steps-en-mobile.svg` |
+| `chat_demo.py` | `chat-demo.svg` 对话演示（12 秒一循环）；`chat-demo-mobile.svg` 手机竖排版；英文版 `chat-demo-en.svg`、`chat-demo-en-mobile.svg` |
 | `buttons.py` | 首屏入口按钮 `btn-start.svg`、`btn-more.svg`、`btn-more-dark.svg`，英文版 `*-en.svg`（静态） |
 | `footer.py` | `footer-light.svg` / `footer-dark.svg` 页尾收尾图（静态） |
 | `social.py` | `src/social.svg` → `social.png` 社交预览图（1280×640） |
@@ -74,6 +74,14 @@ python3 hive_story.py     # 只生成主动画 hive-story.svg
 - 图里字仍是 28：600 宽画布在 390 宽手机上缩到约 0.6 倍，字约 17px，能读。
 - 高度控制在手机上一屏以内（最高的开始三步约 600px）。
 - 放不下一行的文字换成两行（适合谁的标签、对话里“第一次派活成功”），不缩字号。
+
+**英文版（`*-en.svg`、`*-en-mobile.svg`）**
+
+- README_EN 用英文版插图：同一个脚本、同一套插画和动画，只换图里的字。中文图逐字节不变（改脚本后用 `shasum` 对比）。
+- 文案和 README_EN 一致：适合谁的标签 = 三条要点的粗体，开始三步的步骤名 = 三个步骤标题，对话 5 条按中文意译。`main-蜂王` 和卡名「示例卡-7Q2mK8」是真实程序里的名字，保持中文原样（英文里加引号）。
+- 英文字长，字号不变（仍是 28），放不下就分两行，卡片按需加高：适合谁、开始三步的标签都是两行；对话里“First task successful”总是另起一行，手机版再把长消息拆成两行。
+- 英文字宽用 `text_w_en()` 估算（Chrome 里实测的字宽表）；中文图仍用 `text_w()`，免得中文图跟着变。
+- 主动画英文版：构图、动画不动；四步名换成 Connect the hive / Add workers / Dispatch tasks / Crown the queen，图例换成英文。步骤条按英文字宽重排（圈、字、连线间距同中文版，底条变宽），图例框宽 196→200（再宽会盖住左上角还没飞进来的格子）。
 
 **按钮**
 

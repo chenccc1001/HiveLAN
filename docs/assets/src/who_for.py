@@ -6,9 +6,10 @@
 右：给主力电脑减负 —— 主力电脑（笔记本里是蜂王）沿一条带箭头的虚线把任务气泡送到工蜂格子里。
 线条、蜜蜂尺寸、字号都按 hive_art 里的线稿规范。
 动画 10 秒一循环；减少动态效果时停在"醒着、蜂蜜满、气泡已送到"的画面。
+英文版 who-for-en.svg / who-for-en-mobile.svg：同一套插画，只换标签（两行）。
 """
 from hive_art import (FONT, NAVY, HONEY, GREY, CREAM, REDUCE, LW, LW_FINE, BEE_HERO, FS_LABEL, W_LABEL,
-                      defs, board, card, cell, bee, laptop, screen_box, bubble, arrow_head, svg_doc, write)
+                      defs, board, card, cell, bee, laptop, screen_box, bubble, arrow_head, text_w_en, svg_doc, write)
 
 W, H = 1200, 400
 CW, CH, CY = 360, 340, 30
@@ -117,21 +118,41 @@ DESC = ("三张小卡。第一张：三个挨着的蜂巢格，每格一只蜜�
         "任务气泡顺着带箭头的虚线飞到另一台电脑的工蜂格子里，标签“给主力电脑减负”。")
 
 
-def build():
+def build(lang="zh"):
+    en = lang == "en"
+    h, ch = (H_EN, CH_EN) if en else (H, CH)
     css, illos = _scene()
-    parts = [card(W, H), board(600, 200, W, H, opacity=".07")]
+    parts = [card(W, h), board(600, 200, W, h, opacity=".07")]
     for x in XS:
-        parts.append(f'<rect x="{x}" y="{CY}" width="{CW}" height="{CH}" rx="14" fill="#ffffff" '
+        parts.append(f'<rect x="{x}" y="{CY}" width="{CW}" height="{ch}" rx="14" fill="#ffffff" '
                      f'stroke="{NAVY}" stroke-opacity=".08"/>')
     parts += illos
 
-    # ---- 标签（同一字号、中等字重）----
-    for x, label in zip(XS, LABELS):
-        parts.append(f'<text x="{x+CW/2:g}" y="{LBL_Y}" text-anchor="middle" font-family="{FONT}" '
-                     f'font-size="{FS_LABEL}" font-weight="{W_LABEL}" fill="{NAVY}">{label}</text>')
+    # ---- 标签（同一字号、中等字重）；英文太长，分两行 ----
+    for i, x in enumerate(XS):
+        lines = EN_LINES[i] if en else (LABELS[i],)
+        for k, line in enumerate(lines):
+            y = (EN_LBL_Y + k * EN_PITCH) if en else LBL_Y
+            parts.append(f'<text x="{x+CW/2:g}" y="{y}" text-anchor="middle" font-family="{FONT}" '
+                         f'font-size="{FS_LABEL}" font-weight="{W_LABEL}" fill="{NAVY}">{line}</text>')
 
-    svg = svg_doc(W, H, "HiveLAN 适合谁", DESC, "\n".join(parts), css="\n".join(css), defs_xml=defs())
-    write("who-for.svg", svg)
+    if en:
+        svg = svg_doc(W, h, "Who HiveLAN is for", DESC_EN, "\n".join(parts), css="\n".join(css), defs_xml=defs())
+        write("who-for-en.svg", svg)
+    else:
+        svg = svg_doc(W, H, "HiveLAN 适合谁", DESC, "\n".join(parts), css="\n".join(css), defs_xml=defs())
+        write("who-for.svg", svg)
+
+
+# ---- 英文版 who-for-en.svg（1200×428）：英文标签和 README_EN 的三条要点一致，太长就分两行，卡片加高 ----
+EN_LINES = [("Several Macs,", "one team"), ("Put an idle", "Mac to work"), ("Lighten your", "main Mac")]
+H_EN, CH_EN = 428, 368
+EN_LBL_Y, EN_PITCH = 326, 36
+DESC_EN = ("Three small cards. First: three honeycomb cells side by side, each with a bee, topped with the Codex, "
+           "Claude and Antigravity icons, labeled “Several Macs, one team”. Second: a dusty laptop with cobwebs "
+           "and a sleeping bee; the bee wakes up, the dust clears and honey rises on the screen as it starts working, "
+           "labeled “Put an idle Mac to work”. Third: a calm queen on the main Mac's laptop sends a task bubble "
+           "along a dotted arrow into a worker's cell on another Mac, labeled “Lighten your main Mac”.")
 
 
 # ---- 手机版 who-for-mobile.svg（600 宽）：三张卡竖着排，每张左边插画、右边两行标签 ----
@@ -144,11 +165,12 @@ M_ART_CX = M_PAD + 24 + 140               # 插画中心 x（最宽的右图半�
 M_TXT_X = M_ART_CX + 140 + 30             # 标签左边
 
 
-def build_mobile():
+def build_mobile(lang="zh"):
+    en = lang == "en"
     css, illos = _scene()
     H_ = M_PAD * 2 + 3 * M_PH + 2 * M_GAP
     parts = [card(MW, H_), board(300, H_ // 2, MW, H_, opacity=".07")]
-    for i, (g, (hw, y0, y1), lines) in enumerate(zip(illos, M_BOUNDS, M_LINES)):
+    for i, (g, (hw, y0, y1), lines) in enumerate(zip(illos, M_BOUNDS, EN_LINES if en else M_LINES)):
         top = M_PAD + i * (M_PH + M_GAP)
         parts.append(f'<rect x="{M_PAD}" y="{top}" width="{MW - 2 * M_PAD}" height="{M_PH}" rx="14" fill="#ffffff" '
                      f'stroke="{NAVY}" stroke-opacity=".08"/>')
@@ -160,6 +182,12 @@ def build_mobile():
             y = mid + (k - .5) * 42 + FS_LABEL * .36
             parts.append(f'<text x="{M_TXT_X}" y="{y:g}" font-family="{FONT}" font-size="{FS_LABEL}" '
                          f'font-weight="{W_LABEL}" fill="{NAVY}">{line}</text>')
+    if en:
+        assert max(text_w_en(l, FS_LABEL) for ls in EN_LINES for l in ls) + M_TXT_X <= MW - M_PAD - 16
+        svg = svg_doc(MW, H_, "Who HiveLAN is for", DESC_EN.replace("Three small cards", "Three stacked cards"),
+                      "\n".join(parts), css="\n".join(css), defs_xml=defs())
+        write("who-for-en-mobile.svg", svg)
+        return
     svg = svg_doc(MW, H_, "HiveLAN 适合谁", DESC.replace("三张小卡", "三张竖着排的小卡"), "\n".join(parts),
                   css="\n".join(css), defs_xml=defs())
     write("who-for-mobile.svg", svg)
@@ -168,3 +196,5 @@ def build_mobile():
 if __name__ == "__main__":
     build()
     build_mobile()
+    build("en")
+    build_mobile("en")

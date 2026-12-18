@@ -13,7 +13,7 @@
 """
 from hive_art import (FONT, NAVY, HONEY, GREY, LINE, CREAM, REDUCE, LW, LW_FINE, BEE_HERO,
                       FS_BODY, defs, board, card, bee, laptop, screen_box, bubble, check,
-                      latin_hyphen, text_w, svg_doc, write)
+                      latin_hyphen, text_w, text_w_en, svg_doc, write)
 
 W, H = 1200, 404
 WX, WY, WW = 24, 24, 800              # 对话窗口
@@ -33,25 +33,43 @@ MSGS = [  # (谁, 文字, 附件)
 ]
 LOOP = 12
 
+# 英文版：5 条按中文意译；对话名 main-蜂王、卡名「示例卡-7Q2mK8」是真实程序里的名字，保持原样（加引号）。
+# 每条可以是几行（元组）；"ok" 的对勾和 First task successful 在英文里总是另起一行。
+MSGS_EN = [
+    ("q", "I'll hand out the first task", None),
+    ("q", "Sent to worker a: find the practice card", "codex"),
+    ("q", "Worker a reported “示例卡-7Q2mK8”", "ok"),
+    ("me", "Run all the tests on worker a", None),
+    ("q", "Done: 3 failed", None),
+]
+MSGS_EN_MOBILE = [MSGS_EN[0], ("q", ("Sent to worker a:", "find the practice card"), "codex"),
+                  ("q", "Worker a: “示例卡-7Q2mK8”", "ok"), MSGS_EN[3], MSGS_EN[4]]
+
 
 class Layout:
     """桌面版和手机版的尺寸。手机版：窗口 552 宽，“第一次派活成功”换到第二行，工蜂 a 的笔记本放在窗口下面。"""
-    def __init__(self, mobile=False):
+    def __init__(self, mobile=False, lang="zh"):
         self.mobile = mobile
+        self.en = lang == "en"
         if not mobile:
             self.W, self.WW, self.AVX, self.L = W, WW, WX + 46, WX + 90
             self.heights = [BH] * len(MSGS)
         else:
             self.W, self.WW, self.AVX, self.L = 600, 552, WX + 42, WX + 86
             self.heights = [BH, BH, BH + LINE2, BH, BH]
+        self.msgs = MSGS
+        if self.en:
+            self.msgs = [(who, (t,) if isinstance(t, str) else t, att)
+                         for who, t, att in (MSGS_EN_MOBILE if mobile else MSGS_EN)]
+            self.heights = [BH + LINE2 * (len(t) - 1 + (att == "ok")) for _, t, att in self.msgs]
         self.gap = PITCH - BH
         self.slots = [TOP + sum(h + self.gap for h in self.heights[:i]) for i in range(len(MSGS))]
         self.scroll = self.slots[1] - self.slots[0]
         # 窗口高：正好放下前 ROWS 行（往上滚一行后正好放下后 ROWS 行）
         self.WH = HEAD + 18 + self.slots[ROWS - 1] + self.heights[ROWS - 1] - TOP + 18
         if not mobile:
-            self.H = H
-            self.LX, self.LTOP = 1008, 116
+            self.H = H + (self.WH - WH)       # 英文版窗口高一行，整张跟着加高，笔记本下移一半
+            self.LX, self.LTOP = 1008, 116 + (self.WH - WH) // 2
         else:
             self.LX, self.LTOP = 244, WY + self.WH + 64
             self.H = self.LTOP + 120 + 12 + 26
@@ -128,28 +146,33 @@ def _render(m):
     AV = 29              # 头像半径
 
     msgs = []
-    for i, (who, txt, att) in enumerate(MSGS):
+    tw_ = text_w_en if m.en else text_w
+    for i, (who, txt, att) in enumerate(m.msgs):
         y = m.slots[i]
         bh = m.heights[i]
-        tw = text_w(txt)
         inner = []
-        shown = latin_hyphen(txt)
+        lines = txt if isinstance(txt, tuple) else (txt,)   # 英文：一条消息可以有几行
+        nl = len(lines)
+        tw = max(tw_(t) for t in lines)
+        shown = latin_hyphen(lines[0]) if nl == 1 else "".join(
+            f'<tspan x="{{X}}" dy="{0 if k == 0 else LINE2}">{latin_hyphen(t)}</tspan>' for k, t in enumerate(lines))
         if who == "me":
             bw = tw + 2 * PAD
             x = R - bw
             inner.append(f'<rect x="{x:g}" y="{y}" width="{bw:g}" height="{BH}" rx="18" fill="{HONEY}" fill-opacity=".22" '
                          f'stroke="{HONEY}" stroke-width="{LW_FINE}"/>')
-            inner.append(f'<text x="{x+PAD:g}" y="{y+BH/2+FS_BODY*.36:g}" {tf}>{shown}</text>')
+            inner.append(f'<text x="{x+PAD:g}" y="{y+BH/2+FS_BODY*.36:g}" {tf}>{shown.replace("{X}", f"{x+PAD:g}")}</text>')
         else:
             extra, tail = 0, ""
             if att == "ok":
-                after = "第一次派活成功"
+                after = "First task successful" if m.en else "第一次派活成功"
+                aw = text_w_en(after, weight=600) if m.en else text_w(after)
                 if bh == BH:          # 同一行：文字后面接对勾和“第一次派活成功”
-                    extra = 12 + 30 + 10 + text_w(after)
+                    extra = 12 + 30 + 10 + aw
                     cx_, cy_ = L + PAD + tw + 12 + 15, y + BH / 2
-                else:                 # 换到第二行
-                    extra = max(0, 30 + 10 + text_w(after) - tw)
-                    cx_, cy_ = L + PAD + 15, y + BH / 2 + LINE2
+                else:                 # 换到下一行
+                    extra = max(0, 30 + 10 + aw - tw)
+                    cx_, cy_ = L + PAD + 15, y + BH / 2 + LINE2 * nl
                 tail = (check(cx_, cy_, 15, sw=3.4)
                         + f'<text x="{cx_+25:g}" y="{cy_+FS_BODY*.36:g}" {tf} font-weight="600">{after}</text>')
             bw = tw + extra + 2 * PAD
@@ -160,9 +183,9 @@ def _render(m):
                          + bee(m.AVX - 2, ay + 3, .78, "queen"))
             inner.append(f'<rect x="{L}" y="{y}" width="{bw:g}" height="{bh}" rx="18" fill="{CREAM}" '
                          f'stroke="{NAVY}" stroke-opacity=".3" stroke-width="{LW_FINE}"/>')
-            inner.append(f'<text x="{L+PAD}" y="{y+BH/2+FS_BODY*.36:g}" {tf}>{shown}</text>' + tail)
+            inner.append(f'<text x="{L+PAD}" y="{y+BH/2+FS_BODY*.36:g}" {tf}>{shown.replace("{X}", str(L + PAD))}</text>' + tail)
             if att == "codex":
-                inner.append(f'<g transform="translate({L+bw+28:g} {y+BH/2-4})" stroke="{NAVY}">{bubble("codex", BUB)}</g>')
+                inner.append(f'<g transform="translate({L+bw+28:g} {y+bh/2-4})" stroke="{NAVY}">{bubble("codex", BUB)}</g>')
                 assert L + bw + 28 + 24 <= WX + WW_, "Codex 气泡超出窗口"
             assert L + bw <= WX + WW_ - 12, f"气泡超出窗口：{txt}"
         msgs.append(f'<g class="m{i}">{"".join(inner)}</g>')
@@ -179,6 +202,7 @@ def _render(m):
              f'<path d="M-100 0C-40 -10 40 10 100 0V140H-100Z" fill="{HONEY}"/></g></g></g>')
     port = lambda x, y: (f'<circle cx="{x}" cy="{y}" r="5" fill="#ffffff" stroke="{NAVY}" stroke-opacity=".5" '
                          f'stroke-width="{LW_FINE}"/>')
+    who_a = "Worker a" if m.en else "工蜂 a"
     if not m.mobile:
         # ---- 连线：窗口右边 → 工蜂 a 的笔记本，两端各一个接口点 ----
         parts.append(f'<path d="M{x0} {ly}H{x1}" stroke="{NAVY}" stroke-opacity=".28" stroke-width="{LW}" stroke-linecap="round"/>'
@@ -187,7 +211,7 @@ def _render(m):
         parts.append(port(x1, ly))
         wb_at, gl_at, rl_at = (LX, LTOP - 26), (x0, ly - 14), (x0, ly)
         name = (f'<text x="{LX}" y="{LTOP+178}" text-anchor="middle" font-family="{FONT}" font-size="{FS_BODY}" '
-                f'font-weight="500" fill="{GREY}">工蜂 a</text>')
+                f'font-weight="500" fill="{GREY}">{who_a}</text>')
     else:
         # ---- 连线：窗口下边 → 工蜂 a 的笔记本顶边 ----
         parts.append(f'<path d="M{lx} {y0}V{y1}" stroke="{NAVY}" stroke-opacity=".28" stroke-width="{LW}" stroke-linecap="round"/>')
@@ -195,13 +219,23 @@ def _render(m):
         parts.append(port(lx, y0) + port(lx, y1))
         wb_at, gl_at, rl_at = (LX + 60, LTOP - 26), (lx, y0 + 4), (lx, y0)
         name = (f'<text x="{LX + 112 + 36}" y="{LTOP + 60 + FS_BODY*.36:g}" font-family="{FONT}" font-size="{FS_BODY}" '
-                f'font-weight="500" fill="{GREY}">工蜂 a</text>')
+                f'font-weight="500" fill="{GREY}">{who_a}</text>')
     parts.append(f'<g class="wb"><g transform="translate({wb_at[0]} {wb_at[1]})" stroke="{NAVY}">{bubble("codex", BUB)}</g></g>')
     # 沿线跑的东西：去程小气泡、回程蜂蜜点
     parts.append(f'<g class="gl"><g transform="translate({gl_at[0]} {gl_at[1]})" stroke="{NAVY}">{bubble("codex", 1.8)}</g></g>')
     parts.append(f'<g class="rl">{check(rl_at[0], rl_at[1], 11, sw=2.6)}</g>')
     parts.append(name)
 
+    if m.en:
+        where = "To the right" if not m.mobile else "Below"
+        return svg_doc(W_, m.H, "Handing out tasks in the main-蜂王 chat",
+                       "A chat window named main-蜂王. The queen says “I'll hand out the first task”, then “Sent to "
+                       "worker a: find the practice card” with a Codex bubble beside it, then reports that worker a "
+                       "sent back the card name “示例卡-7Q2mK8”, followed by a checkmark and “First task successful”. "
+                       "Then you say “Run all the tests on worker a” and the queen replies “Done: 3 failed”. "
+                       f"{where}, a line connects to worker a's laptop: when a task is sent, a bubble travels along "
+                       "the line, honey rises on the laptop, and when it's done a checkmark travels back.",
+                       "\n".join(parts), css="\n".join(css), defs_xml=defs())
     where = "右边" if not m.mobile else "下面"
     svg = svg_doc(W_, m.H, "在 main-蜂王 窗口里派活",
                   "一个名为 main-蜂王 的对话窗口。蜂王先说“我来派第一件活”，接着说“已派给工蜂 a，去找练习卡片”，"
@@ -220,6 +254,13 @@ def build_mobile():
     write("chat-demo-mobile.svg", _render(Layout(mobile=True)))
 
 
+def build_en():
+    """英文版 chat-demo-en.svg / chat-demo-en-mobile.svg：同一套画面，消息按中文意译。"""
+    write("chat-demo-en.svg", _render(Layout(lang="en")))
+    write("chat-demo-en-mobile.svg", _render(Layout(mobile=True, lang="en")))
+
+
 if __name__ == "__main__":
     build()
     build_mobile()
+    build_en()

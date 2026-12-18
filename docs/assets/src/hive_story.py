@@ -1,7 +1,7 @@
 """主动画 hive-story.svg 的生成器（1200×560，20 秒一循环）。
 
 四步：连接蜂巢 → 填入工蜂 → 派发任务 → 蜂王登基。
-运行：python3 hive_story.py   （写到 ../hive-story.svg）
+运行：python3 hive_story.py   （写到 ../hive-story.svg 和英文版 ../hive-story-en.svg）
 """
 from hive_art import ASSETS, marks, FONT
 
@@ -115,38 +115,45 @@ queen=f'''<g transform="translate({QX} {QY})"><use href="#cell" fill="#fffbf6" s
 <g class="kb"><g transform="translate(-53 -43) scale(1.92)"><use href="#hl-wings" transform="translate(11 2) scale(.88)"/><use href="#hl-royal"/><use href="#hl-tiara"/></g></g></g>'''
 # step bar
 labels=['连接蜂巢','填入工蜂','派发任务','蜂王登基']
-cx=[363,521,679,837]; Y=528
-sb=[f'<rect x="270" y="507" width="660" height="42" rx="21" fill="#fffbf6" stroke="#1d2233" stroke-opacity=".08"/>']
-for i in range(3):
-    x1=cx[i]+44; x2=cx[i+1]-58
+Y=528
+def step_bar(labels, cx, x1s, x2s, px, pw):
+  sb=[f'<rect x="{px:g}" y="507" width="{pw:g}" height="42" rx="21" fill="#fffbf6" stroke="#1d2233" stroke-opacity=".08"/>']
+  for i in range(3):
+    x1=x1s[i]; x2=x2s[i]
     sb.append(f'<path d="M{x1} {Y}H{x2}" stroke="#d9d3c9" stroke-width="1.5" stroke-linecap="round"/>')
     sb.append(f'<path class="s{i+1}d" d="M{x1} {Y}H{x2}" stroke="#eda94a" stroke-width="1.5" stroke-linecap="round"/>')
-for i,(c,l) in enumerate(zip(cx,labels),1):
+  for i,(c,l) in enumerate(zip(cx,labels),1):
     ccx=c-40; tx=c-26
     if i>1:
         sb.append(f'<g class="s{i}u"><circle cx="{ccx}" cy="{Y}" r="8" fill="none" stroke="#c9c2b6" stroke-width="1.3"/><text x="{ccx}" y="{Y+3.8}" text-anchor="middle" font-size="10.5" fill="#b8b2a7">{i}</text><text x="{tx}" y="{Y+5}" fill="#b8b2a7">{l}</text></g>')
     sb.append(f'<g class="s{i}c"><circle cx="{ccx}" cy="{Y}" r="8" fill="#1d2233"/><text x="{ccx}" y="{Y+3.8}" text-anchor="middle" font-size="10.5" font-weight="600" fill="#fffbf6">{i}</text><text x="{tx}" y="{Y+5}" font-weight="600" fill="#1d2233">{l}</text></g>')
     sb.append(f'<g class="s{i}d"><circle cx="{ccx}" cy="{Y}" r="8" fill="#eda94a"/><path d="M{ccx-3.6} {Y+.2}l2.5 2.6 4.8-5.2" fill="none" stroke="#fffbf6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text x="{tx}" y="{Y+5}" fill="#5b6275">{l}</text></g>')
+  return sb
+cx=[363,521,679,837]
+sb=step_bar(labels, cx, [c+44 for c in cx[:3]], [c-58 for c in cx[1:]], 270, 660)
 
-LEG=[]
-rows=['蜂巢 = 一台电脑','蜜蜂 = AI 助手','气泡 = 正在跑的 agent','蜂蜜 = 电脑负荷']
-NS='stroke-width="7"'
-for i,l in enumerate(rows):
-    y=42+i*30
-    if i==0: ic=f'<g transform="translate(36 {y}) scale(.2)"><use href="#cell" fill="#fffbf6" stroke="#1d2233" stroke-opacity=".5" {NS}/></g>'
-    if i==1: ic=f'<g transform="translate(36 {y}) scale(.52) translate(-23 -26)" fill="#1d2233" stroke="#1d2233" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#hl-wings"/><use href="#hl-feelers"/><use href="#hl-body"/><use href="#hl-smile"/></g>'
-    if i==2: ic=f'<g transform="translate(36 {y-3}) scale(1.35)"><path d="M-2 6a7 7 0 1 1 4 0l-2 3Z" fill="#fffbf6" stroke="#1d2233" stroke-width=".8"/><use href="#mk-codex" x="-5" y="-5.5" width="10" height="10"/></g>'
-    if i==3: ic=f'<g transform="translate(36 {y}) scale(.2)"><use href="#cell" fill="#fffbf6"/><g clip-path="url(#hc)"><path transform="translate(0 -21)" d="M-60 0C-14 -13 12 13 60 0V140H-60Z" fill="#eda94a"/></g><use href="#cell" fill="none" stroke="#1d2233" stroke-opacity=".5" {NS}/></g>'
-    LEG.append(ic+f'<text x="56" y="{y+5}">{l}</text>')
 OLDFONT='-apple-system, &quot;PingFang SC&quot;, &quot;Microsoft YaHei&quot;, sans-serif'
 LF=OLDFONT if LEGACY else FONT
 LT='' if LEGACY else f' transform="translate(16 18) scale({LEG_SCALE:g}) translate(-16 -18)"'
-LEGEND=f'<g font-family="{LF}" font-size="13.5" fill="#5b6275"{LT}><rect x="16" y="18" width="196" height="122" rx="12" fill="#fffbf6" fill-opacity=".92" stroke="#1d2233" stroke-opacity=".06"/>'+"".join(LEG)+'</g>'
+rows=['蜂巢 = 一台电脑','蜜蜂 = AI 助手','气泡 = 正在跑的 agent','蜂蜜 = 电脑负荷']
+NS='stroke-width="7"'
+def legend(rows, box_w=196):
+  LEG=[]
+  for i,l in enumerate(rows):
+      y=42+i*30
+      if i==0: ic=f'<g transform="translate(36 {y}) scale(.2)"><use href="#cell" fill="#fffbf6" stroke="#1d2233" stroke-opacity=".5" {NS}/></g>'
+      if i==1: ic=f'<g transform="translate(36 {y}) scale(.52) translate(-23 -26)" fill="#1d2233" stroke="#1d2233" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#hl-wings"/><use href="#hl-feelers"/><use href="#hl-body"/><use href="#hl-smile"/></g>'
+      if i==2: ic=f'<g transform="translate(36 {y-3}) scale(1.35)"><path d="M-2 6a7 7 0 1 1 4 0l-2 3Z" fill="#fffbf6" stroke="#1d2233" stroke-width=".8"/><use href="#mk-codex" x="-5" y="-5.5" width="10" height="10"/></g>'
+      if i==3: ic=f'<g transform="translate(36 {y}) scale(.2)"><use href="#cell" fill="#fffbf6"/><g clip-path="url(#hc)"><path transform="translate(0 -21)" d="M-60 0C-14 -13 12 13 60 0V140H-60Z" fill="#eda94a"/></g><use href="#cell" fill="none" stroke="#1d2233" stroke-opacity=".5" {NS}/></g>'
+      LEG.append(ic+f'<text x="56" y="{y+5}">{l}</text>')
+  return f'<g font-family="{LF}" font-size="13.5" fill="#5b6275"{LT}><rect x="16" y="18" width="{box_w}" height="122" rx="12" fill="#fffbf6" fill-opacity=".92" stroke="#1d2233" stroke-opacity=".06"/>'+"".join(LEG)+'</g>'
+LEGEND=legend(rows)
 SBT='' if LEGACY else f' transform="translate(600 {SB_Y}) scale({SB_SCALE:g}) translate(-600 -{Y})"'
 MARKS=marks()
-svg=f'''<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="560" viewBox="0 0 1200 560" role="img" aria-labelledby="title desc">
-<title id="title">HiveLAN：一台电脑指挥，几台电脑一起干活</title>
-<desc id="desc">{DESC}</desc>
+def render(title, desc, sb, LEGEND):
+  return f'''<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="560" viewBox="0 0 1200 560" role="img" aria-labelledby="title desc">
+<title id="title">{title}</title>
+<desc id="desc">{desc}</desc>
 <defs>
 <path id="hl-wings" fill="#fffbf6" fill-opacity=".93" d="M26 22C34 2 17 2 20 13L24 22Z M25 22C15 1 1 13 12 20Q17 23 25 22Z"/>
 <path id="hl-flight" fill="#fffbf6" fill-opacity=".93" d="M26 22C35 2 20 0 21 11L24 22Z M25 22C21 -5 3 5 13 16Q17 20 25 22Z"/>
@@ -177,7 +184,40 @@ svg=f'''<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="560" viewBo
 {LEGEND}
 </svg>
 '''
+svg=render('HiveLAN：一台电脑指挥，几台电脑一起干活', DESC, sb, LEGEND)
+
+# ---- 英文版 hive-story-en.svg：构图、动画和中文版完全一样，只把四步名和图例换成英文 ----
+# 英文字长：步骤条按字宽重新排（圈、字、连线的间距和中文版相同，连线短一些、底条宽一些）；图例框宽 196→200
+# （再宽会盖住左上那个还没飞进来的格子）。中文版不受影响，逐字节不变。
+LABELS_EN=['Connect the hive','Add workers','Dispatch tasks','Crown the queen']
+ROWS_EN=['Cell = one computer','Bee = AI helper','Bubble = running agent','Honey = computer load']
+DESC_EN=('A four-step animation. At first there is only one computer in the middle: its honeycomb cell is full of honey, the bee '
+         'inside is sweating, and five chat bubbles with the Codex, Claude and Antigravity icons are stacked over its head, '
+         'standing for the agents it runs alone. Six empty cells (other computers) are scattered far away. 1. Connect the hive: '
+         'the six cells glide in and lock into place around the queen, forming a hive. 2. Add workers: worker bees appear in '
+         'five cells one by one; one cell stays empty for now. 3. Dispatch tasks: four bubbles fly one by one to the workers; '
+         'one worker gets two, two get one each, two stand by; the more work, the more honey. The last bubble finishes and '
+         'disappears, the honey in the middle drains away and the bee calms down. 4. Crown the queen: the middle cell turns '
+         'dark blue and a queen with a golden crown appears. Top-left legend: a hexagon cell is one computer, a bee is an AI '
+         'helper, a bubble is a running agent, honey shows computer load. The step bar at the bottom highlights the current '
+         'step and checks off finished ones; after a pause the animation loops.')
+def _step_bar_en():
+    from hive_art import text_w_en
+    ws=[text_w_en(l,14.5,600) for l in LABELS_EN]
+    PAD,G1,LINK,G2=24,12,22,10          # 底条内边距；字后空、连线长、圈前空（G1/G2 同中文版）
+    pw=2*PAD+sum(16+6+w for w in ws)+3*(G1+LINK+G2)
+    px=600-pw/2
+    cx=[];x1s=[];x2s=[];x=px+PAD
+    for w in ws:
+        cx.append(round(x+8+40,1))       # c = 圈心 + 40（与中文版 step_bar 的约定一致）
+        x+=16+6+w
+        x1s.append(round(x+G1,1)); x2s.append(round(x+G1+LINK,1))
+        x+=G1+LINK+G2
+    return step_bar(LABELS_EN, cx, x1s[:3], x2s[:3], round(px,1), round(pw,1))
+svg_en=render('HiveLAN: one computer leads, several work together', DESC_EN, _step_bar_en(), legend(ROWS_EN, 200))
 if __name__ == '__main__':
     import sys
     out = ASSETS / 'hive-story.svg' if len(sys.argv) < 2 else sys.argv[1]
     open(out, 'w', encoding='utf-8').write(svg); print(f'hive-story.svg: {len(svg.encode())} bytes')
+    if len(sys.argv) < 2:
+        open(ASSETS / 'hive-story-en.svg', 'w', encoding='utf-8').write(svg_en); print(f'hive-story-en.svg: {len(svg_en.encode())} bytes')

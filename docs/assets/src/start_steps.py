@@ -5,10 +5,11 @@
 12 秒一循环，当前那一步亮、其余淡到 60%（仍画着各自那一步的完整画面，像分镜），
 下面的序号圈依次变成琥珀色对勾（和主动画底部步骤条同一种样子）。
 减少动态效果时：三块都亮，三个圈都打勾，气泡已经送进格子。
+英文版 start-steps-en.svg / start-steps-en-mobile.svg：同一套分镜，屏幕里的话和步骤名换成英文（步骤名两行）。
 """
 from hive_art import (FONT, NAVY, HONEY, GREY, LINE, CREAM, REDUCE, LW, LW_FINE, BEE_SMALL,
                       FS_LABEL, FS_BODY, W_CURRENT, defs, board, card, cell, bee, laptop, screen_box,
-                      bubble, check, latin_hyphen, svg_doc, write)
+                      bubble, check, latin_hyphen, text_w_en, svg_doc, write)
 
 W, H = 1200, 404
 PW, PH, PY = 352, 276, 24
@@ -25,7 +26,7 @@ def perch(cx, kind):
     return bee(cx + LW_ / 2 - 40, TOP - 12, BEE_SMALL, kind)
 
 
-def _scene():
+def _scene(lang="zh"):
     """三块分镜（按桌面版坐标画好，各自包在 .p1/.p2/.p3 里）和共用的动画 CSS。返回 (css 列表, [p1, p2, p3])。"""
     T = "12s infinite"
     css = []
@@ -76,7 +77,7 @@ def _scene():
             + f'<g class="say"><rect x="{c1-bw/2:g}" y="{iy+90:g}" width="{bw}" height="46" rx="16" fill="{HONEY}" '
               f'fill-opacity=".22" stroke="{HONEY}" stroke-width="{LW_FINE}"/>'
               f'<text x="{c1:g}" y="{iy+123:g}" text-anchor="middle" font-family="{FONT}" font-size="{FS_BODY}" '
-              f'fill="{NAVY}">帮我装 HiveLAN</text></g>')
+              f'fill="{NAVY}">{"Install HiveLAN" if lang == "en" else "帮我装 HiveLAN"}</text></g>')
     p1 = laptop(c1, TOP, LW_, LH_, inner=chat)[0] + perch(c1, "queen")
     parts.append(f'<g class="p1">{p1}</g>')
 
@@ -126,12 +127,15 @@ def _scene():
 R_NUM = 19   # 序号圈半径
 
 
-def _marker(i, label, ccx, cy):
+def _marker(i, label, ccx, cy, pitch=36):
     """序号圈 + 标签（三种状态叠在一起，由动画切换）：未到和已完成用常规字重的灰蓝色（对比度约 6:1），
     只有当前这步加粗、用深蓝。(ccx, cy) 是圈心，标签紧跟在圈右边。"""
     r = R_NUM
     tx_ = ccx + r + 14
     ty = cy + FS_LABEL * .36
+    if isinstance(label, tuple):      # 英文：两行，圈在两行中间
+        ty = cy - pitch / 2 + FS_LABEL * .36
+        label = "".join(f'<tspan x="{tx_:g}" dy="{0 if k == 0 else pitch}">{l}</tspan>' for k, l in enumerate(label))
     t = f'font-family="{FONT}" font-size="{FS_LABEL}"'
     n = f'x="{ccx:g}" y="{cy+10:g}" text-anchor="middle" font-family="{FONT}" font-size="{FS_BODY}"'
     out = []
@@ -153,9 +157,11 @@ DESC = ("三台笔记本依次亮起。第一步“主力电脑发一句话”�
         "格子里的蜂蜜升起。")
 
 
-def build():
-    css, panels = _scene()
-    parts = [card(W, H), board(600, 200, W, H, opacity=".07")]
+def build(lang="zh"):
+    en = lang == "en"
+    h = H_EN if en else H
+    css, panels = _scene(lang)
+    parts = [card(W, h), board(600, 200, W, h, opacity=".07")]
 
     # 面板底板
     for x in XS:
@@ -170,14 +176,30 @@ def build():
                          f'<path d="M{x1} {ay}H{x2}"/><path d="M{x2-8} {ay-8}L{x2} {ay}L{x2-8} {ay+8}"/></g>')
     parts += panels
 
-    for i, (x, label) in enumerate(zip(XS, LABELS), 1):
-        tw = len(label) * FS_LABEL
+    for i, (x, label) in enumerate(zip(XS, EN_LABELS if en else LABELS), 1):
+        tw = max(text_w_en(l, FS_LABEL, W_CURRENT) for l in label) if en else len(label) * FS_LABEL
         gx_ = x + PW / 2 - (2 * R_NUM + 14 + tw) / 2
-        parts += _marker(i, label, gx_ + R_NUM, LY)
+        parts += _marker(i, label, gx_ + R_NUM, EN_LY if en else LY)
 
+    if en:
+        svg = svg_doc(W, h, "HiveLAN in three steps", DESC_EN + " Below, the numbered circles turn into checkmarks one by one.",
+                      "\n".join(parts), css="\n".join(css), defs_xml=defs())
+        write("start-steps-en.svg", svg)
+        return
     svg = svg_doc(W, H, "HiveLAN 开始三步", DESC + "下面的序号圈依次变成对勾。",
                   "\n".join(parts), css="\n".join(css), defs_xml=defs())
     write("start-steps.svg", svg)
+
+
+# ---- 英文版 start-steps-en.svg（1200×424）：步骤名和 README_EN 的三个步骤标题一致，太长分两行 ----
+EN_LABELS = [("Send a message", "on your main Mac"), ("Paste one line", "on the other Mac"),
+             ("Watch the first", "task start")]
+H_EN, EN_LY = 424, 362
+DESC_EN = ("Three laptops light up in turn. Step 1, “Send a message on your main Mac”: on the main Mac (a queen "
+           "perched on the screen corner), the chat window sends “Install HiveLAN”. Step 2, “Paste one line on the "
+           "other Mac”: on the other Mac (a worker bee perched on the corner), one command is pasted into Terminal "
+           "and a checkmark appears. Step 3, “Watch the first task start”: back on the main Mac, in Orca's main-蜂王 "
+           "window, a Codex bubble flies from the task message into the worker's cell and the honey rises.")
 
 
 # ---- 手机版 start-steps-mobile.svg（600 宽）：三步竖着排，像一条时间线 ----
@@ -194,31 +216,45 @@ M_GAP = 24                        # 步与步之间
 ART_Y0, ART_Y1 = TOP - 37, TOP + LH_ + 12   # 一块分镜在桌面坐标里的上下范围（含趴着的蜜蜂和底座）
 
 
-def build_mobile():
-    css, panels = _scene()
-    H_ = M_PAD * 2 + 3 * M_STEP + 2 * M_GAP
+def build_mobile(lang="zh"):
+    en = lang == "en"
+    # 英文两行标题：标题行加高，面板和步间距略收，整张仍在手机一屏左右
+    head, ph, gap = (M_HEAD_EN, M_PH_EN, M_GAP_EN) if en else (M_HEAD, M_PH, M_GAP)
+    step = head + 12 + ph
+    css, panels = _scene(lang)
+    H_ = M_PAD * 2 + 3 * step + 2 * gap
     parts = [card(MW, H_), board(300, H_ // 2, MW, H_, opacity=".07")]
-    tops = [M_PAD + i * (M_STEP + M_GAP) for i in range(3)]
+    tops = [M_PAD + i * (step + gap) for i in range(3)]
     # 时间线：圈 i 下沿 → 圈 i+1 上沿；底下一条浅线，上面一条蜂蜜色的（a1/a2 与桌面版箭头同一个动画）
     for i in range(2):
-        y1 = tops[i] + M_HEAD / 2 + R_NUM + 10
-        y2 = tops[i + 1] + M_HEAD / 2 - R_NUM - 10
+        y1 = tops[i] + head / 2 + R_NUM + 10
+        y2 = tops[i + 1] + head / 2 - R_NUM - 10
         for cls, col in (("", "#ebe5db"), (f' class="a{i+1}"', HONEY)):
             parts.append(f'<g{cls} fill="none" stroke="{col}" stroke-width="{LW}" stroke-linecap="round" stroke-linejoin="round">'
                          f'<path d="M{M_CX} {y1:g}V{y2:g}"/><path d="M{M_CX-8} {y2-8:g}L{M_CX} {y2:g}L{M_CX+8} {y2-8:g}"/></g>')
-    for i, (g, label, top) in enumerate(zip(panels, LABELS, tops), 1):
-        py = top + M_HEAD + 12
-        parts.append(f'<rect x="{M_PX}" y="{py}" width="{M_PW}" height="{M_PH}" rx="14" fill="#ffffff" '
+    for i, (g, label, top) in enumerate(zip(panels, EN_LABELS if en else LABELS, tops), 1):
+        py = top + head + 12
+        parts.append(f'<rect x="{M_PX}" y="{py}" width="{M_PW}" height="{ph}" rx="14" fill="#ffffff" '
                      f'stroke="{NAVY}" stroke-opacity=".08"/>')
         dx = M_PX + M_PW / 2 - (XS[i - 1] + PW / 2)
-        dy = py + M_PH / 2 - (ART_Y0 + ART_Y1) / 2
+        dy = py + ph / 2 - (ART_Y0 + ART_Y1) / 2
         parts.append(f'<g transform="translate({dx:g} {dy:g})">{g}</g>')
-        parts += _marker(i, label, M_CX, top + M_HEAD / 2)
+        parts += _marker(i, label, M_CX, top + head / 2)
+    if en:
+        svg = svg_doc(MW, H_, "HiveLAN in three steps", DESC_EN + " On the left, the numbered circles turn into checkmarks one by one.",
+                      "\n".join(parts), css="\n".join(css), defs_xml=defs())
+        write("start-steps-en-mobile.svg", svg)
+        return
     svg = svg_doc(MW, H_, "HiveLAN 开始三步", DESC + "左边的序号圈依次变成对勾。",
                   "\n".join(parts), css="\n".join(css), defs_xml=defs())
     write("start-steps-mobile.svg", svg)
 
 
+M_HEAD_EN, M_PH_EN, M_GAP_EN = 76, 232, 28
+
+
 if __name__ == "__main__":
     build()
     build_mobile()
+    build("en")
+    build_mobile("en")
