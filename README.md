@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/chenccc1001/HiveLAN/releases"><img alt="内测" src="https://img.shields.io/github/v/release/chenccc1001/HiveLAN?filter=hive-*&label=内测&color=eda94a&style=flat-square" /></a>
+  <a href="https://github.com/chenccc1001/HiveLAN/releases"><img alt="内测" src="https://img.shields.io/github/v/release/chenccc1001/HiveLAN?filter=hive-*&label=%E5%86%85%E6%B5%8B&color=eda94a&style=flat-square" /></a>
   <img alt="macOS" src="https://img.shields.io/badge/macOS-1d2233?style=flat-square&logo=apple&logoColor=white" />
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/许可-MIT-1d2233?style=flat-square" /></a>
 </p>
