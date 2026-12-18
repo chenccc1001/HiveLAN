@@ -102,7 +102,7 @@ for package in pkg.tgz bad; do
     esac
 done
 grep -Fq '先读 [hive/SKILL.md]' "$src/../SKILL.md" || die "仓库入口未指向新说明"
-grep -Fq "请先读 hive/SKILL.md，再帮我安装 HiveLAN" "$src/../README.md" || die "首页复制句缺少操作说明"
+grep -Fq "给 AI 助手：请先读 [hive/SKILL.md](hive/SKILL.md)" "$src/../README.md" || die "首页缺少给助手的指引"
 if grep -Eq 'HIVE-JOIN-OK|hive (token|add|send|update)|把令牌交给' "$src/README.md"; then die "仍有旧接入流程"; fi
 grep -Fq '第一次会请你点几次批准' "$skill" || die "未预告批准"
 grep -Fq "所有 hive 命令都在沙箱外运行" "$skill" || die "未说明执行环境"

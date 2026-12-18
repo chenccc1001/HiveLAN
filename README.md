@@ -97,12 +97,14 @@
 1. **在主力电脑上**：打开 Orca，在 Codex 对话里发这一句：
 
    ```text
-   请先读 hive/SKILL.md，再帮我安装 HiveLAN，接入第一台工蜂，带我练习：https://github.com/chenccc1001/HiveLAN
+   帮我安装 HiveLAN，接入一台电脑，再带我练习一次：https://github.com/chenccc1001/HiveLAN
    ```
 
 2. **在新电脑上**：打开"终端"，粘贴 AI 给你的那一行邀请，按提示输入这台电脑的开机密码。看到"准备好了"后，回主力电脑说 **"好了"**。
 
 3. **回到主力电脑**：AI 会自动把程序传过去，并显示进度。看到验证码时，在浏览器里输入。
+
+> 给 AI 助手：请先读 [hive/SKILL.md](hive/SKILL.md)，按它的步骤从安装一直做到打开练习窗口。
 
 完成后，Orca 里会自动打开 **「main-蜂王」** 窗口，带你用 4 步学会怎么指挥工蜂。
 
