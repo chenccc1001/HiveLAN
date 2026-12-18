@@ -105,7 +105,7 @@ Host hive-<name>
 
 - 蜂王从已装 Orca.app 的 `Contents/Resources/orcad-template/targets/darwin-<架构>/` 读 `.runtime-node` 和 `orcad.js` 中同一目标的固定记录。Intel 对应 x64。版本从归档名提取，可执行文件摘要必须相符。未知格式、冲突或缺失时停止，不猜版本。
 - `asset` 按工蜂机型选择归档。Node 先试 npmmirror，再试 nodejs.org。蜂王与工蜂都验整包摘要，工蜂仅提取相应的 `bin/node`，另验可执行文件摘要后才运行版本检查。安装到位后写空标记并复查。Codex 必须包含配套的 host 和 rg，保留用户已有的非自有入口。
-- 工蜂 `_worker offset <键> <版本> <归档摘要> <程序摘要>` 返回 READY 或已收字节数。键为 `codex-<ARCH>` 或 `node-<ARCH>`，Codex 的程序摘要位置填 `-`。`receive` 追加起点和总字节数两个参数，标准输入接收剩余内容，标准输出只报字节和成功的 OK，诊断写到标准错误。短包保留，校验错误清除。
+- 工蜂 `_worker offset <键> <版本> <归档摘要> <程序摘要>` 返回 READY 或已收字节数。若已收字节数超长，蜂王再请求一次 offset，末尾附整包长度，工蜂核实超长后删除分片并返回 0。键为 `codex-<ARCH>` 或 `node-<ARCH>`，Codex 的程序摘要位置填 `-`。`receive` 追加起点和总字节数两个参数，标准输入接收剩余内容，标准输出只报字节和成功的 OK，诊断写到标准错误。短包保留，校验错误清除。
 - 内部另保留 `list`、`codex-status`、`codex-login-start`、`codex-login-poll`。旧派活和旧下载入口不可达。
 
 ## 7. 接到 Orca

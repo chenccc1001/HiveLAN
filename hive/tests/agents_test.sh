@@ -134,6 +134,10 @@ for arch in arm64 x86_64; do
         [ ! -e "$part" ] || die "损坏的整包未清除"
         head -c 20 "$HOME/archive" | remote_hive a receive codex-arm64 0.179.0 "$TEST_SHA" - 0 "$TEST_N" >"$tmp/log" && die "短包通过"
         expect 20 "$(remote_hive a offset codex-arm64 0.179.0 "$TEST_SHA" -)"
+        expect 20 "$(remote_hive a offset codex-arm64 0.179.0 "$TEST_SHA" - "$TEST_N")"
+        head -c "$((TEST_N+1))" /dev/zero >"$WORKER/.hive/cache/$NODE_ARCHIVE.part"
+    else
+        head -c "$((TEST_N+1))" /dev/zero >"$WORKER/.hive/cache/$TEST_SHA.part"
     fi
     agents_install a || die "安装失败"
     [ -L "$entry" ] && [ -L "$dir" ] && [ -x "$entry" ] || die "链接错误"

@@ -90,7 +90,11 @@ push_asset() (
     off=$(remote_hive "$1" offset "$2" "$version" "$sha" "$node_sha" </dev/null) || return 1
     [ "$off" != READY ] || return 0
     [[ $off =~ ^(0|[1-9][0-9]{0,10})$ ]] || return 1
-    file=$(depot_get "$1" "$2") && n=$(stat -f %z "$file") && (( n > 0 && off <= n )) || return 1
+    file=$(depot_get "$1" "$2") && n=$(stat -f %z "$file") && (( n > 0 )) || return 1
+    if (( off > n )); then
+        off=$(remote_hive "$1" offset "$2" "$version" "$sha" "$node_sha" "$n" </dev/null) || return 1
+        [ "$off" = 0 ] || return 1
+    fi
     progress "$1" "正在把 ${label} 传给工蜂 $1" "$((off*100/n))"
     tail -c "+$((off+1))" "$file" | remote_hive "$1" receive "$2" "$version" "$sha" "$node_sha" "$off" "$n" | (
         while IFS= read -r reply; do
@@ -104,7 +108,7 @@ push_asset() (
     )
 )
 
-# offset 与 receive 共用：键、版本、包摘要、程序摘要，接收时再附起点和总长度。
+# offset 与 receive 共用：键、版本、包摘要、程序摘要。核实超长时附总长度，接收时附起点和总长度。
 worker_asset() (
     local version=$2 sha=$3 node_sha=$4 off=${5:-} n=${6:-0} kind size pid hash rc
     [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $sha =~ ^[0-9a-f]{64}$ ]] || return 1
@@ -117,7 +121,14 @@ worker_asset() (
     mkdir -p "${part%/*}" || return 1
     size=0
     if [ -f "$part" ]; then size=$(stat -f %z "$part") || return 1; fi
-    if [ "$#" = 4 ]; then
+    if [ "$#" = 5 ]; then
+        [[ $5 =~ ^[1-9][0-9]{0,10}$ ]] || return 1
+        if (( size > $5 )); then
+            rm -f "$part" || return 1
+            size=0
+        fi
+    fi
+    if [ "$#" -le 5 ]; then
         if "worker_${kind}_ready" "$1" >&2; then echo READY
         else echo "$size"; fi
         return 0
