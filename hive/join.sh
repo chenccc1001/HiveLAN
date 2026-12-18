@@ -59,6 +59,10 @@ preflight() {
     login=$(run id -un) || die "找不到当前登录名，请用自己的账号打开终端。"
     [[ -n $login && $login != root ]] || die "请用自己的账号打开终端，直接粘贴邀请。"
     (( ${#login} <= 20 )) || die "这台电脑的账号名太长，请换用名字较短的账号。"
+    # 和蜂王识别设备名时使用同一套规则。
+    case $login in
+        -*|*[!A-Za-z0-9_.-]*) die "请换用这台电脑上的其他账号。账号名只能用英文字母、数字、下划线、点和短横线，不能以短横线开头。" ;;
+    esac
     hex=$(printf %s "$login" | od -An -v -tx1 | tr -d '[:space:]') || die "读不到这台电脑的账号名，请重新登录后再试。"
     hostname="hive-$name--$hex"
     [[ ! -e $home/.hive/config && ! -e $home/.hive/keys/queen_ed25519 ]] ||

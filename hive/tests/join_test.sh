@@ -171,6 +171,12 @@ OS=Linux reject Mac "${args[@]}"
 ARCH=other reject 芯片 "${args[@]}"
 LOGIN_NAME=abcdefghijklmnopqrstu reject 账号名太长 "${args[@]}"
 LOGIN_NAME=一二三四五六七 reject 账号名太长 "${args[@]}"
+for bad_login in 示例 -abc 'a b' 'a@b'; do
+    LOGIN_NAME=$bad_login reject '请换用这台电脑上的其他账号' "${args[@]}"
+    if grep -q '^sudo' "$log" || grep -q '密码' "$tmp/out"; then fail '先检查账号再要密码'; fi
+done
+LOGIN_NAME=Ab_1.x-y invoke "${args[@]}" || fail '兼容的账号被拒绝'
+reset_root
 mkdir -p "$r/home/.hive"
 touch "$r/home/.hive/config"
 reject 这是蜂王 "${args[@]}"
