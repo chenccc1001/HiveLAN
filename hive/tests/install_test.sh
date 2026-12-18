@@ -74,6 +74,7 @@ printf 'hive-a/example\n%s\n' "$revision" >hive/SOURCE
 run_install >"$work/installed" || die "首次安装"
 grep -Fq '现在读已安装的技能 ~/.agents/skills/hive/SKILL.md 并接着做' "$work/installed" || die "缺少安装后指引"
 grep -Fq '先读 [hive/SKILL.md]' "$src/../SKILL.md" || die "仓库入口未指向新说明"
+grep -Fq "请先读 hive/SKILL.md，再帮我安装 HiveLAN" "$src/../README.md" || die "首页复制句缺少操作说明"
 if grep -Eq 'HIVE-JOIN-OK|hive (token|add|send|update)|把令牌交给' "$src/README.md"; then die "仍有旧接入流程"; fi
 mode "$root" 700
 mode "$entry" 700

@@ -97,7 +97,7 @@
 1. **在主力电脑上**：打开 Orca，在 Codex 对话里发这一句：
 
    ```text
-   帮我安装 HiveLAN，再接入一台电脑：https://github.com/chenccc1001/HiveLAN
+   请先读 hive/SKILL.md，再帮我安装 HiveLAN，接入第一台工蜂，带我练习：https://github.com/chenccc1001/HiveLAN
    ```
 
 2. **在新电脑上**：打开"终端"，粘贴 AI 给你的那一行邀请，按提示输入这台电脑的开机密码。看到"准备好了"后，回主力电脑说 **"好了"**。
