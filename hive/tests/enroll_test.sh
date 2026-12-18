@@ -14,12 +14,14 @@ export HIVE_SSH_SHIM="$tmp/bin/shim" PATH="$tmp/bin:$PATH"
 export HIVE_RAW_BASE='https://example.invalid/src/' HIVE_RELEASE_BASE='https://example.invalid/dl' HIVE_TS_VERSION='1.2.3'
 mkdir -p "$tmp/bin" "$tmp/app/bin" "$tmp/app/lib" "$HOME" || exit 1
 cp "$root/bin/hive" "$tmp/app/bin/" && cp "$root/VERSION" "$tmp/app/" &&
-    cp "$root/lib/common.sh" "$root/lib/enroll.sh" "$tmp/app/lib/" || exit 1
+    cp "$root/lib/common.sh" "$root/lib/enroll.sh" "$root/lib/worker.sh" "$tmp/app/lib/" || exit 1
 ln -s ../app/bin/hive "$tmp/bin/hive" || exit 1
 cat >"$tmp/app/lib/agents.sh" <<'SH'
 agents_install() { hive_ssh "$1" 'test -x "$HOME/.hive/bin/hive" && touch "$HOME/installed"'; }
 agents_status() { hive_ssh "$1" 'test -f "$HOME/installed" && echo logged_in'; }
-worker_main() { printf '%s\n' "$PATH" "$@"; }
+SH
+cat >"$tmp/app/lib/worker_agents.sh" <<'SH'
+worker_codex_status() { printf '%s\n' "$PATH"; }
 SH
 cat >"$tmp/bin/curl" <<'SH'
 #!/bin/bash
@@ -29,7 +31,12 @@ case $* in *fake-api-*) exit 2 ;; esac
 case $* in *"--config -"*) ;; *) exit 4 ;; esac
 [ "$(cat)" = 'user = "fake-api-ok:"' ] || exit 5
 case ${!#} in
-    */api/v2/tailnet/-/devices) echo '{"devices":[]}' ;;
+    */api/v2/tailnet/-/devices)
+        echo '{"devices":[{"hostname":"hive-a--61","id":"1"},{"hostname":"hive-a--776f726b65722d61","nodeId":"node-a","id":"2"},{"hostname":"hive-b--776f726b65722d62","id":"3"}]}' ;;
+    */api/v2/device/node-a/key|*/api/v2/device/3/key)
+        [[ $* == *'-X POST'* && $* == *'--data {"keyExpiryDisabled":true}'* ]] || exit 8
+        echo "${!#}" >>"$FIXTURE/expiry"
+        [ "${!#}" != https://api.tailscale.com/api/v2/device/3/key ] || exit 22 ;;
     */api/v2/tailnet/-/keys)
         case $* in *'-X POST'*) ;; *) exit 6 ;; esac
         while [ "$#" -gt 1 ]; do
@@ -44,6 +51,12 @@ cat >"$tmp/bin/tailscale" <<'SH'
 #!/bin/bash
 set -u
 [ "$*" = 'status --json' ] || exit 1
+[ "${TAILSCALE_BE_CLI:-}" = 1 ] || exit 1
+if [ -f "$FIXTURE/alone" ]; then
+    mv "$FIXTURE/alone" "$FIXTURE/waited" || exit 1
+    echo '{"Peer":null}'
+    exit 0
+fi
 if [ -e "$FIXTURE/duplicate" ]; then
     echo '{"Peer":{"one":{"HostName":"hive-a--61","TailscaleIPs":["hive-a"],"Online":true},"two":{"HostName":"hive-a--62","TailscaleIPs":["hive-b"],"Online":true}}}'
     exit 0
@@ -121,7 +134,14 @@ mv "$tmp/duplicate" "$tmp/a/offline" || exit 1
 if hive add a >"$tmp/log" 2>&1; then fail "离线却加入成功"; fi
 [ ! -e "$HIVE_HOME/workers/a.conf" ] && [ ! -s "$HIVE_HOME/ssh_config" ] || fail "首次连接失败没有撤回"
 mv "$tmp/a/offline" "$tmp/online" || exit 1
-hive add a && hive add a && hive add b || fail "认领和重试"
+touch "$tmp/alone"
+hive add a && hive add a && hive add b >"$tmp/log" 2>&1 || fail "认领和重试"
+[ -e "$tmp/waited" ] || fail "未等待第一台工蜂"
+contains "$tmp/expiry" '/api/v2/device/node-a/key'
+contains "$tmp/expiry" '/api/v2/device/3/key'
+contains "$tmp/log" '未能关闭'
+contains "$tmp/log" 'hive login b'
+say "通过：命令行模式、Peer 为空后继续等待、按设备名关闭密钥过期、失败仅警告"
 contains "$HIVE_HOME/workers/a.conf" 'USER=worker-a'
 contains "$HIVE_HOME/workers/a.conf" 'HOST=100.x.y.z'
 contains "$HIVE_HOME/workers/a.conf" 'OS=darwin'
@@ -146,16 +166,21 @@ for name in a b; do
     [ "$(grep -c ' hive-swarm$' "$keys")" = 1 ] || fail "蜂群钥匙重复"
     contains "$keys" ' hive-queen'
     contains "$keys" 'keep-me'
-    HOME="$tmp/$name" "$remote/bin/hive" _worker test >"$tmp/worker" || fail "工蜂入口"
+    HOME="$tmp/$name" HIVE_HOME="$remote" "$remote/bin/hive" _worker codex-status >"$tmp/worker" || fail "工蜂入口"
     contains "$tmp/worker" "$tmp/$name/.local/bin:/opt/homebrew/bin:/usr/local/bin"
-    contains "$tmp/worker" test
 done
 contains "$tmp/a/.hive/ssh_config" 'Host hive-b'
 contains "$tmp/b/.hive/ssh_config" 'Host hive-a'
 mkdir -p "$tmp/a/.hive/tasks/t260101-123456-0af9" || exit 1
 echo running >"$tmp/a/.hive/tasks/t260101-123456-0af9/status"
+echo "$$" >"$tmp/a/.hive/tasks/t260101-123456-0af9/pid"
 hive list >"$tmp/list" && contains "$tmp/list" '已登录' || fail "登录状态"
 hive status a >"$tmp/status" && contains "$tmp/status" t260101-123456-0af9 || fail "任务状态"
+echo 99999999 >"$tmp/a/.hive/tasks/t260101-123456-0af9/pid"
+hive status a >"$tmp/status" || fail "检查退出的进程"
+absent "$tmp/status" t260101-123456-0af9
+contains "$tmp/a/.hive/tasks/t260101-123456-0af9/status" failed
+contains "$tmp/a/.hive/tasks/t260101-123456-0af9/stderr.log" '任务进程已退出'
 echo new >"$tmp/app/VERSION"
 hive update || fail "更新"
 for name in a b; do cmp "$tmp/app/VERSION" "$tmp/$name/.hive/VERSION" || fail "版本"; done

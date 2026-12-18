@@ -14,7 +14,7 @@ check_queen() {
 }
 passed() { check_queen; echo "通过：$*"; }
 src=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
-[ "$(uname -s)" = Darwin ] || fail "需要 macOS 的 plutil 和 lockf"
+[ "$(uname -s)" = Darwin ] || fail "需要 macOS 的 plutil 和 caffeinate"
 [ -x "$src/tests/e2e/mock" ] && [ -x "$src/tests/e2e/codex" ] || fail "测试替身不可执行"
 LAB=$(mktemp -d /private/tmp/hive-e2e.XXXXXXXX) || exit 1
 trap 'rm -rf "$LAB"' EXIT

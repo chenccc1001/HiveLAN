@@ -40,14 +40,16 @@ cmd_send() (
     [ "$#" = 1 ] && [ -n "$1" ] || die "$usage"
     case $1 in --project|--include-uncommitted) die "$usage" ;; esac
     load_config
-    root=$(git -C "$path" rev-parse --show-toplevel 2>/dev/null) || die "请在 Git 项目里派活，或用 --project 指定项目目录。"
+    root=$(queen_git -C "$path" rev-parse --show-toplevel 2>/dev/null) || die "请在 Git 项目里派活，或用 --project 指定项目目录。"
     cd "$root" || die "无法进入项目目录。"
     project=$(sync_project "$root") || die "无法读取项目名。"
-    base=$(git rev-parse --verify HEAD 2>/dev/null) || die "项目还没有提交，请先提交一次。"
-    changes=$(git status --porcelain --untracked-files=normal) || die "无法检查未提交的改动。"
+    base=$(queen_git rev-parse --verify HEAD 2>/dev/null) || die "项目还没有提交，请先提交一次。"
+    changes=$(queen_git status --porcelain --untracked-files=normal) || die "无法检查未提交的改动。"
     if [ -n "$changes" ]; then
         if [ "$include" = yes ]; then
             base=$(sync_snapshot "$base") || die "无法保存临时快照。"
+        elif ! grep -qv '^?? ' <<< "$changes"; then
+            warn "有未跟踪的文件，这次只发送已提交的版本。要一起发送请加 --include-uncommitted。"
         else
             warn "有未提交的改动。要先提交吗？也可以加 --include-uncommitted 发送临时快照。"
             [ -t 0 ] && [ "$1" != - ] || die "请先提交或用 --include-uncommitted 再派活。"
@@ -126,6 +128,6 @@ cmd_fetch() (
     [ "$#" = 1 ] || die "用法：hive fetch <活编号>"
     load_config
     task_load "$1"
-    cd "$ROOT" && [ "$(git rev-parse --show-toplevel)" = "$ROOT" ] || die "找不到原来的项目目录。"
+    cd "$ROOT" && [ "$(queen_git rev-parse --show-toplevel)" = "$ROOT" ] || die "找不到原来的项目目录。"
     sync_fetch "$WORKER" "$PROJECT" "$1" "$BASE"
 )

@@ -1,11 +1,8 @@
-# 工蜂端。后台任务继承文件锁，进程退出后系统自动释放。
+# 工蜂端。准备项目时由前台持锁，启动任务后把锁交给后台进程。
 worker_lock() {
-    exec 8>"$(hive_home)/task.lock" || return 1
-    if command -v lockf >/dev/null 2>&1; then
-        lockf -s -t 0 8
-    else
-        flock -n 8
-    fi
+    local lock="$(hive_home)/task.lock.d"
+    hive_lock "$lock" || return 1
+    trap "hive_unlock $(shell_quote "$lock")" EXIT
 }
 
 worker_repo() {
@@ -20,6 +17,7 @@ worker_prepare() (
     worker_lock || die "工蜂正在干活，请稍后再试。"
     mkdir -p "$HOME/hive/repos" || die "无法创建仓库目录。"
     git init --bare -q "$repo" || die "工蜂无法创建项目仓库。"
+    git --git-dir="$repo" config receive.shallowUpdate true || die "无法设置工蜂仓库接收浅克隆。"
 )
 
 worker_start() {
@@ -37,26 +35,32 @@ worker_start() {
 }
 
 worker_launch() (
-    local mode=$1 id=$2 dir work prompt
+    local mode=$1 id=$2 dir work prompt pid cleanup lock="$(hive_home)/task.lock.d"
     dir="$(hive_home)/tasks/$id"
     work="$HOME/hive/work/$id"
     worker_lock || die "工蜂正在干活，请稍后再试。"
     mkdir -p "$(hive_home)/tasks" || die "无法创建活目录。"
     prompt=$(mktemp "$(hive_home)/tasks/prompt.XXXXXXXX") || die "无法创建任务说明。"
-    trap 'rm -f "$prompt"' EXIT
+    cleanup="rm -f $(shell_quote "$prompt"); hive_unlock $(shell_quote "$lock")"
+    trap "$cleanup" EXIT
     cat >"$prompt" && grep -q '[^[:space:]]' "$prompt" || die "任务说明不能为空。"
     if [ "$mode" = start ]; then
         worker_start "$id" "$3" "$4" "$5" "$dir" "$work" || return 1
     else
         [ -d "$work" ] && [ -s "$dir/session" ] || die "找不到原来的工作目录或对话编号，无法接着干。"
+        hive_lock "$dir/state.lock" || die "正在更新任务状态，请稍后再试。"
+        trap "hive_unlock $(shell_quote "$dir/state.lock"); $cleanup" EXIT
     fi
     mv "$prompt" "$dir/prompt.txt" &&
         rm -f "$dir/last.txt" "$dir/finished" "$dir/exit_code" &&
+        printf '%s\n' "$$" >"$dir/pid" &&
         date +%s >"$dir/started" && printf 'running\n' >"$dir/status" ||
         die "无法保存任务。"
-    nohup "$(hive_home)/bin/hive" _worker run "$id" "$mode" \
+    nohup caffeinate -i "$(hive_home)/bin/hive" _worker run "$id" "$mode" \
         </dev/null >"$dir/stderr.log" 2>&1 &
-    printf '%s\n' "$!" >"$dir/pid" || die "无法保存进程编号。"
+    pid=$!
+    mv "$lock/$$" "$lock/$pid" || die "无法把锁交给任务进程。"
+    printf '%s\n' "$pid" >"$dir/pid.new" && mv "$dir/pid.new" "$dir/pid" || die "无法保存进程编号。"
 )
 
 worker_prompt() {
@@ -104,28 +108,51 @@ worker_commit() {
     git commit -qm "工蜂完成 $1 的一轮工作"
 }
 
-worker_run() (
+worker_finish() {
+    local dir=$1 rc=$2 state=$3
+    printf '%s\n' "$rc" >"$dir/exit_code" &&
+        date +%s >"$dir/finished" &&
+        printf '%s\n' "$state" >"$dir/status.new" &&
+        mv "$dir/status.new" "$dir/status" || die "无法保存结束状态。"
+}
+
+worker_run() {
     local id=$1 mode=$2 dir rc=1 state=failed
     dir="$(hive_home)/tasks/$id"
     if cd "$HOME/hive/work/$id"; then
-        worker_prompt "$dir" | worker_codex_exec "$dir" "$mode" 8>&- >"$dir/events.jsonl"
+        worker_prompt "$dir" | worker_codex_exec "$dir" "$mode" >"$dir/events.jsonl"
         rc=$?
         worker_session "$dir" || warn "没有保存对话编号。"
         worker_commit "$id" || { warn "自动提交失败。"; rc=1; }
     fi
     if [ "$rc" = 0 ]; then state=done; fi
-    printf '%s\n' "$rc" >"$dir/exit_code" &&
-        date +%s >"$dir/finished" &&
-        printf '%s\n' "$state" >"$dir/status.new" &&
-        mv "$dir/status.new" "$dir/status" || die "无法保存结束状态。"
+    worker_finish "$dir" "$rc" "$state"
+    hive_unlock "$(hive_home)/task.lock.d"
     return "$rc"
-)
+}
+
+# show 和 status 都从这里读状态。进程消失后再核对一次，避免覆盖刚完成或续跑的结果。
+worker_state() {
+    local dir=$1 state
+    state=$(cat "$dir/status") || return 1
+    if [ "$state" = running ] && ! hive_alive "$(cat "$dir/pid" 2>/dev/null)" &&
+        hive_lock "$dir/state.lock"; then
+        state=$(cat "$dir/status")
+        if [ "$state" = running ] && ! hive_alive "$(cat "$dir/pid" 2>/dev/null)"; then
+            printf '\n任务进程已退出，未留下结束状态。\n' >>"$dir/stderr.log"
+            state=failed
+            worker_finish "$dir" 1 "$state"
+        fi
+        hive_unlock "$dir/state.lock"
+    fi
+    say "$state"
+}
 
 worker_status() {
     local id=$1 dir state start end head committed=无
     dir="$(hive_home)/tasks/$id"
     [ -f "$dir/status" ] || die "工蜂上没有这个活。"
-    state=$(cat "$dir/status") || return 1
+    state=$(worker_state "$dir") || return 1
     start=$(cat "$dir/started") || return 1
     if [ "$state" = running ]; then
         end=$(date +%s)
@@ -139,6 +166,11 @@ worker_status() {
     say "提交：$committed"
     if [ "$state" != running ]; then
         say "退出码：$(cat "$dir/exit_code")"
+        if [ "$state" = failed ] && [ -s "$dir/stderr.log" ]; then
+            say "工蜂报错（最后 20 行）："
+            tail -n 20 "$dir/stderr.log" | LC_ALL=C tr -d '\000-\011\013-\037\177'
+            printf '\n'
+        fi
         if [ -s "$dir/last.txt" ]; then
             say "工蜂最后的回复（仅供参考）："
             cat "$dir/last.txt"
@@ -151,9 +183,9 @@ worker_list() {
     local file dir state
     for file in "$(hive_home)"/tasks/*/status; do
         [ -f "$file" ] || continue
-        state=$(cat "$file") || continue
-        if [ "${1:-}" = running ] && [ "$state" != running ]; then continue; fi
         dir=${file%/status}
+        state=$(worker_state "$dir") || continue
+        if [ "${1:-}" = running ] && [ "$state" != running ]; then continue; fi
         say "${dir##*/} $state"
     done
 }
