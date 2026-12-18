@@ -23,7 +23,17 @@ set -u
 r=$HIVE_JOIN_ROOT
 cmd=${0##*/}
 if [[ $cmd == sudo ]]; then
-    if [[ $1 == -v || ${2:-} == -v ]]; then echo "sudo $*" >>"$r/calls"; exit 0; fi
+    if [[ $1 == -v ]]; then
+        [[ $2 == -p && $3 == '请输入这台 Mac 的开机密码：'$'\n' ]] || exit 2
+        echo 'sudo -v' >>"$r/calls"
+        printf '%s' "$3" >&2
+        case ${PASSWORD_RESULT:-} in
+            wrong) echo 'Sorry, try again.' >&2; echo 'sudo: 3 incorrect password attempts' >&2; exit 1 ;;
+            denied) echo 'not in the sudoers file' >&2; exit 1 ;;
+        esac
+        exit 0
+    fi
+    if [[ $* == '-n -v' ]]; then exit 0; fi
     [[ $1 == -n ]] || exit 2
     shift
     [[ $1 != "$r/usr/local/bin/tailscaled" ]] || exit 2
@@ -181,6 +191,11 @@ for bad_login in 示例 -abc 'a b' 'a@b'; do
     LOGIN_NAME=$bad_login reject '请换用这台电脑上的其他账号' "${args[@]}"
     if grep -q '^sudo' "$log" || grep -q '密码' "$tmp/out"; then fail '先检查账号再要密码'; fi
 done
+PASSWORD_RESULT=wrong reject '检查开机密码' "${args[@]}"
+grep -q '请输入这台 Mac 的开机密码' "$tmp/out" && grep -q '输错会请你重试' "$tmp/out" || fail '漏掉密码交互'
+if grep -E 'Sorry|incorrect password|Password' "$tmp/out"; then fail '密码错误未翻译'; fi
+PASSWORD_RESULT=denied reject '没有取得管理员权限' "${args[@]}"
+if grep -q sudoers "$tmp/out"; then fail '管理员错误未翻译'; fi
 LOGIN_NAME=Ab_1.x-y invoke "${args[@]}" || fail '兼容的账号被拒绝'
 reset_root
 mkdir -p "$r/home/.hive"

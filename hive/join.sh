@@ -11,13 +11,33 @@ run() {
         command "$@"
     fi
 }
+# 密码仍由 sudo 从终端读取。提示另起一行，兼容提示写到标准错误的版本。
+verify_admin() {
+    local prompt='请输入这台 Mac 的开机密码：' line
+    if run sudo -v -p "$prompt"$'\n' 2>&1 | while IFS= read -r line || [ -n "$line" ]; do
+        case $line in
+            "$prompt") say "$prompt" >&4 ;;
+            *'Sorry, try again.'*) say "密码不对，请再试一次。" >&4 ;;
+            *) printf '%s\n' "$line" >>"$work/admin-error" ;;
+        esac
+    done; then
+        return 0
+    fi
+    if grep -Eqi 'incorrect password|authentication failure' "$work/admin-error" 2>/dev/null; then
+        say "密码不对，请检查开机密码后重试。" >&4
+    else
+        say "没有取得管理员权限，请用管理员账号重试。" >&4
+    fi
+    return 1
+}
+
 # 管理员权限可能在长时间等待后过期：先检查，过期就请用户再输一次密码。
 admin() {
     if ! run sudo -n true 2>/dev/null; then
         say "请再输入一次这台 Mac 的登录密码并按回车。" >&3  # 3 号是终端输出，调用处可能把 1、2 丢弃
         local tty=/dev/tty
         [[ -z $root ]] || tty=$root/confirm
-        run sudo -v <"$tty" >&3 2>&4 || return 1
+        verify_admin <"$tty" || return 1
     fi
     run sudo -n "$@"
 }
@@ -262,8 +282,8 @@ main() {
     preflight
     trap 'exit 1' HUP INT TERM
     work=$(mktemp -d "$root/tmp/hive-join.XXXXXXXX") || die "无法建立临时目录，请检查磁盘空间。"
-    say "如果看到 Password，请输入这台 Mac 的登录密码并按回车。输入时屏幕不会显示字符。"
-    run sudo -v 2>&4 || die "没有取得管理员权限，请用管理员账号重试。"
+    say "如需密码，请输入这台 Mac 的开机密码并按回车。输入时屏幕不会显示字符，输错会请你重试。"
+    verify_admin || exit 1
     keep_sudo >&2 & keeper=$!
     say "正在准备连接这台电脑……"
     install_tailscale >&2
