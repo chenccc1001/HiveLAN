@@ -2,7 +2,7 @@
 
 蜂王：我来派第一件活 → 蜂王：已派给工蜂 a，去找练习卡片（带 Codex 气泡）
 → 蜂王：工蜂 a 报回「示例卡-7Q2mK8」✓ 第一次派活成功
-→ 你：让工蜂 a 把测试全跑一遍 → 蜂王：跑完了：3 个失败
+→ 你：让工蜂 a 跑一遍测试 → 蜂王：跑完了：3 个没通过
 
 窗口只留 4 行高，像真的聊天窗口一样往上滚，不会出现大半个空窗口。
 右边是工蜂 a 的笔记本（和 who-for / start-steps 同一画法），用一根连线接在窗口右边：
@@ -28,19 +28,19 @@ MSGS = [  # (谁, 文字, 附件)
     ("q", "我来派第一件活", None),
     ("q", "已派给工蜂 a，去找练习卡片", "codex"),
     ("q", "工蜂 a 报回「示例卡-7Q2mK8」", "ok"),
-    ("me", "让工蜂 a 把测试全跑一遍", None),
-    ("q", "跑完了：3 个失败", None),
+    ("me", "让工蜂 a 跑一遍测试", None),
+    ("q", "跑完了：3 个没通过", None),
 ]
 LOOP = 12
 
 # 英文版：5 条按中文意译；对话名 main-蜂王、卡名「示例卡-7Q2mK8」是真实程序里的名字，保持原样（加引号）。
-# 每条可以是几行（元组）；"ok" 的对勾和 First task successful 在英文里总是另起一行。
+# 每条可以是几行（元组）；"ok" 的对勾和 First task done 在英文里总是另起一行。
 MSGS_EN = [
     ("q", "I'll hand out the first task", None),
     ("q", "Sent to worker a: find the practice card", "codex"),
     ("q", "Worker a reported “示例卡-7Q2mK8”", "ok"),
     ("me", "Run all the tests on worker a", None),
-    ("q", "Done: 3 failed", None),
+    ("q", "Done: 3 tests failed", None),
 ]
 MSGS_EN_MOBILE = [MSGS_EN[0], ("q", ("Sent to worker a:", "find the practice card"), "codex"),
                   ("q", "Worker a: “示例卡-7Q2mK8”", "ok"), MSGS_EN[3], MSGS_EN[4]]
@@ -165,7 +165,7 @@ def _render(m):
         else:
             extra, tail = 0, ""
             if att == "ok":
-                after = "First task successful" if m.en else "第一次派活成功"
+                after = "First task done" if m.en else "第一次派活成功"
                 aw = text_w_en(after, weight=600) if m.en else text_w(after)
                 if bh == BH:          # 同一行：文字后面接对勾和“第一次派活成功”
                     extra = 12 + 30 + 10 + aw
@@ -231,8 +231,8 @@ def _render(m):
         return svg_doc(W_, m.H, "Handing out tasks in the main-蜂王 chat",
                        "A chat window named main-蜂王. The queen says “I'll hand out the first task”, then “Sent to "
                        "worker a: find the practice card” with a Codex bubble beside it, then reports that worker a "
-                       "sent back the card name “示例卡-7Q2mK8”, followed by a checkmark and “First task successful”. "
-                       "Then you say “Run all the tests on worker a” and the queen replies “Done: 3 failed”. "
+                       "sent back the card name “示例卡-7Q2mK8”, followed by a checkmark and “First task done”. "
+                       "Then you say “Run all the tests on worker a” and the queen replies “Done: 3 tests failed”. "
                        f"{where}, a line connects to worker a's laptop: when a task is sent, a bubble travels along "
                        "the line, honey rises on the laptop, and when it's done a checkmark travels back.",
                        "\n".join(parts), css="\n".join(css), defs_xml=defs())
@@ -240,7 +240,7 @@ def _render(m):
     svg = svg_doc(W_, m.H, "在 main-蜂王 窗口里派活",
                   "一个名为 main-蜂王 的对话窗口。蜂王先说“我来派第一件活”，接着说“已派给工蜂 a，去找练习卡片”，"
                   "旁边一个 Codex 气泡；最后回复“工蜂 a 报回「示例卡-7Q2mK8」”，后面一个对勾和“第一次派活成功”。"
-                  "然后你说“让工蜂 a 把测试全跑一遍”，蜂王回复“跑完了：3 个失败”。"
+                  "然后你说“让工蜂 a 跑一遍测试”，蜂王回复“跑完了：3 个没通过”。"
                   f"{where}一根线连着工蜂 a 的笔记本：派活时气泡沿线跑过去，笔记本里的蜂蜜升起，做完一个对勾沿线跑回来。",
                   "\n".join(parts), css="\n".join(css), defs_xml=defs())
     return svg

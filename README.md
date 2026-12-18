@@ -1,8 +1,8 @@
 <p align="center">
   <img src="docs/assets/hive-story.svg?v=5" width="100%" alt="每个蜂巢格代表一台 Mac。蜂王把任务分给各台 Mac 上的工蜂，蜂蜜越多，电脑越忙。" /><br />
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/wordmark-dark.svg?v=1" />
-    <img src="docs/assets/wordmark-light.svg?v=1" width="360" alt="HiveLAN" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/wordmark-dark.svg?v=2" />
+    <img src="docs/assets/wordmark-light.svg?v=2" width="360" alt="HiveLAN" />
   </picture>
 </p>
 
@@ -38,7 +38,7 @@
 
 - **好几台电脑一起用**：让几台 Mac 分头做事，结果都回到一个对话里。
 - **闲置电脑别吃灰**：让旧 Mac 跑一遍测试，只报回没通过的项目。
-- **给主力电脑减负**：大文件交给另一台处理，结果也留在那台。
+- **给主力电脑减负**：大文件直接在另一台处理，不用搬回主力电脑。
 
 主力电脑上的 Codex 是**蜂王**，负责派活、核对结果。其他 Mac 上的 Codex 是**工蜂**，做完就报回来。
 
@@ -51,28 +51,27 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/assets/start-steps-mobile-dark.svg?v=1" />
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/start-steps-dark.svg?v=1" />
-    <source media="(max-width: 600px)" srcset="docs/assets/start-steps-mobile.svg?v=1" />
-    <img src="docs/assets/start-steps.svg?v=4" width="100%" alt="在主力电脑发一句话，到另一台 Mac 粘贴一行邀请，再回主力电脑看蜂王派出第一个任务。" />
+    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/assets/start-steps-mobile-dark.svg?v=2" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/start-steps-dark.svg?v=2" />
+    <source media="(max-width: 600px)" srcset="docs/assets/start-steps-mobile.svg?v=2" />
+    <img src="docs/assets/start-steps.svg?v=5" width="100%" alt="在主力电脑发一句话，到另一台 Mac 粘贴一行邀请，再回主力电脑看蜂王第一次派活。" />
   </picture>
 </p>
-
-一共三步：主力电脑发一句话，另一台粘贴一行，再回主力电脑看第一次派活。
 
 **出发前检查：**
 
 - [ ] **主力电脑**：装好 [Tailscale](https://tailscale.com/download/mac)，登录并连接。它个人使用免费，让两台 Mac 隔着路由器也能找到对方。另一台不用自己装。
-- [ ] **主力电脑**：把最新版 [Orca](https://github.com/stablyai/orca) 拖进「应用程序」，从那里打开。它是免费开源的桌面应用，在一个窗口里同时开好几个 AI 对话。
-- [ ] **另一台 Mac**：用管理员账号登录，能访问 OpenAI。
-- [ ] **两台都要**：联网，保持唤醒，别让它们睡眠。
+- [ ] **主力电脑**：下载 Orca（[Apple 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg) · [Intel 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg)，是哪种芯片看苹果菜单 →「关于本机」），打开下载的文件，把 Orca 拖进「应用程序」，再从那里打开。它是免费开源的桌面应用，能在一个窗口里开好几个 AI 对话。
+- [ ] **主力电脑**：在 Orca 里能和 Codex 聊天。第一次打开时按引导选「聊天界面」，默认智能体选 Codex，再添加一个项目（随便选一个空文件夹）。聊天页提示「安装 Codex」就点安装，提示「登录」就用 ChatGPT 账号登录。发一句“你好”能收到回复，就准备好了。
+- [ ] **另一台 Mac**：用管理员账号登录（「系统设置 → 用户与群组」里，你的名字下面写着“管理员”），浏览器能打开 chatgpt.com。
+- [ ] **两台都要**：联网，别让它们睡眠。
 
 > [!IMPORTANT]
-> **只接入自己管理、彼此信任的电脑。** 接入会打开另一台 Mac 的「远程登录」，主力电脑能控制它，AI 在那里读写文件时可能不会逐次询问。[接入后另一台 Mac 会开放什么](hive/README.md#接入后另一台-mac-会开放什么)
+> **只接入自己管理、彼此信任的电脑。** 接入会打开另一台 Mac 的「远程登录」，之后主力电脑能控制它。AI 在那台 Mac 上读写文件时，可能不会每次都问你。[接入后另一台 Mac 会开放什么](hive/README.md#接入后另一台-mac-会开放什么)
 
 ### 1. 主力电脑发一句话
 
-在 Orca 里打开本机的 Codex 对话。
+在 Orca 里打开刚才那个 Codex 聊天。找不到就点顶部标签栏的「＋」→ Codex，选聊天，别选带「(CLI)」的。
 
 **复制这句话，发给主力电脑上的 Codex：**
 
@@ -80,34 +79,31 @@
 帮我安装 HiveLAN，接入一台电脑，再带我练习一次：https://github.com/chenccc1001/HiveLAN
 ```
 
-Codex 会请你点几次批准，然后弹出邀请窗口。点「复制邀请」，再去另一台 Mac。邀请一小时内有效，只能用一次，请勿转发。
+Codex 会请你点几次批准，然后弹出邀请窗口。点「复制邀请」，再去另一台 Mac。两台登录同一个 Apple ID 时，到那边可以直接粘贴；不是的话，按第 2 步「粘贴不出来」的办法传过去。
+
+邀请一小时内有效，只能用一次。只给你自己的另一台 Mac 用，别发给别人。
 
 **看到「复制邀请」弹窗就对了。**
 
 <details>
-<summary>对话说「主力机需要一把管理钥匙」</summary>
+<summary>对话说需要一把「管理钥匙」</summary>
 
-主力电脑还没有可用的钥匙时才会出现。打开 [Tailscale 钥匙页](https://login.tailscale.com/admin/settings/keys)，找到「API access tokens」，点「Generate access token」。复制钥匙，只粘进主力电脑的弹窗，别发到聊天里。
+主力电脑还没有可用的钥匙时才会出现。打开 [Tailscale 钥匙页](https://login.tailscale.com/admin/settings/keys)，找到「API access tokens」，点「Generate access token」，其他选项保持默认。复制钥匙，只粘进主力电脑的弹窗，别发到聊天里。
 
 </details>
 
 ### 2. 另一台粘贴一行
 
-在另一台 Mac 按 <kbd>⌘</kbd> + <kbd>空格</kbd>，搜「终端」并打开。按 <kbd>⌘</kbd> + <kbd>V</kbd> 粘贴整行邀请，再按 <kbd>回车</kbd>。按提示输入这台 Mac 的开机密码，然后回主力电脑看进度。
+在另一台 Mac 按 <kbd>⌘</kbd> + <kbd>空格</kbd>，搜「终端」并打开。按 <kbd>⌘</kbd> + <kbd>V</kbd> 粘贴整行邀请，再按 <kbd>回车</kbd>。
 
-**看到「准备好了」就对了。**
+按提示输入这台 Mac 的开机密码。输入时屏幕上什么都不显示，这是正常的，照常输完按 <kbd>回车</kbd>。输错会提示「密码不对，请再试一次。」，重输即可。
+
+**终端显示「准备好了」就对了，回主力电脑看进度。**
 
 <details>
 <summary>按 <kbd>⌘</kbd> + <kbd>V</kbd> 粘贴不出来</summary>
 
-两台 Mac 不能互相粘贴时，主力电脑的对话里会单独列出整行邀请。请私下把这一整行传到这台 Mac，再粘进「终端」。
-
-</details>
-
-<details>
-<summary>输密码时屏幕上什么都不显示</summary>
-
-这是正常的。照常输完，按 <kbd>回车</kbd>。输错了会提示「密码不对，请再试一次。」
+两台 Mac 没登录同一个 Apple ID 时，常会这样。主力电脑的对话里会单独列出整行邀请。把这一整行私下传到这台 Mac，比如存成纯文本文件，用「隔空投送」或 U 盘传过去（这几种传法尚未实测）。别发到群里或公开的地方。传过来后复制整行，粘进「终端」。
 
 </details>
 
@@ -132,9 +128,9 @@ Codex 会请你点几次批准，然后弹出邀请窗口。点「复制邀请�
 
 </details>
 
-### 3. 派出第一个任务
+### 3. 看第一次派活
 
-回到主力电脑，按提示确认 Orca 的权限和首次连接。Codex 会打开新对话「main-蜂王」，自动派一次练习：工蜂只看一眼练习文件夹，报回里面的文件名。这次练习用的是工蜂那台 Mac 上的 Codex 额度。
+回到主力电脑，按提示确认 Orca 的权限和首次连接。Codex 会打开新对话「main-蜂王」，自动派一次练习：工蜂只看一眼练习文件夹，报回里面的文件名。这次练习会用到工蜂那台 Mac 上登录的 Codex 账号额度。
 
 **看到「第一次派活成功」就对了。**
 
@@ -148,31 +144,38 @@ Codex 会请你点几次批准，然后弹出邀请窗口。点「复制邀请�
 
 </details>
 
+<details>
+<summary>Codex 请你给 Orca Computer Use 打开权限</summary>
+
+Codex 要替你在 Orca 里填好工蜂的连接资料，为此需要一项系统权限。它说缺哪一项，就打开「系统设置 → 隐私与安全性」，点进那一项（「辅助功能」或「录屏与系统录音」，较早的系统叫「屏幕录制」），为 Orca Computer Use 打开开关。不想给也行，Codex 会改成一格一格教你手填。
+
+</details>
+
 <br>
 
 ## 以后怎么用
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/assets/chat-demo-mobile-dark.svg?v=1" />
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/chat-demo-dark.svg?v=1" />
-    <source media="(max-width: 600px)" srcset="docs/assets/chat-demo-mobile.svg?v=1" />
-    <img src="docs/assets/chat-demo.svg?v=4" width="100%" alt="「main-蜂王」派工蜂找卡，工蜂报回卡片名，蜂王核对成功。接着，你可以在同一个窗口交代下一件事。" />
+    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/assets/chat-demo-mobile-dark.svg?v=2" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/chat-demo-dark.svg?v=2" />
+    <source media="(max-width: 600px)" srcset="docs/assets/chat-demo-mobile.svg?v=2" />
+    <img src="docs/assets/chat-demo.svg?v=5" width="100%" alt="「main-蜂王」派工蜂找卡，工蜂报回卡片名，蜂王核对成功。接着，你可以在同一个窗口交代下一件事。" />
   </picture><br />
   <sub>示意动画。真实对话在 Orca 的「main-蜂王」窗口里。</sub>
 </p>
 
 **项目文件不会自动同步。** 要跑测试或检查说明书，先在工蜂那台 Mac 上准备好项目文件和工具。
 
-把下面的 a 换成你的工蜂名。
+在「main-蜂王」里这样说就行。第一台工蜂默认叫 a，下一台叫 b，名字不同就换成你的。
 
-| 在「main-蜂王」里说 | 会发生什么 |
-|---|---|
-| 「请工蜂 a 分两路同时做：一路告诉我练习文件夹叫什么，一路数数里面有几个文件。」 | 工蜂 a 上同时开两个 Codex，各做一件。蜂王核对两份结果，再一起告诉你。 |
-| 「让工蜂 a 跑一遍项目的测试，只告诉我哪些没通过。」 | 测试在工蜂 a 那台 Mac 上跑。蜂王只把没通过的项目转告你。 |
-| 「请工蜂 a 分两路检查说明书：一路找错别字，一路找读不懂的地方。」 | 两路同时看同一份说明书。蜂王把两份意见合在一起给你。 |
+- 「请工蜂 a 分两路同时做：一路告诉我练习文件夹叫什么，一路数数里面有几个文件。」<br>→ 工蜂 a 上同时开两个 Codex，各做一件。蜂王核对两份结果，再一起告诉你。
 
-派活时可以指定用哪个模型、想得多仔细。想再加一台，就说「再接入一台电脑」。
+- 「让工蜂 a 跑一遍项目的测试，只告诉我哪些没通过。」<br>→ 测试在工蜂 a 那台 Mac 上跑。蜂王只把没通过的项目转告你。
+
+- 「请工蜂 a 分两路检查说明书：一路找错别字，一路找读不懂的地方。」<br>→ 两路同时看同一份说明书。蜂王把两份意见合在一起给你。
+
+派活时可以指定模型和思考强度，比如「请工蜂 a 用〈模型名〉，思考强度高一点」。不知道选哪个，也可以交给蜂王选。想再加一台，就说「再接入一台电脑」。
 
 <br>
 
@@ -181,7 +184,7 @@ Codex 会请你点几次批准，然后弹出邀请窗口。点「复制邀请�
 <details>
 <summary><b>需要多份订阅吗？</b></summary>
 
-不需要。HiveLAN 免费开源。工蜂做任务会用到它登录的 Codex 账号额度。几台 Mac 用同一账号，就共用这份额度。
+不需要。HiveLAN 免费开源。工蜂干活会用到它那台 Mac 上登录的 Codex 账号额度。几台 Mac 用同一账号，就共用这份额度。
 
 </details>
 
@@ -195,9 +198,13 @@ Codex 会请你点几次批准，然后弹出邀请窗口。点「复制邀请�
 <details>
 <summary><b>怎么移除一台 Mac？</b></summary>
 
-等任务结束后，对 Codex 说「请移除工蜂 a」，把 a 换成实际名称。项目文件会保留，Orca 和 Tailscale 的设备记录需另行移除。
+等任务结束后，对 Codex 说「请移除工蜂 a」，把 a 换成实际名称。项目文件会保留。「远程登录」不会自动关，Orca 和 Tailscale 里的设备记录也要自己删，见[详细步骤](hive/README.md#接入后另一台-mac-会开放什么)。
 
 </details>
+
+<br>
+
+> 给 AI 助手：请先读 [hive/SKILL.md](hive/SKILL.md)，按它的步骤从安装一直做到打开练习窗口。
 
 <p align="center">
   <picture>
@@ -206,8 +213,6 @@ Codex 会请你点几次批准，然后弹出邀请窗口。点「复制邀请�
   </picture>
 </p>
 
-[回到开始](#开始) · [详细步骤](hive/README.md) · [设计说明](docs/00-设计-v3.md) · [反馈问题](https://github.com/chenccc1001/HiveLAN/issues)
+<p align="center"><a href="#开始">回到开始</a> · <a href="hive/README.md">详细步骤</a> · <a href="docs/00-设计-v3.md">设计说明</a> · <a href="https://github.com/chenccc1001/HiveLAN/issues">反馈问题</a></p>
 
-> 给 AI 助手：请先读 [hive/SKILL.md](hive/SKILL.md)，按它的步骤从安装一直做到打开练习窗口。
-
-<sub>HiveLAN 是独立开源项目，与所提产品无官方关联。图标归各自权利人所有。以 <a href="LICENSE">MIT 许可</a>发布。</sub>
+<p align="center"><sub>HiveLAN 是独立开源项目，与所提产品无官方关联。图标归各自权利人所有。以 <a href="LICENSE">MIT 许可</a>发布。</sub></p>

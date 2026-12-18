@@ -1,39 +1,45 @@
 # 接入另一台 Mac，练习第一次分工
 
 <p align="center">
-  <img src="../docs/assets/start-steps.svg?v=4" width="100%" alt="在主力电脑发一句话，到另一台 Mac 粘贴一行邀请，再回主力电脑看蜂王派出第一个任务。" />
+  <picture>
+    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="../docs/assets/start-steps-mobile-dark.svg?v=2" />
+    <source media="(prefers-color-scheme: dark)" srcset="../docs/assets/start-steps-dark.svg?v=2" />
+    <source media="(max-width: 600px)" srcset="../docs/assets/start-steps-mobile.svg?v=2" />
+    <img src="../docs/assets/start-steps.svg?v=5" width="100%" alt="在主力电脑发一句话，到另一台 Mac 粘贴一行邀请，再回主力电脑看蜂王第一次派活。" />
+  </picture>
 </p>
 
 这页是[首页「开始」](../README.md#开始)三步的详细版。照首页做顺利的话不用看这页；哪一步卡住了，就来对应的一节找你看到的那句话。
 
 主力电脑上的 Codex 是**蜂王**，负责派活、核对结果。另一台 Mac 上的 Codex 是**工蜂**，做完就报回来。只接入自己管理、彼此信任的 Mac，原因见[接入后另一台 Mac 会开放什么](#接入后另一台-mac-会开放什么)。
 
-**本页：** [1. 主力电脑发一句话](#主力电脑发一句话) · [2. 另一台粘贴一行](#另一台粘贴一行) · [3. 派出第一个任务](#派出第一个任务) · [接入后会开放什么](#接入后另一台-mac-会开放什么)
+**本页：** [主力电脑发一句话](#主力电脑发一句话) · [另一台粘贴一行](#另一台粘贴一行) · [看第一次派活](#看第一次派活) · [接入后会开放什么](#接入后另一台-mac-会开放什么)
 
 <br>
 
 ## 主力电脑发一句话
 
-1. 两台 Mac 都联网，保持唤醒，别让它们睡眠。另一台用管理员账号登录，能访问 OpenAI。
-2. 只在主力电脑上安装 [Tailscale](https://tailscale.com/download/mac)，登录并连接。另一台不用装。
-3. 把最新版 [Orca](https://github.com/stablyai/orca) 拖进「应用程序」，从那里打开。
-4. 在 Orca 里打开本机的 Codex 对话，把下面这句话发过去：
+1. 两台 Mac 都联网，别让它们睡眠。另一台用管理员账号登录（「系统设置 → 用户与群组」里，你的名字下面写着“管理员”），浏览器能打开 chatgpt.com。
+2. 只在主力电脑上安装 [Tailscale](https://tailscale.com/download/mac)，登录并连接。另一台不用自己装，接入时会自动装上。
+3. 下载 Orca（[Apple 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg) · [Intel 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg)，是哪种芯片看苹果菜单 →「关于本机」），打开下载的文件，把 Orca 拖进「应用程序」，再从那里打开。
+4. 在 Orca 里打开一个 Codex 聊天：第一次打开时按引导选「聊天界面」，默认智能体选 Codex，再添加一个项目（随便选一个空文件夹）；提示「安装 Codex」就点安装，提示「登录」就用 ChatGPT 账号登录。以后找不到，就点顶部标签栏的「＋」→ Codex，选聊天，别选带「(CLI)」的。把下面这句话发过去：
 
    ```text
    帮我安装 HiveLAN，接入一台电脑，再带我练习一次：https://github.com/chenccc1001/HiveLAN
    ```
 
 5. Codex 会先说「我需要你先点几次批准，然后再去另一台电脑。」按提示点批准。
-6. 弹出「复制邀请」窗口时，点「复制邀请」，然后去另一台 Mac。邀请从首次生成起一小时内有效，只能用一次，请勿转发。
+6. 弹出「复制邀请」窗口时，点「复制邀请」，然后去另一台 Mac。两台登录同一个 Apple ID 时，到那边可以直接粘贴；不是的话，见下面「两台 Mac 不能互相粘贴」。
+7. 邀请从首次生成起一小时内有效，只能用一次。只给你自己的另一台 Mac 用，别发给别人。
 
 **看到「复制邀请」弹窗就对了。**
 
 <details>
-<summary>对话说「主力机需要一把管理钥匙」</summary>
+<summary>对话说需要一把「管理钥匙」</summary>
 
 主力电脑还没有可用的钥匙时才会出现。
 
-1. 打开 [Tailscale 钥匙页](https://login.tailscale.com/admin/settings/keys)，找到「API access tokens」，点「Generate access token」。
+1. 打开 [Tailscale 钥匙页](https://login.tailscale.com/admin/settings/keys)，找到「API access tokens」，点「Generate access token」，其他选项保持默认。
 2. 复制生成的那串字符。
 3. 主力电脑会弹出「请把刚生成的那串字符粘贴到这里，不要发到聊天里。」粘到这个弹窗里。别发到聊天里。
 
@@ -49,7 +55,7 @@
 <details>
 <summary>两台 Mac 不能互相粘贴</summary>
 
-主力电脑的对话里会单独列出整行邀请。请私下把这一整行传到另一台 Mac，别发到群里或公开的地方。
+两台 Mac 没登录同一个 Apple ID 时，常会这样。主力电脑的对话里会单独列出整行邀请。把这一整行私下传到另一台 Mac，比如存成纯文本文件，用「隔空投送」或 U 盘传过去（这几种传法尚未实测）。别发到群里或公开的地方。传过去后复制整行，粘进「终端」。
 
 </details>
 
@@ -63,7 +69,7 @@
 4. 等它依次显示「正在下载连接程序……」「正在加入网络……」「正在打开远程登录……」。下载慢时会显示「还在下载连接程序，已等 … 秒。」
 5. 回主力电脑看进度。这个「终端」窗口可以关了。
 
-**看到「准备好了。回主力电脑看进度就行，这个窗口可以关了。」就对了。**
+**终端显示「准备好了。回主力电脑看进度就行，这个窗口可以关了。」就对了。**
 
 <details>
 <summary>终端让你打开「远程登录」</summary>
@@ -100,12 +106,12 @@
 
 <br>
 
-## 派出第一个任务
+## 看第一次派活
 
 1. 回到主力电脑原来的对话。Codex 会自己等连接、传文件、检查工蜂的 Codex 登录，你不用操作。
 2. 另一台还没登录 Codex 时，会弹出「登录工蜂 Codex」，照下面折叠里的步骤做。已登录就不会弹。
 3. Codex 说「我来把工蜂 a 加到 Orca。」后，按提示批准，确认首次连接。
-4. 只要求接入的话，到这里就结束了。要求了练习，Codex 会打开新对话「main-蜂王」，自动派一次练习：工蜂只看一眼练习文件夹，报回里面的文件名，不读内容。这次练习用的是工蜂那台 Mac 上的 Codex 额度。
+4. 只要求接入的话，到这里就结束了。要求了练习，Codex 会打开新对话「main-蜂王」，自动派一次练习：工蜂只看一眼练习文件夹，报回里面的文件名，不读内容。这次练习会用到工蜂那台 Mac 上登录的 Codex 账号额度。
 
 **看到「工蜂 a 找到了〈名字〉，第一次派活成功。」就对了。** a 是你的工蜂名，〈名字〉是随机生成的示例卡名，比如「示例卡-7Q2mK8」。
 
@@ -121,7 +127,7 @@
 <details>
 <summary>Codex 请你给 Orca Computer Use 打开权限</summary>
 
-Codex 会替你在 Orca 里填好工蜂的连接资料，为此需要「辅助功能」或「屏幕录制」权限。它说缺哪一项，就到「系统设置」里为 Orca Computer Use 打开哪一项。
+Codex 要替你在 Orca 里填好工蜂的连接资料，为此需要一项系统权限。它说缺哪一项，就打开「系统设置 → 隐私与安全性」，点进那一项（「辅助功能」或「录屏与系统录音」，较早的系统叫「屏幕录制」），为 Orca Computer Use 打开开关。不想给也行，Codex 会改成一格一格教你手填，见下一个折叠。
 
 </details>
 
@@ -147,7 +153,7 @@ Codex 会替你在 Orca 里填好工蜂的连接资料，为此需要「辅助�
 
 </details>
 
-以后在「main-蜂王」里[交代任务](../README.md#以后怎么用)。**项目文件不会自动同步**，要在工蜂上做事，先在那台 Mac 上准备好项目文件和工具。想再加一台，就说「再接入一台电脑」。
+以后在「main-蜂王」里[接着派活](../README.md#以后怎么用)。**项目文件不会自动同步**，要在工蜂上做事，先在那台 Mac 上准备好项目文件和工具。想再加一台，就说「再接入一台电脑」。
 
 <br>
 
@@ -173,7 +179,7 @@ Codex 会替你在 Orca 里填好工蜂的连接资料，为此需要「辅助�
 
 1. 等工蜂手上的任务结束。
 2. 在主力电脑对 Codex 说「请移除工蜂 a」，把 a 换成实际名称。Codex 会从那台 Mac 的登录名单里删掉主力电脑的钥匙，清除那里的 HiveLAN 设置。项目文件会保留。
-3. Orca 和 Tailscale 里的设备记录需另行移除。
+3. Orca 和 Tailscale 里的设备记录要自己删：Tailscale 的在 [Tailscale 设备页](https://login.tailscale.com/admin/machines)，Orca 的在「Orca 设置 → SSH」里。
 4. 移除不会关掉「远程登录」，也不会卸载 Tailscale。不再需要的话，到那台 Mac 的「系统设置 → 通用 → 共享」自己关掉「远程登录」。
 
 用过旧版 HiveLAN 的话：旧版留下的权限（比如让工蜂互相登录的共用钥匙）不会自动撤销。怎么检查，见[尚未完成的安全改进](../docs/03-安全待办.md)。

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="140" viewBox="0 0 720 140" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="196" viewBox="0 0 720 196" role="img" aria-labelledby="title desc">
 <title id="title">HiveLAN</title>
 <desc id="desc">HiveLAN 字标：一个装着蜂蜜的蜂巢格，里面一只小蜜蜂，右边写着 HiveLAN。</desc>
 <defs>
@@ -14,8 +14,8 @@
 
 
 </defs>
-<g transform="translate(186 70) scale(.94)">
+<g transform="translate(0 56)"><g transform="translate(186 70) scale(.94)">
 <g fill="#1d2233" stroke="#1d2233" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><use href="#cell" fill="#fffbf6" stroke="none"/><g clip-path="url(#hc)"><g transform="translate(0 8)"><path d="M-60 0C-14 -13 12 13 60 0V140H-60Z" fill="#eda94a" stroke="none"/></g></g><g transform="translate(-33 -34) scale(1.38)"><use href="#hl-wings"/><use href="#hl-feelers"/><use href="#hl-body"/><use href="#hl-smile"/></g><use href="#cell" fill="none" stroke="#1d2233" stroke-opacity="0"/></g><use href="#cell" fill="none" stroke="#f3ede3" stroke-opacity=".7" stroke-width="2.6"/>
 </g>
-<text x="270" y="97" font-family="-apple-system, &quot;PingFang SC&quot;, &quot;Hiragino Sans GB&quot;, &quot;Microsoft YaHei&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="80" font-weight="700" letter-spacing="1"><tspan fill="#f3ede3">Hive</tspan><tspan fill="#eda94a">LAN</tspan></text>
+<text x="270" y="97" font-family="-apple-system, &quot;PingFang SC&quot;, &quot;Hiragino Sans GB&quot;, &quot;Microsoft YaHei&quot;, &quot;Noto Sans CJK SC&quot;, sans-serif" font-size="80" font-weight="700" letter-spacing="1"><tspan fill="#f3ede3">Hive</tspan><tspan fill="#eda94a">LAN</tspan></text></g>
 </svg>
