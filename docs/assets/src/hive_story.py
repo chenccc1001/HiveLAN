@@ -1,7 +1,7 @@
 """主动画 hive-story.svg 的生成器（1200×560，20 秒一循环）。
 
 四步：连接蜂巢 → 填入工蜂 → 派发任务 → 蜂王登基。
-运行：python3 hive_story.py   （写到 ../hive-story.svg 和英文版 ../hive-story-en.svg）
+运行：python3 hive_story.py   （写到 ../hive-story.svg、英文版 ../hive-story-en.svg 和两者的 -dark 深色版）
 """
 from hive_art import ASSETS, marks, FONT
 
@@ -215,9 +215,36 @@ def _step_bar_en():
         x+=G1+LINK+G2
     return step_bar(LABELS_EN, cx, x1s[:3], x2s[:3], round(px,1), round(pw,1))
 svg_en=render('HiveLAN: one computer leads, several work together', DESC_EN, _step_bar_en(), legend(ROWS_EN, 200))
+
+# ---- 深色版 hive-story-dark.svg / hive-story-en-dark.svg：构图、文字、动画完全不变，只换颜色 ----
+# 配色和三张辅助图的深色版一致（hive_art.DARK）：底变 GitHub 深灰，线稿和字变浅米，蜂蜜橙不变；
+# 蜜蜂和气泡是“实物”，保持米色身子 + 深蓝墨线；蜂巢格内底用暖深色 DARK_CELL；中间那格在最后一步
+# 由深蓝实底变成浅米实底（反转后仍是全图最醒目的一格）。浅色版逐字节不变。
+def dark(s):
+    import hive_art as H
+    with H.dark_mode():
+        k, kc, cell = H.keep(H.NAVY), H.keep(H.CREAM), H.keep(H.DARK_CELL)
+        defs = H._bee_defs_dark()
+    for old, new, n in (
+        (H.BEE_DEFS, defs, 1),
+        ('fill="#fffbf6" stroke="#1d2233" stroke-width=".8"', f'fill="{kc}" stroke="{k}" stroke-width=".8"', None),
+        ('<g class="qo">', f'<g class="qo" fill="{k}" stroke="{k}">', 1),
+        ('<path fill="#fffbf6" stroke-width="1.5"', f'<path fill="{kc}" stroke-width="1.5"', 1),
+        ('<use href="#cell" fill="#fffbf6"', f'<use href="#cell" fill="{cell}"', None),
+        ('<g stroke="#5b6275" fill="none" opacity=".09"', '<g stroke="#5b6275" fill="none" opacity=".045"', 1),
+        ('<rect width="1200" height="560" rx="16" fill="#fffbf6"/>',
+         f'<rect width="1200" height="560" rx="16" fill="#fffbf6"/><rect x=".5" y=".5" width="1199" height="559" rx="15.5" '
+         f'fill="none" stroke="{H.keep(H.DARK_EDGE)}" stroke-opacity=".3"/>', 1),
+    ):
+        assert (s.count(old) == n) if n else s.count(old) > 0, old[:40]
+        s = s.replace(old, new)
+    return H.recolor(s)
+svg_dark, svg_en_dark = dark(svg), dark(svg_en)
 if __name__ == '__main__':
     import sys
     out = ASSETS / 'hive-story.svg' if len(sys.argv) < 2 else sys.argv[1]
     open(out, 'w', encoding='utf-8').write(svg); print(f'hive-story.svg: {len(svg.encode())} bytes')
     if len(sys.argv) < 2:
         open(ASSETS / 'hive-story-en.svg', 'w', encoding='utf-8').write(svg_en); print(f'hive-story-en.svg: {len(svg_en.encode())} bytes')
+        for n, t in (('hive-story-dark.svg', svg_dark), ('hive-story-en-dark.svg', svg_en_dark)):
+            open(ASSETS / n, 'w', encoding='utf-8').write(t); print(f'{n}: {len(t.encode())} bytes')

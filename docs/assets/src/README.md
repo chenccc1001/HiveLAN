@@ -7,7 +7,7 @@
 ```bash
 cd docs/assets/src
 python3 build.py          # 全部重新生成
-python3 hive_story.py     # 只生成主动画 hive-story.svg 和英文版 hive-story-en.svg
+python3 hive_story.py     # 只生成主动画 hive-story.svg、英文版 hive-story-en.svg 和两者的深色版
 python3 who_for.py        # 只生成适合谁的 8 张（中英 × 桌面/手机 × 浅/深），start_steps.py、chat_demo.py 同理
 ```
 
@@ -15,7 +15,7 @@ python3 who_for.py        # 只生成适合谁的 8 张（中英 × 桌面/手�
 |---|---|
 | `hive_art.py` | 公共部件和线稿规范：颜色、线宽、字号、蜂巢格 `cell()`、蜜蜂 `bee()`、笔记本 `laptop()`、气泡；深色配色表 `DARK` 和 `dark_mode()`（不单独运行） |
 | `marks.svgfrag` | Codex / Claude / Antigravity 图标片段，图标归各自所有者，仅用于标识 |
-| `hive_story.py` | `hive-story.svg` 主动画（20 秒一循环）；`hive-story-en.svg` 英文版（只换四步名和图例） |
+| `hive_story.py` | `hive-story.svg` 主动画（20 秒一循环）；`hive-story-en.svg` 英文版（只换四步名和图例）；两张各有深色版 `*-dark.svg` |
 | `wordmark.py` | `wordmark-light.svg` / `wordmark-dark.svg` 字标 |
 | `who_for.py` | `who-for.svg` 适合谁（10 秒一循环）；`who-for-mobile.svg` 手机竖排版；英文版 `who-for-en.svg`、`who-for-en-mobile.svg`；以上 4 张各有深色版 `*-dark.svg` |
 | `start_steps.py` | `start-steps.svg` 开始三步（12 秒一循环）；`start-steps-mobile.svg` 手机版（三步竖排，每步左边步骤名、右边小笔记本）；英文版 `start-steps-en.svg`、`start-steps-en-mobile.svg`；以上 4 张各有深色版 `*-dark.svg` |
@@ -69,7 +69,7 @@ python3 who_for.py        # 只生成适合谁的 8 张（中英 × 桌面/手�
 
 - 透明底的图（字标、页尾）做深浅两版：深色版线条和字改成浅米，蜂巢格内底仍是米色（蜜蜂白肚子要有底色）。
 - 三张米色卡片图（适合谁、开始三步、对话演示）连同手机版、英文版，各出一张深色版 `*-dark.svg`（共 12 张）。四块米色面板连排在深色页面上像一串光斑，所以换成真正的深色版。
-- 主动画 `hive-story.svg` 不出深色版：它是用户定稿的标志图，单独一块米色横幅放在页顶是成立的。
+- 主动画 `hive-story.svg` 的深色版 `hive-story-dark.svg`、`hive-story-en-dark.svg`（用户同意后加的）：构图、文字、动画逐帧不变，只换颜色，配色同上；中间那格最后由深蓝实底变成浅米实底。生成方法是 `hive_story.py` 里的 `dark()` 对浅色输出做替换，浅色版逐字节不变。
 - 深色版不另画：同一个 `build()` 在 `hive_art.dark_mode()` 里再跑一遍，`write()` 按 `DARK` 表换色、文件名加 `-dark`。不在深色模式时部件输出和原来一样，浅色版逐字节不变（改脚本后用 `shasum` 对比）。
 - 深色配色（`hive_art.py` 顶部 `DARK`）：
 

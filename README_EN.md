@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="docs/assets/hive-story-en.svg?v=1" width="100%" alt="Each honeycomb cell is a Mac. Connect the hive, add workers, dispatch tasks, crown the queen. More honey means a busier Mac." /><br />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hive-story-en-dark.svg?v=2" />
+    <img src="docs/assets/hive-story-en.svg?v=2" width="100%" alt="Each honeycomb cell is a Mac. Connect the hive, add workers, dispatch tasks, crown the queen. More honey means a busier Mac." />
+  </picture><br />
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/wordmark-dark.svg?v=2" />
     <img src="docs/assets/wordmark-light.svg?v=2" width="360" alt="HiveLAN" />

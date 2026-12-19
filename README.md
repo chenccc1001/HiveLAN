@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="docs/assets/hive-story.svg?v=6" width="100%" alt="每个蜂巢格代表一台 Mac。蜂王把任务分给各台 Mac 上的工蜂，蜂蜜越多，电脑越忙。" /><br />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hive-story-dark.svg?v=7" />
+    <img src="docs/assets/hive-story.svg?v=7" width="100%" alt="每个蜂巢格代表一台 Mac。蜂王把任务分给各台 Mac 上的工蜂，蜂蜜越多，电脑越忙。" />
+  </picture><br />
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/wordmark-dark.svg?v=2" />
     <img src="docs/assets/wordmark-light.svg?v=2" width="360" alt="HiveLAN" />
