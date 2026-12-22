@@ -72,13 +72,31 @@ for ((i=0; i<40; i++)); do
     press 继续
 done
 [ "$i" -lt 40 ] || { ui shot 0-欢迎页; cat "$out/ui.log"; fail "没见到「安装 Codex」"; }
+tries=0
 for ((i=0; i<90; i++)); do
     sleep 2
-    ! ui eval 'document.body.innerText' | grep '开始与 Codex 聊天' || break
+    text=$(ui eval 'document.body.innerText')
+    ! grep '开始与 Codex 聊天' <<<"$text" || break
+    if grep -A 1 '无法安装 Codex' <<<"$text"; then
+        [ "$((tries++))" -lt 3 ] && press 重试 || break
+    fi
 done
 ui shot 1-装好Codex
-codex=$(find "$HOME/Library/Application Support/orca/agent-runtimes" -path '*/bin/codex' -type f | head -1)
-"$codex" --version && printf '%s-fake' "$short" | "$codex" login --with-api-key >/dev/null 2>&1 || fail "Orca 没装好 Codex"
+if [ "$tries" -gt 3 ]; then
+    # 很多临时 Mac 共用一个地址，GitHub 有时不让再查版本号。这不是要检查的，改用主力机存着的同一个包。
+    echo "这次用主力机存着的 Codex"
+    mkdir "$out/codex"
+    for file in "$HOME/.hive/cache/"*; do
+        case $(tar -tzf "$file" 2>/dev/null) in *bin/codex*) tar -xzf "$file" -C "$out/codex" ;; esac
+    done
+    codex=$(find "$out/codex" -name codex -type f -perm -u+x | head -1)
+    ln -s "$codex" "$HOME/.local/bin/codex"
+    kill "$orca_pid"; wait "$orca_pid" 2>/dev/null
+    open_orca
+else
+    codex=$(find "$HOME/Library/Application Support/orca/agent-runtimes" -path '*/bin/codex' -type f | head -1)
+fi
+"$codex" --version && printf '%s-fake' "$short" | "$codex" login --with-api-key >/dev/null 2>&1 || fail "主力机没装好 Codex"
 
 step "照说明书填表，保存，连接"
 for ((i=0; i<20; i++)); do
