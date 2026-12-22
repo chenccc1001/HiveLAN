@@ -108,6 +108,7 @@ export HIVE_SSH_SHIM="$tmp/shim"
 cat >"$HIVE_SSH_SHIM" <<'SH'
 #!/bin/bash
 if [[ $2 == *工蜂练习* && -n ${BAD:-} ]]; then printf '%s\n' "$BAD"; exit; fi
+if [[ $2 == 'if [ -e '* && -n ${DROP:-} ]]; then exit 255; fi
 HOME="$HOME/$1" /bin/zsh -fc "$2"
 SH
 chmod +x "$HIVE_SSH_SHIM" && mkdir "$HOME/a" "$HOME/b" || exit 1
@@ -135,26 +136,43 @@ for A in a b; do
     absent "$Q/入门指引.md" "$card"
     printf '%s\n' "ssh-$A" "env-$A" "$W" "$card" >"expected-$A"
     mode "$Q/.hive-orca-$A.txt" 600
-    practice "$A" "ssh-$A" "env-$A" "$Q" >again && cmp out again || fail "重试丢目录"
+    practice "$A" "ssh-$A" "env-$A" >again && cmp out again || fail "重试丢目录"
     [[ $(ls -A "$W") = "$card" ]] || fail "重复生成或替换卡片"
 done
-if practice a ssh-a env-b 2>/dev/null; then fail "复用错误环境"; fi
+if DROP=1 practice b ssh-b env-b 2>/dev/null; then fail "连不上也当成准备好了"; fi
 for A in a b; do
     cmp "expected-$A" "$Q/.hive-orca-$A.txt" || fail "记录不符"
 done
+echo 用户改过的教程 >"$Q/入门指引.md"
+
+# 旧资料用不上就另备一份，不停下，也不动工蜂上原来的文件夹。
 record="$Q/.hive-orca-b.txt"
-for bad in '其他文件' $'示例卡-abcdef\n多余行' ''; do
-    head -3 expected-b >"$record"
-    printf '%s\n' "$bad" >>"$record"
-    if practice b ssh-b env-b 2>/dev/null; then fail "接受错误卡片记录"; fi
+renew() {
+    practice b "$1" "$2" >again || fail "$3，没能重新准备"
+    new=$(tail -1 again)
+    [[ $(head -1 again) = "$Q" && $new = "$HOME/b/"* && $new != "$W" ]] || fail "$3，还在用旧文件夹"
+    card=$(ls -A "$new")
+    [[ $card =~ ^示例卡-[a-zA-Z0-9]{6}$ ]] && printf '%s\n' "$1" "$2" "$new" "$card" | cmp - "$record" || fail "$3，记录不符"
+    W=$new
+}
+kept=$(ls -A "$W")
+old=$W
+renew ssh-b2 env-b '在 Orca 里删掉重加过'
+renew ssh-b2 env-b2 '工蜂那边重装过'
+[ "$(ls -A "$old")" = "$kept" ] || fail "动了旧文件夹"
+rm -r "$W"
+renew ssh-b2 env-b2 '工蜂上的文件夹删了'
+for bad in '其他文件' ''; do
+    printf '%s\n' ssh-b2 env-b2 "$W" "$bad" >"$record"
+    renew ssh-b2 env-b2 '记录坏了'
 done
 head -3 expected-b >"$record"
-rm "$W/$card" || exit 1
-echo 原有文件 >"$W/原有文件"
-echo 用户改过的教程 >"$Q/入门指引.md"
-practice b ssh-b env-b >again && cmp out again || fail "旧记录无法复用"
-[[ $(ls -A "$W") = 原有文件 && $(cat "$Q/入门指引.md") = 用户改过的教程 ]] || fail "改动旧练习"
-echo "通过：两台工蜂各有一张空卡，名字只记在蜂王，重试和升级不改旧目录"
+renew ssh-b env-b '旧版只有三行'
+cmp expected-a "$Q/.hive-orca-a.txt" && [ "$(cat "$Q/入门指引.md")" = 用户改过的教程 ] || fail "动了别的资料"
+rm -r "$Q"
+practice a ssh-a env-a >again || fail "蜂王的文件夹删了，没能重新准备"
+[[ $(head -1 again) != "$Q" ]] && cmp "$root/MAIN.md" "$(head -1 again)/入门指引.md" || fail "没有新的蜂王文件夹"
+echo "通过：两台工蜂各有一张空卡，名字只记在蜂王，重试沿用，旧资料用不上就另备一份"
 
 grep -Fq '.hive-orca-a.txt' "$root/MAIN.md" && grep -Fq 'orcadDeployment.sshTargetId' "$root/MAIN.md" || fail "教程未核对记录"
 grep -q '关闭编辑页。该行未连接且不在连接中时点“连接”' "$root/SKILL.md" || fail "复用漏了连接"

@@ -91,30 +91,29 @@ _fill_step() {
         -e 'end run' "$@" >/dev/null 2>&1 || die "已停止填写。想接着填，请告诉我‘继续填’。"
 }
 
-# 练习目录分属两台电脑。保存蜂王路径，便于换会话重试或新增工蜂。
+# 练习目录分属两台电脑，都记在蜂王这边，换会话重试或新增工蜂时接着用。
 cmd_practice() (
-    local name=${1:-} host_id=${2:-} env_id=${3:-} q=${4:-} w home record old_h old_e old_w extra saved
-    local file card old_card card_re='^示例卡-[a-zA-Z0-9]{6}$'
+    local name=${1:-} host_id=${2:-} env_id=${3:-} home q='' record old_h old_e w card file kept=no
+    local card_re='^示例卡-[a-zA-Z0-9]{6}$'
     home=$(hive_home)
-    [[ $# -eq 3 || ( $# -eq 4 && $q = /* ) ]] && valid_name "$name" &&
-        [[ -n $host_id && -n $env_id && $host_id$env_id$q != *[[:cntrl:]]* ]] ||
+    [[ $# -eq 3 && -n $host_id && -n $env_id && $host_id$env_id != *[[:cntrl:]]* ]] && valid_name "$name" ||
         die "练习资料不完整，请重新核对工蜂和文件夹。"
     worker_conf "$name"
-    if [ -f "$home/practice-path" ]; then
-        IFS= read -r saved <"$home/practice-path" && [[ -z $q || $q = "$saved" ]] ||
-            die "蜂王的练习文件夹不一致，请先核对。"
-        q=$saved
-    elif [ -z "$q" ]; then
-        q=$(mktemp -d "$HOME/蜂群练习.XXXXXX") &&
-            cp "$home/MAIN.md" "$q/入门指引.md" || die "没能准备蜂王的练习文件夹。"
-    fi
-    [[ $q = /* && -f $q/入门指引.md ]] || die "找不到蜂王的练习文件夹。"
-    if [ ! -f "$home/practice-path" ]; then
-        printf '%s\n' "$q" >"$home/practice-path" || die "没能记住蜂王的练习文件夹。"
+    IFS= read -r q 2>/dev/null <"$home/practice-path"
+    # 用户可能把文件夹删了，那就重新准备。
+    if [[ $q != /* || ! -f $q/入门指引.md ]]; then
+        q=$(mktemp -d "$HOME/蜂群练习.XXXXXX") && cp "$home/MAIN.md" "$q/入门指引.md" &&
+            printf '%s\n' "$q" >"$home/practice-path" || die "没能准备蜂王的练习文件夹。"
     fi
     _enroll_auto_update "$name" || exit 1
     record="$q/.hive-orca-$name.txt"
-    if [ ! -e "$record" ]; then
+    # 编号没变，卡片也还在工蜂上，才接着用。在 Orca 里删掉重加过、换了 Mac 或删了文件夹，就另备一份。
+    if { IFS= read -r old_h && IFS= read -r old_e && IFS= read -r w && IFS= read -r card; } 2>/dev/null <"$record" &&
+        [[ $old_h = "$host_id" && $old_e = "$env_id" && $w = /* && $card =~ $card_re ]]; then
+        kept=$(hive_ssh "$name" "if [ -e $(shell_quote "$w/$card") ]; then echo yes; else echo no; fi") ||
+            die "暂时连不上工蜂 ${name}，请稍后重试。"
+    fi
+    if [ "$kept" != yes ]; then
         # 只给新目录放一张空卡。工蜂只回传路径，答案留在蜂王的交接记录里。
         file=$(hive_ssh "$name" 'd=$(mktemp -d "$HOME/工蜂练习.XXXXXX") && mktemp "$d/示例卡-XXXXXX"') ||
             die "没能准备工蜂的练习文件夹。"
@@ -124,17 +123,5 @@ cmd_practice() (
             die "没能准备工蜂的练习文件夹。"
         printf '%s\n' "$host_id" "$env_id" "$w" "$card" >"$record" || die "没能保存练习资料。"
     fi
-    # 旧版只有三行。复用原目录，不改动其中的文件，也不把它当成有卡片的新练习。
-    {
-        IFS= read -r old_h && IFS= read -r old_e && IFS= read -r old_w &&
-        if IFS= read -r old_card; then
-            [[ $old_card =~ $card_re ]] && ! IFS= read -r extra && [ -z "$extra" ]
-        else
-            [ -z "$old_card" ]
-        fi
-    } <"$record" && [[ $old_h = "$host_id" && $old_e = "$env_id" &&
-        $old_w = /* && $old_w != *[[:cntrl:]]* && $old_w = "${w:-$old_w}" &&
-        $old_card = "${card:-$old_card}" ]] ||
-        die "练习资料和这台工蜂对不上，请先核对。"
-    printf '%s\n' "$q" "$old_w"
+    printf '%s\n' "$q" "$w"
 )
