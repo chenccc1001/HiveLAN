@@ -109,14 +109,14 @@ push_asset() (
         off=$(remote_hive "$1" offset "$2" "$version" "$sha" "$node_sha" "$n" </dev/null) || return 1
         [ "$off" = 0 ] || return 1
     fi
-    progress "$1" "正在把 ${label} 传给工蜂 $1" "$((off*100/n))"
+    progress "$1" "正在给工蜂 $1 传 ${label}" "$((off*100/n))"
     tail -c "+$((off+1))" "$file" | remote_hive "$1" receive "$2" "$version" "$sha" "$node_sha" "$off" "$n" | (
         while IFS= read -r reply; do
             [ "$done" = no ] || exit 1
             if [ "$reply" = OK ]; then done=yes; continue; fi
             [[ $reply =~ ^[0-9]{1,11}$ ]] && (( 10#$reply <= n )) || exit 1
             if (( 10#$reply == n )); then progress "$1" "文件已传完，正在检查。"
-            else progress "$1" "正在把 ${label} 传给工蜂 $1" "$((10#$reply*100/n))"; fi
+            else progress "$1" "正在给工蜂 $1 传 ${label}" "$((10#$reply*100/n))"; fi
         done
         [ "$done" = yes ]
     )

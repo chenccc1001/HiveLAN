@@ -570,7 +570,7 @@ cmd_remove() {
     fi
     rm -f "$home/workers/$name.conf" || die "删除本机工蜂记录失败。"
     _enroll_ssh_config "$home/ssh_config" "" || die '更新蜂王连接配置失败，请告诉我“重新设置主力机”。'
-    say "已从蜂王移除 ${name}，保留工蜂的 ~/hive/ 项目目录。"
+    say "已移除工蜂 ${name}。那台电脑上的练习文件夹和项目文件都还在。"
 }
 
 cmd_update() {
