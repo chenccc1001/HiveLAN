@@ -66,7 +66,7 @@
 - [ ] 主力电脑装好 [Tailscale](https://tailscale.com/download/mac)，登录并连接。它让两台 Mac 隔着路由器也能互相找到，个人免费；另一台不用自己装。
 - [ ] 主力电脑装好 Orca（[Apple 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg) · [Intel 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg)，芯片看苹果菜单 →「关于本机」）：打开下载的文件，把 Orca 拖进「应用程序」再打开。它是免费开源的桌面应用，一个窗口能开好几个 AI 对话。
 - [ ] 在 Orca 里对 Codex 说「你好」，能收到回复。第一次打开时按引导选「聊天界面」，默认智能体选 Codex，添加项目时随便选一个空文件夹；提示「安装 Codex」或「登录」就照做，用 ChatGPT 账号登录。
-- [ ] 两台都联网、别睡眠。另一台用管理员账号登录（「系统设置 → 用户与群组」里，你的名字下面写着「管理员」），浏览器能打开 chatgpt.com。
+- [ ] 两台都是 macOS 13.5 或更新版本（也在「关于本机」里看），都联网、别睡眠。另一台用管理员账号登录（「系统设置 → 用户与群组」里，你的名字下面写着「管理员」），浏览器能打开 chatgpt.com。
 
 > [!IMPORTANT]
 > **只接入自己管理、彼此信任的电脑。** 接入会打开另一台 Mac 的「远程登录」，主力电脑从此能控制它，AI 在那里读写文件时可能不会每次都问你。[接入后另一台 Mac 会开放什么](hive/README.md#接入后另一台-mac-会开放什么)
@@ -184,7 +184,7 @@ Codex 要替你在 Orca 里填好工蜂的连接资料，为此需要一项系�
 <details>
 <summary><b>怎么移除一台 Mac？</b></summary>
 
-等任务结束后，对 Codex 说「请移除工蜂 a」，把 a 换成实际名称。项目文件会保留。「远程登录」不会自动关，Orca 和 Tailscale 里的设备记录也要自己删，见[详细步骤](hive/README.md#接入后另一台-mac-会开放什么)。
+等任务结束后，对 Codex 说「请移除工蜂 a」，把 a 换成实际名称。项目文件会保留。「远程登录」不会自动关，那台 Mac 的 Codex 登录会留着，Orca 和 Tailscale 里的设备记录也要自己删，见[详细步骤](hive/README.md#接入后另一台-mac-会开放什么)。
 
 </details>
 

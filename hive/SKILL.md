@@ -11,7 +11,7 @@ description: 在主力机安装 HiveLAN，接入和管理其他电脑，在 Orca
 
 ## 在主力机准备好
 
-1. 先说“我需要你先点几次批准，然后再去另一台电脑。我会在那台 Mac 上打开远程登录。”确认主力机已连接 Tailscale，当前是从“应用程序”打开的最新版 Orca 桌面版的本机 Codex 聊天。找不到应用就请用户把 Orca 拖进“应用程序”，保留原名，从那里打开。安装及所有 hive 命令都在沙箱外运行，按需请求批准，本次会话的规则可能还没生效。需要安装时，读用户给出的可信仓库中 `hive/README.md`，原样运行已发布的那一行安装命令。摘要仍是占位符、校验失败或安装失败就停。成功后直接读 `~/.agents/skills/hive/SKILL.md` 接着做，不要求重启。
+1. 先说“我需要你先点几次批准，然后再去另一台电脑。我会在那台 Mac 上打开远程登录。”确认两台都是 macOS 13.5 或更新版本，主力机已连接 Tailscale，当前是从“应用程序”打开的最新版 Orca 桌面版的本机 Codex 聊天。找不到应用就请用户把 Orca 拖进“应用程序”，保留原名，从那里打开。安装及所有 hive 命令都在沙箱外运行，按需请求批准，本次会话的规则可能还没生效。需要安装时，读用户给出的可信仓库中 `hive/README.md`，原样运行已发布的那一行安装命令。摘要仍是占位符、校验失败或安装失败就停。成功后直接读 `~/.agents/skills/hive/SKILL.md` 接着做，不要求重启。
 2. 只检查 `~/.hive/secrets/tailscale_api_token` 是否已保存，不读内容。缺少时说“主力机需要一把管理钥匙，以后就能帮你发邀请。请打开 [Tailscale 钥匙页](https://login.tailscale.com/admin/settings/keys)，找到 API access tokens，点 Generate access token。复制后粘到主力机弹窗里，别发到聊天里。”运行 `~/.local/bin/hive token`。取消就停，弹窗没能打开就核对本机执行权限并按需申请批准。验证通过才继续。
 3. 运行 `~/.local/bin/hive list`，从 a、b、c 顺延选空名，用户已指定就优先沿用。重试用原名，同名且身份不明先核对。说“请先留在这里，批准我发邀请、等连接、传文件并检查登录。”把下面整行作为一次前台操作申请批准并启动，用能反复续读的会话，不能加后台符号。等本轮所需批准都完成、邀请已生成再请用户离开。
 
@@ -24,7 +24,8 @@ description: 在主力机安装 HiveLAN，接入和管理其他电脑，在 Orca
 ## 在同一回合等连接、传文件和登录
 
 - 首次短等后保留会话编号，用空输入续读。拿到邀请立即发中间消息，不结束回合。“点‘复制邀请’，去另一台 Mac 按 ⌘ 空格搜‘终端’，打开后按 ⌘V，再按回车。按提示输入那台电脑的开机密码，准备好就回来看看进度。”把输出中带 `--queen-key` 的完整一行原样单列给当前用户作后备，提醒“从首次生成起一小时内有效，只能用一次，请勿转发。”弹窗没复制或两机不能互粘时，请本人私下把这整行传到另一台 Mac。粘贴前需要再复制时只重跑 `~/.local/bin/hive invite a`，同名未过期的邀请会复用。不要重开接入会话，已上线不要重发邀请。
-- 每 15 到 30 秒续读同一会话，按实际输出转述等上线、等远程登录和各份文件的进度。没有数字只说阶段，传完还要等检查。无需另查进度。上线最多等 10 分钟，远程登录再等 3 分钟。只有退出码 124 才说“我先暂停等候。另一台显示准备好了后，回来说‘继续’。”收到“继续”或会话中断且核实原进程已结束后，沿用原名运行 `~/.local/bin/hive add a && ~/.local/bin/hive login a`。若远程登录反复超时，请在另一台的“系统设置 → 通用 → 共享 → 远程登录”确认允许当前账号。同步失败、校验失败或读不到 Orca 要求就按提示停下。
+- 本人说“加入失败”，或终端说要重新获取邀请，旧邀请可能已经作废。运行 `~/.local/bin/hive invite a --new` 换一条新的，请本人在那边再粘贴一次。原接入会话还在等就接着用，已退出就用原名重新运行 `~/.local/bin/hive add a && ~/.local/bin/hive login a`。提示已经找到但还没接完时，先等原会话结束，再换一次。
+- 每 15 到 30 秒续读同一会话，按实际输出转述等上线、等远程登录和各份文件的进度。没有数字只说阶段，传完还要等检查。无需另查进度。上线最多等 10 分钟，远程登录再等 3 分钟。只有退出码 124 才说“我先暂停等候。另一台显示准备好了后，回来说‘继续’。”收到“继续”或会话中断且核实原进程已结束后，沿用原名运行 `~/.local/bin/hive add a && ~/.local/bin/hive login a`。若远程登录反复超时，请在另一台的“系统设置 → 通用 → 共享 → 远程登录”确认允许当前账号。同步或校验失败就按提示停下。提示没能提前准备 Orca 需要的文件时照常继续，之后连接可能要多等一会儿。那时 Orca 若说下载不了 Node.js，请用户点“使用 Node.js 镜像…”，填 `https://npmmirror.com/mirrors/node` 再重试，也可在 Orca 设置 → 高级 → 网络里填。
 - 开始查登录后每隔几秒续读。已登录直接跳过授权，查不到就稍后重试 `~/.local/bin/hive login a`，不另发码。只有提示需要登录时才说“请到 [ChatGPT 安全设置](https://chatgpt.com/settings/security)，在‘应用安全’打开‘设备代码登录’。已打开就跳过，回主力机点‘获取验证码’。”用户取消就停。确认弹窗打不开时，请用户在聊天中确认已打开，收到明确确认后才用 `~/.local/bin/hive login a --ready`。
 - 一见验证码就单列一行发给本人。“网页要的验证码就在这里。点‘复制并打开授权页’，到 [授权页](https://auth.openai.com/codex/device) 粘贴。只确认自己发起的登录，请勿转发。”继续续读等结果。只有命令确认旧码作废才请用户关掉旧页面重来。断线或没收到码先暂停填码，原会话退出、网络恢复后再用同名 login，仍在等待时会取回同一轮码。确认登录成功并拿到三项连接资料后才操作 Orca。
 
@@ -34,16 +35,16 @@ description: 在主力机安装 HiveLAN，接入和管理其他电脑，在 Orca
 
 1. 查 `orca host list --json` 和 `orca environment list --json`，记下同名 SSH 行的编号。只凭名称不能认定目标。
 2. 读 `orca skills get orca-computer-use`，在本机依次查 `orca computer permissions --json`、`orca computer capabilities --json`、`orca computer list-apps --json`。缺权限时只提缺的一项。“要让我帮你填，请在系统设置里为 Orca Computer Use 打开‘辅助功能’。”按需换成“屏幕录制”。首次信任由本人确认。
-3. 只操作本机 Orca 设置 → SSH。用 `orca computer get-app-state --environment local --app Orca --no-screenshot --json` 看控件，用 click 或 set-value，每次操作后重读。已有候选或重试先只读核对编辑页。重名难辨或资料不符就停，不覆盖。确认没有才点 Add host。
-4. 按下表自动填写。若权限被拒或操作失败，先查是否已保存，再引导手填。已有目标请本人在编辑页核对，新目标才说“请打开 Orca 设置，点 SSH，再点 Add host。”仅手填时逐格给出登录成功时返回的实际值，每项单独可复制。
+3. 只操作本机 Orca 设置 → SSH。用 `orca computer get-app-state --environment local --app Orca --no-screenshot --json` 看控件，用 click 或 set-value，每次操作后重读。已有候选或重试先只读核对编辑页。重名难辨或资料不符就停，不覆盖。确认没有才点“添加主机”（Add host）。
+4. 界面文字随系统语言变，对用户只说他看到的那种，下文括号里是英文界面的名称。按下表自动填写。若权限被拒或操作失败，先查是否已保存，再引导手填。已有目标请本人在编辑页核对，新目标才说“请打开 Orca 设置，点 SSH，再点‘添加主机’。”仅手填时逐格给出登录成功时返回的实际值，每项单独可复制。
 
 | 界面上的格子 | 给用户的提示 |
 |---|---|
-| Label | 填名称“工蜂 a”。 |
-| Host or alias | 粘贴整行电脑地址，包括 @ 前面的账号。 |
-| Identity file | 粘贴钥匙文件位置，不用打开文件。 |
+| 标签（Label） | 填名称“工蜂 a”。 |
+| 主机或别名（Host or alias） | 粘贴整行电脑地址，包括 @ 前面的账号。 |
+| 身份文件（Identity file） | 粘贴钥匙文件位置，不用打开文件。 |
 
-点到下一格后，地址可能拆成两格。自动或手填都核对名称、账号、地址和钥匙路径，其他默认。核对不了就停。新目标点 Add host 保存，已有目标关闭编辑页。未连接且不在连接中时点该行 Connect。
+点到下一格后，地址可能拆成两格。自动或手填都核对名称、账号、地址和钥匙路径，其他默认。核对不了就停。新目标点“添加主机”保存，已有目标关闭编辑页。未连接且不在连接中时点该行“连接”（Connect）。
 
 再查两份列表。按新增行差异和名称或已核实的原行确定唯一 SSH 行 H。用 H 匹配唯一的 `orcadDeployment.sshTargetId`，取对应 kind 为 environment 的编号 E。等 `orca status --environment "$E" --json` 返回 `result.runtime.reachable` 为真才继续。持续失败就停。“工蜂 a 还没连好，请先别开新窗口。”
 
@@ -65,4 +66,4 @@ orca agent launch --environment local --agent codex --worktree "path:$Q" --surfa
 
 确认首条投递成功且 `result.outcome.kind` 为 structured，取 `result.outcome.sessionId` 为 sid。运行 `orca chat rename --environment local --session "$sid" --name 'main-蜂王' --json`，核对 `result.applied`。回执丢失或打开终端时用 `orca agent list --environment local --json` 查原会话，不重复启动。已派练习就查原任务，不重派。只由新对话核对工蜂实际回报和卡名，一致才说“工蜂 a 找到了〈名字〉，第一次派活成功。”接着举例教助手数量、模型和思考强度，不再派第二单。
 
-日常分工按 `orca skills get orchestration` 和项目授权办理。查在线情况用 `~/.local/bin/hive status`。明确要求移除时先核对目标和未完工作，再运行 `~/.local/bin/hive remove a`。这会清除该工蜂的 HiveLAN 设置并保留项目，Orca 和 Tailscale 中的设备记录需另行处理。
+日常分工按 `orca skills get orchestration` 和项目授权办理。查在线情况用 `~/.local/bin/hive status`。明确要求移除时先核对目标和未完工作，再运行 `~/.local/bin/hive remove a`。这会清除该工蜂的 HiveLAN 设置并保留项目。那台电脑的 Codex 登录也会留着，Orca 和 Tailscale 中的设备记录需另行处理。

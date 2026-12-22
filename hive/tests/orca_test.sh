@@ -11,40 +11,55 @@ source "$root/lib/common.sh" || exit 1
 sed 's|app=/Applications/Orca.app|app="$HOME/Applications/Orca.app"|' "$root/lib/orca.sh" >"$tmp/orca.sh" || exit 1
 # shellcheck source=lib/orca.sh
 source "$tmp/orca.sh" || exit 1
-targets="$HOME/Applications/Orca.app/Contents/Resources/orcad-template/targets"
+template="$HOME/Applications/Orca.app/Contents/Resources/orcad-template"
 cd "$tmp" || exit 1
 reject() {
-    if orca_preflight "$1" >out 2>err; then fail "接受错误清单"; fi
-    [ ! -s out ] && grep -Fq '这个版本的 Orca 暂不支持自动准备，请联系我们' err || fail "错误提示"
+    if (orca_node_asset "$1") >out 2>err; then fail "接受错误清单 $2"; fi
+    [ ! -s out ] || fail "失败时仍有输出"
 }
-if orca_preflight arm64 >out 2>err; then fail "没有桌面应用"; fi
-grep -q '拖到.*应用程序' err && ! grep -q '版本' err || fail "未区分缺少应用"
-mkdir -p "$targets" || exit 1
-reject arm64
-reject unknown
+reject arm64 没有桌面应用
+grep -q '拖到.*应用程序' err || fail "未提示安装桌面应用"
+mkdir -p "$template" || exit 1
+reject arm64 空目录
+[ ! -s err ] || fail "清单读不懂时由调用方提示"
+reject unknown 未知芯片
+# 照真的 Orca 摆放：各系统的记录写在同一个 orcad.js 的一行里，摘要文件按芯片分目录。
+records='"linux-x64-glibc":{source:"official",archive:"node-v1.2.3-linux-x64.tar.gz",archiveSha256:"'$(printf %064d 1)'",executableSha256:"'$(printf %064d 2)'",executableSize:1}'
+for cpu in arm64 x64; do
+    case $cpu in arm64) v=22.3.4 ;; *) v=25.6.7 ;; esac
+    pkg="node-v$v-darwin-$cpu"
+    mkdir -p "$template/targets/darwin-$cpu" "$pkg/bin" || exit 1
+    printf '#!/bin/bash\necho v%s\n' "$v" >"$pkg/bin/node"
+    tar -czf "$cpu.part" "$pkg/bin/node" || exit 1
+    records="$records,\"darwin-$cpu\":{source:\"official\",archive:\"$pkg.tar.gz\",archiveSha256:\"$(digest "$cpu.part")\",executableSha256:\"$(digest "$pkg/bin/node")\",executableSize:122586e3}"
+done
+printf '"use strict";\nvar t={%s},n=1;\n' "$records" >"$template/orcad.js"
+cp "$template/orcad.js" good
 for arch in arm64 x86_64; do
     case $arch in arm64) cpu=arm64; v=22.3.4 ;; *) cpu=x64; v=25.6.7 ;; esac
-    d="$targets/darwin-$cpu"
+    marker="$template/targets/darwin-$cpu/.runtime-node"
     pkg="node-v$v-darwin-$cpu"
     key=node-$arch
-    mkdir -p "$d" "$pkg/bin" || exit 1
-    printf '#!/bin/bash\necho v%s\n' "$v" >"$pkg/bin/node"
-    tar -czf fake.part "$pkg/bin/node" || exit 1
-    bin=$(shasum -a 256 <"$pkg/bin/node"); bin=${bin%% *}
-    pack=$(shasum -a 256 <fake.part); pack=${pack%% *}
-    printf 'var t={"darwin-%s":{source:"official",archive:"%s.tar.gz",archiveSha256:"%s",executableSha256:"%s",executableSize:1}};\n' "$cpu" "$pkg" "$pack" "$bin" >"$d/orcad.js"
-    echo "$pack" >"$d/.runtime-node"
-    reject "$arch"
-    echo "$bin" >"$d/.runtime-node"
-    orca_preflight "$arch" >out && [ ! -s out ] && [ "$version" = "$v" ] &&
+    bin=$(digest "$pkg/bin/node"); pack=$(digest "$cpu.part")
+    reject "$arch" 缺少摘要文件
+    echo "$pack" >"$marker"
+    reject "$arch" 摘要对不上
+    printf '%s\n\n' "$bin" >"$marker"
+    orca_node_asset "$arch" >out && [ ! -s out ] && [ "$version" = "$v" ] &&
         [ "$node_sha" = "$bin" ] && [ "$sha" = "$pack" ] && [ "$archive" = "$pkg.tar.gz" ] &&
         [ "$urls" = "https://npmmirror.com/mirrors/node/v$v/$archive https://nodejs.org/dist/v$v/$archive" ] || fail "读取 $arch"
+    cat good good >"$template/orcad.js"
+    reject "$arch" 同一芯片有两条记录
+    mv "$template/orcad.js" "$template/targets/darwin-$cpu/"
+    reject "$arch" 清单换了位置
+    rm "$template/targets/darwin-$cpu/orcad.js"
+    cp good "$template/orcad.js"
     cache="$HOME/.orca-remote/runtimes/node-$bin"
     for round in 1 2; do
-        worker_orca_node_install "$key" fake.part >out && worker_orca_node_ready "$key" >>out &&
+        worker_orca_node_install "$key" "$cpu.part" >out && worker_orca_node_ready "$key" >>out &&
             [ ! -s out ] && [ -f "$cache/.verified" ] && [ ! -s "$cache/.verified" ] &&
             [ "$(readlink "$HIVE_HOME/opt/node/current")" = "$v" ] &&
-            cmp "$pkg/bin/node" "$HIVE_HOME/opt/node/current/bin/node" && [ -s fake.part ] || fail "安装 $arch 第 $round 次"
+            cmp "$pkg/bin/node" "$HIVE_HOME/opt/node/current/bin/node" && [ -s "$cpu.part" ] || fail "安装 $arch 第 $round 次"
         rm "$cache/.verified" || exit 1
         if worker_orca_node_ready "$key"; then fail "缺少标记"; fi
     done
@@ -57,8 +72,6 @@ for arch in arm64 x86_64; do
     printf '#!/bin/bash\ntouch ran\necho v%s\n' "$v" >"$pkg/bin/node"
     tar -czf bad.part "$pkg/bin/node" || exit 1
     if worker_orca_node_install "$key" bad.part || [ -e ran ]; then fail "执行了错误文件"; fi
-    cp "$d/orcad.js" one && cat one >>"$d/orcad.js"
-    reject "$arch"
 done
 mkdir -p "$HIVE_HOME/workers" || exit 1
 printf 'HOST=100.x.y.z\nUSER=worker-a\n' >"$HIVE_HOME/workers/a.conf"
@@ -122,10 +135,11 @@ practice b ssh-b env-b >again && cmp out again || fail "旧记录无法复用"
 echo "通过：两台工蜂各有一张空卡，名字只记在蜂王，重试和升级不改旧目录"
 
 grep -Fq '.hive-orca-a.txt' "$root/MAIN.md" && grep -Fq 'orcadDeployment.sshTargetId' "$root/MAIN.md" || fail "教程未核对记录"
-grep -q '自动或手填.*关闭编辑页.*未连接且不在连接中时点该行 Connect' "$root/SKILL.md" || fail "复用漏了连接"
-for field in 'Label.*名称' 'Host or alias.*电脑地址' 'Identity file.*钥匙文件位置'; do
-    grep -q "^| $field" "$root/SKILL.md" || fail "手填漏项 $field"
+grep -q '自动或手填.*关闭编辑页.*未连接且不在连接中时点该行“连接”' "$root/SKILL.md" || fail "复用漏了连接"
+for field in '标签（Label）.*名称' '主机或别名（Host or alias）.*电脑地址' '身份文件（Identity file）.*钥匙文件'; do
+    grep -q "^| $field" "$root/SKILL.md" && grep -q "^| $field\|^| ${field%%.*} |" "$root/README.md" || fail "手填漏项 $field"
 done
+contains "$root/SKILL.md" 'hive invite a --new'
 contains "$root/SKILL.md" '只要求接入就到此为止，不派活'
 contains "$root/SKILL.md" '--prompt "本人已要求一次只读练习。工蜂 a，练习目录「${W##*/}」'
 contains "$root/MAIN.md" '不把卡片名'

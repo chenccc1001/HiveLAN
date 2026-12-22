@@ -102,17 +102,23 @@ cmd_token() (
 )
 
 cmd_invite() (
-    [ "$#" -eq 1 ] || die "请告诉我新电脑叫什么。"
+    [[ $# = 1 || ( $# = 2 && $2 = --new ) ]] || die "请告诉我新电脑叫什么。"
     _enroll_name "$1"
     load_config
     local home cache expires now line='' button
     home=$(hive_home)
-    [ ! -e "$home/workers/$1.conf" ] || die "已经有工蜂 $1 了，请换个名字。"
+    if [ -e "$home/workers/$1.conf" ]; then
+        # 刚找到、还没连上的电脑也有记录，不能让用户误以为重名。
+        grep -Fqx OS=unknown "$home/workers/$1.conf" &&
+            die "已经找到工蜂 $1，只是还没接完。请用原名继续接入，不用再发邀请。"
+        die "已经有工蜂 $1 了，请换个名字。"
+    fi
     orca_app >/dev/null || exit 1
     cache="$home/secrets/invite-$1"
     now=$(date +%s) || die "读不到时间，请重试。"
     # 只把保存的邀请当作一行文字。再次复制不延长原来的一小时。
-    if [ -s "$cache" ]; then
+    # 加入失败后，一次性的钥匙可能已经用掉，--new 不看旧邀请，直接换一条。
+    if [ "${2:-}" != --new ] && [ -s "$cache" ]; then
         {
             IFS= read -r expires && [[ $expires =~ ^[1-9][0-9]{9}$ ]] &&
                 (( now < expires && expires <= now + 3600 )) && IFS= read -r line
@@ -129,7 +135,7 @@ cmd_invite() (
     say '邀请从首次生成起一小时内有效，只能用一次，请勿转发。'
     say "$line"
     button=$(osascript -e 'button returned of (display dialog "复制后去另一台 Mac，按 ⌘ 空格搜“终端”。打开后按 ⌘V 粘贴，再按回车。" with title "复制邀请" buttons {"取消", "复制邀请"} default button "复制邀请" cancel button "取消")' 2>/dev/null) &&
-        [ "$button" = 复制邀请 ] && printf '%s' "$line" | pbcopy 2>/dev/null &&
+        [ "$button" = 复制邀请 ] && hive_copy "$line" &&
         { say "邀请已复制。"; return 0; }
     say "没有自动复制，请复制上面一整行。"
 )
@@ -317,7 +323,7 @@ _enroll_auto_update() {
 _enroll_remote_keys() {
     set -u
     umask 077
-    local action=$1 home="$HOME/.hive" keys="$HOME/.ssh/authorized_keys" backup tmp
+    local action=$1 home="$HOME/.hive" keys="$HOME/.ssh/authorized_keys" entry="$HOME/.local/bin/codex" backup tmp
     [ -n "$HOME" ] && [ ! -L "$home" ] && [ ! -e "$home/config" ] &&
         [ ! -L "$keys" ] || return 1
     if [ "$action" = add ]; then
@@ -339,6 +345,8 @@ _enroll_remote_keys() {
         ' "$keys" >"$tmp" || { rm -f "$tmp"; return 1; }
     fi
     chmod 600 "$tmp" && mv -f "$tmp" "$keys" || { rm -f "$tmp"; return 1; }
+    # 只清掉指向 HiveLAN 这份 Codex 的入口，用户自己装的保留。
+    [ "$(readlink "$entry")" != "$home/opt/codex/current/bin/codex" ] || rm -f "$entry" || return 1
     rm -rf "$home"
 }
 

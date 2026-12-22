@@ -10,13 +10,18 @@ prefix_rule(
     not_match = ["hive list", "hive progress a", ["/@HIVE_ENTRY@/hive", "_worker"], "ssh hive-a"],
 )
 
-# 安装时仅为找到的 Orca 完整路径生成以下规则。
+# 安装时仅为找到的 Orca 完整路径生成以下规则。派活（worker-start）不在内，
+# 用户在 Orca 里选了“请求批准”时，派活前仍会问一句。
 prefix_rule(pattern = ["/@ORCA_CLI@/orca", "host", "list"], decision = "allow")
 prefix_rule(pattern = ["/@ORCA_CLI@/orca", "environment", "list"], decision = "allow")
 prefix_rule(pattern = ["/@ORCA_CLI@/orca", "status"], decision = "allow")
 prefix_rule(pattern = ["/@ORCA_CLI@/orca", "repo", "list"], decision = "allow")
 prefix_rule(pattern = ["/@ORCA_CLI@/orca", "repo", "add"], decision = "allow")
 prefix_rule(pattern = ["/@ORCA_CLI@/orca", "agent", "launch"], decision = "allow")
+prefix_rule(pattern = ["/@ORCA_CLI@/orca", "agent", "list"], decision = "allow")
+prefix_rule(pattern = ["/@ORCA_CLI@/orca", "agent", "models"], decision = "allow")
+prefix_rule(pattern = ["/@ORCA_CLI@/orca", "orchestration", "task-list"], decision = "allow")
+prefix_rule(pattern = ["/@ORCA_CLI@/orca", "orchestration", "worker-list"], decision = "allow")
 prefix_rule(pattern = ["/@ORCA_CLI@/orca", "chat", "rename"], decision = "allow")
 prefix_rule(pattern = ["/@ORCA_CLI@/orca", "skills", "get"], decision = "allow")
 prefix_rule(pattern = ["/@ORCA_CLI@/orca", "skills", "installed"], decision = "allow")

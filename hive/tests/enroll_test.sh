@@ -72,10 +72,16 @@ case ${DIALOG:-} in
     *) printf '%s\n' "${DIALOG:-fake-api-ok}" ;;
 esac
 SH
+# 和真的一样：没指定编码时，遇到中文会存成空的，却报成功。
 cat >"$tmp/bin/pbcopy" <<'SH'
 #!/bin/bash
 [ "${DIALOG:-}" != copy-fail ] || exit 1
+[[ ${LC_ALL:-} = *.UTF-8 && ${DIALOG:-} != copy-empty ]] || { : >"$FIXTURE/clipboard"; exit 0; }
 cat >"$FIXTURE/clipboard"
+SH
+cat >"$tmp/bin/pbpaste" <<'SH'
+#!/bin/bash
+[[ ${LC_ALL:-} = *.UTF-8 ]] && cat "$FIXTURE/clipboard"
 SH
 cat >"$tmp/bin/tailscale" <<'SH'
 #!/bin/bash
@@ -201,8 +207,32 @@ for dialog in cancel blocked copy-fail; do
     contains "$tmp/reuse" '没有自动复制'
     [ ! -e "$tmp/clipboard" ] || fail "取消或弹窗失败仍然复制"
 done
-API_RESULT=offline hive invite a >"$tmp/reuse" && cmp "$tmp/invite" "$tmp/reuse" ||
-    fail "再次复制改了邀请"
+DIALOG=copy-empty API_RESULT=offline hive invite a >"$tmp/reuse" || fail "复用邀请"
+contains "$tmp/reuse" '没有自动复制'
+absent "$tmp/reuse" '邀请已复制'
+LC_ALL=C API_RESULT=offline hive invite a >"$tmp/reuse" && cmp "$tmp/invite" "$tmp/reuse" &&
+    [ "$line" = "$(cat "$tmp/clipboard")" ] || fail "再次复制改了邀请，或没指定编码"
+# 加入失败后换一条新的。换不成时旧邀请原样保留。
+cp "$cache" "$tmp/old-invite" && rm "$tmp/body" || exit 1
+if API_RESULT=offline hive invite a --new >"$tmp/reuse" 2>&1; then fail "没有重新申请邀请"; fi
+cmp "$tmp/old-invite" "$cache" || fail "申请失败却丢了旧邀请"
+sed -i '' '2s/.*/旧邀请/' "$cache"
+hive invite a --new >"$tmp/reuse" && [ -f "$tmp/body" ] && contains "$tmp/reuse" "$line" || fail "没有换新邀请"
+absent "$tmp/reuse" 旧邀请
+absent "$cache" 旧邀请
+mode "$cache" 600
+for args in 'a --old' 'a --new b' ''; do
+    if hive invite $args >"$tmp/reuse" 2>&1; then fail "接受错误参数 $args"; fi
+done
+# 刚找到、还没连上时也有记录，不能说成重名。
+printf 'HOST=hive-a\nUSER=worker-a\nOS=unknown\nARCH=unknown\n' >"$HIVE_HOME/workers/a.conf"
+if hive invite a --new >"$tmp/reuse" 2>&1; then fail "没接完仍发邀请"; fi
+contains "$tmp/reuse" '还没接完'
+absent "$tmp/reuse" '换个名字'
+sed -i '' 's/unknown/known/' "$HIVE_HOME/workers/a.conf"
+if hive invite a >"$tmp/reuse" 2>&1; then fail "重名仍发邀请"; fi
+contains "$tmp/reuse" '换个名字'
+rm "$HIVE_HOME/workers/a.conf"
 sed -i '' '1s/.*/1000000000/' "$cache"
 if API_RESULT=offline hive invite a >"$tmp/reuse" 2>&1; then fail "复用了过期邀请"; fi
 absent "$tmp/reuse" "$line"
@@ -221,7 +251,7 @@ for field in reusable:false ephemeral:false preauthorized:true; do
     [ "$(json_get "$tmp/body" "capabilities.devices.create.${field%:*}")" = "${field#*:}" ] || fail "入网钥匙参数"
 done
 [ "$(json_get "$tmp/body" expirySeconds)" = 3600 ] || fail "有效期"
-say "通过：初始化、重复运行、令牌验证和一次性邀请"
+say "通过：初始化、重复运行、令牌验证、一次性邀请、换新邀请和复制核对"
 
 for name in a b; do
     mkdir -p "$tmp/$name/.ssh" "$tmp/$name/hive/repos" || exit 1
@@ -318,8 +348,9 @@ hive update || fail "更新"
 for name in a b; do cmp "$tmp/app/VERSION" "$tmp/$name/.hive/VERSION" || fail "版本"; done
 say "通过：查找设备、连接失败撤回、重复认领、单向连接、状态和更新"
 
+mkdir -p "$tmp/a/.local/bin" && ln -s /usr/bin/true "$tmp/a/.local/bin/codex" || exit 1
 hive remove a || fail "移除"
-[ ! -d "$tmp/a/.hive" ] && [ -d "$tmp/a/hive/repos" ] || fail "移除范围"
+[ ! -d "$tmp/a/.hive" ] && [ -d "$tmp/a/hive/repos" ] && [ -L "$tmp/a/.local/bin/codex" ] || fail "移除范围"
 [ ! -e "$tmp/b/.hive/ssh_config" ] || fail "改动了剩余工蜂"
 keys="$tmp/a/.ssh/authorized_keys"
 absent "$keys" hive-

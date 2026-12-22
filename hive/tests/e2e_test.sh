@@ -26,7 +26,7 @@ b="$LAB/b/home"
 hive="$HOME/.local/bin/hive"
 mkdir -p "$HOME/.ssh" "$LAB/bin" "$LAB/dist" "$LAB/src" || exit 1
 echo '# 原有内容' >"$LAB/original" && cp "$LAB/original" "$HOME/.ssh/authorized_keys" || exit 1
-for cmd in curl open pbcopy osascript ssh-shim tailscale ssh sudo; do
+for cmd in curl open pbcopy pbpaste osascript ssh-shim tailscale ssh sudo; do
     ln -s "$src/tests/e2e/mock" "$LAB/bin/$cmd" || exit 1
 done
 
@@ -49,6 +49,9 @@ sed -i '' 's|app=/Applications/Orca.app|app="$HOME/Applications/Orca.app"|' hive
 source hive/lib/common.sh || exit 1
 # shellcheck source=lib/depot.sh
 source "$depot" || fail "缺少传输模块"
+# 照真的 Orca 摆放：摘要按芯片分目录，两种芯片的记录在上一级的同一个 orcad.js 里。
+template="$HOME/Applications/Orca.app/Contents/Resources/orcad-template"
+mkdir -p "$template" && printf 'var t={' >"$template/orcad.js" || exit 1
 for arch in arm64 x86_64; do
     case $arch in arm64) ts=arm64; cpu=arm64 ;; *) ts=amd64; cpu=x64 ;; esac
     dist="$LAB/dist"
@@ -71,15 +74,16 @@ for arch in arm64 x86_64; do
     sed -i '' "s/n=$n sha=$sha/n=$(stat -f %z "$pkg") sha=$(digest "$pkg")/" "$depot" || exit 1
     contains "$depot" "$(digest "$pkg")"
 
-    dir="$HOME/Applications/Orca.app/Contents/Resources/orcad-template/targets/darwin-$cpu"
+    dir="$template/targets/darwin-$cpu"
     pkg="node-v23.4.5-darwin-$cpu"
     mkdir -p "$dir" "$pkg/bin" || exit 1
     printf '#!/bin/bash\n# %s\necho v23.4.5\n' "$cpu" >"$pkg/bin/node"
     tar -czf "$dist/$pkg.tar.gz" "$pkg/bin/node" || exit 1
     digest "$pkg/bin/node" >"$dir/.runtime-node"
-    printf '{"darwin-%s":{source:"official",archive:"%s.tar.gz",archiveSha256:"%s",executableSha256:"%s"}}\n' \
-        "$cpu" "$pkg" "$(digest "$dist/$pkg.tar.gz")" "$(cat "$dir/.runtime-node")" >"$dir/orcad.js"
+    printf '"darwin-%s":{source:"official",archive:"%s.tar.gz",archiveSha256:"%s",executableSha256:"%s",executableSize:1},' \
+        "$cpu" "$pkg" "$(digest "$dist/$pkg.tar.gz")" "$(cat "$dir/.runtime-node")" >>"$template/orcad.js"
 done
+echo '};' >>"$template/orcad.js"
 
 # 接管新下载源，其他请求仍交给原有替身。首个邀请源故意返回坏内容。
 unlink "$LAB/bin/curl" || exit 1
@@ -150,7 +154,7 @@ enroll() {
     local name=$1 arch=$2 r="$LAB/$1" w="$LAB/$1/home" cmd conf
     mkdir -p "$r/mock" "$r/tmp" "$w/.ssh" "$w/.local/bin" || exit 1
     cp "$LAB/original" "$w/.ssh/authorized_keys" || exit 1
-    for cmd in uname id; do
+    for cmd in uname sw_vers id; do
         ln -s "$src/tests/e2e/mock" "$r/mock/$cmd" || exit 1
     done
     ln -s "$LAB/bin/curl" "$r/mock/curl" || exit 1
@@ -248,7 +252,7 @@ for action in list status; do
 done
 
 "$hive" remove a || fail remove
-[ ! -e "$q/workers/a.conf" ] && [ ! -e "$a/.hive" ] &&
+[ ! -e "$q/workers/a.conf" ] && [ ! -e "$a/.hive" ] && [ ! -L "$a/.local/bin/codex" ] &&
     cmp "$LAB/original" "$a/.ssh/authorized_keys" ||
     fail "移除后钥匙、配置或仓库错误"
 [ "$(grep '^Host ' "$q/ssh_config")" = 'Host hive-b' ] &&

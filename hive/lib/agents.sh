@@ -6,8 +6,14 @@ agents_install() {
     local HOST USER OS ARCH ADDED
     worker_conf "$1"
     [ "$OS" = darwin ] || die "目前只能添加 Mac。"
-    orca_preflight "$ARCH" || return 2
-    push_asset "$1" "codex-$ARCH" && push_asset "$1" "node-$ARCH"
+    orca_app >/dev/null || return 2
+    push_asset "$1" "codex-$ARCH" || return 1
+    # Orca 更新很勤，清单换了位置也不该卡住接入。它连接工蜂时会自己准备这份文件。
+    if (orca_node_asset "$ARCH"); then
+        push_asset "$1" "node-$ARCH" || return 1
+    else
+        warn "没能提前准备 Orca 需要的文件，不影响接入。之后连接时 Orca 会自己准备，可能要多等一会儿。"
+    fi
 }
 
 agents_status() {
@@ -46,7 +52,7 @@ _login_copy() {
     local button
     button=$(osascript -e "button returned of (display dialog \"工蜂 $1 的验证码是 $2。网页打开后按 ⌘V 粘贴。只确认自己发起的登录。\" with title \"登录工蜂 Codex\" buttons {\"取消\", \"复制并打开授权页\"} default button \"复制并打开授权页\" giving up after 60)" 2>/dev/null) &&
         [ "$button" = 复制并打开授权页 ] &&
-        printf '%s' "$2" | pbcopy 2>/dev/null &&
+        hive_copy "$2" &&
         open https://auth.openai.com/codex/device >/dev/null 2>&1
 }
 

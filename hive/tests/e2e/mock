@@ -17,7 +17,8 @@ case $cmd in
             *复制并打开授权页*) echo 复制并打开授权页 ;;
             *) exit 2 ;;
         esac ;;
-    pbcopy) cat >"$LAB/clipboard" ;;
+    pbcopy) [[ ${LC_ALL:-} == *.UTF-8 ]] || { : >"$LAB/clipboard"; exit 0; }; cat >"$LAB/clipboard" ;;
+    pbpaste) cat "$LAB/clipboard" ;;
     open)
         [ "$*" = https://auth.openai.com/codex/device ] || exit 2
         [ "$(cat "$LAB/clipboard")" = XXXX-XXXXX ] || exit 2
@@ -58,6 +59,7 @@ case $cmd in
             -m) cat "$HOME/../arch" ;;
             *) exit 2 ;;
         esac ;;
+    sw_vers) echo 13.5 ;;
     id) echo "worker-${HIVE_JOIN_ROOT##*/}" ;;
     sudo)
         r=$HIVE_JOIN_ROOT

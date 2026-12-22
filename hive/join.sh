@@ -72,8 +72,12 @@ parse_args() {
 }
 
 preflight() {
-    local login hex
+    local login hex macos macos_re='^([0-9]+)(\.([0-9]+))?'
     [[ $(run uname -s) == Darwin ]] || die "请在 Mac 上粘贴邀请。"
+    # 连接程序要 macOS 13.0，Orca 用的 Node 要 13.5。先看版本，免得输完密码、传完文件才失败。
+    macos=$(run sw_vers -productVersion) && [[ $macos =~ $macos_re ]] || die "读不到这台 Mac 的系统版本，请重启后再试。"
+    (( BASH_REMATCH[1] > 13 || ( BASH_REMATCH[1] == 13 && ${BASH_REMATCH[3]:-0} >= 5 ) )) ||
+        die "这台 Mac 的系统是 ${macos}，太旧了。请先在软件更新里升级到 macOS 13.5 或更新版本，再粘贴一次邀请。升不上去的旧 Mac 暂时不能接入。"
     arch=$(run uname -m) || die "无法识别这台 Mac 的芯片。"
     case $arch in arm64) ;; x86_64) arch=amd64 ;; *) die "只支持 Apple 芯片或 64 位 Intel 的 Mac。" ;; esac  # 发布包用 amd64 命名
     login=$(run id -un) || die "找不到当前登录名，请用自己的账号打开终端。"

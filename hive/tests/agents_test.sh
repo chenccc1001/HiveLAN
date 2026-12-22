@@ -20,11 +20,12 @@ cp "$root/VERSION" "$WORKER/.hive/" || exit 1
 sed -E 's/n=[0-9]+ sha=[0-9a-f]{64}/n=$TEST_N sha=$TEST_SHA/' "$root/lib/depot.sh" >"$WORKER/.hive/lib/depot.sh"
 source "$WORKER/.hive/lib/depot.sh"
 cat >"$WORKER/.hive/lib/orca.sh" <<'SHIM'
+orca_app() { [ ! -e "$HOME/no-orca" ]; }
 orca_node_asset() {
+    [ ! -e "$HOME/unsupported" ] || return 1
     version=1.2.3 sha=$NODE_ARCHIVE node_sha=$NODE_BIN
     urls="https://example.invalid/node"
 }
-orca_preflight() { [ ! -e "$HOME/unsupported" ] && orca_node_asset "$1"; }
 worker_orca_node_ready() { [ -f "$HOME/node-$node_sha" ]; }
 worker_orca_node_install() { [ "$version" = 1.2.3 ] && cp "$2" "$HOME/node-$node_sha"; }
 SHIM
@@ -69,6 +70,10 @@ cat >"$tmp/bin/pbcopy" <<'SH'
 #!/bin/bash
 [ ! -e "$HOME/copy-fail" ] || exit 1
 cat >"$HOME/clipboard"
+SH
+cat >"$tmp/bin/pbpaste" <<'SH'
+#!/bin/bash
+cat "$HOME/clipboard"
 SH
 cat >"$tmp/bin/curl" <<'SH'
 #!/bin/bash
@@ -136,9 +141,10 @@ for arch in arm64 x86_64; do
         NODE_ARCHIVE=$(digest "$HOME/node") && NODE_BIN=$(digest "$WORKER/fake") || exit 1
     export TEST_N TEST_SHA NODE_ARCHIVE NODE_BIN
     if [ "$arch" = arm64 ]; then
-        touch "$HOME/unsupported"
-        if (agents_install a) || [ -e "$HOME/downloads" ]; then fail "预检失败仍下载"; fi
-        unlink "$HOME/unsupported"
+        touch "$HOME/no-orca"
+        (agents_install a)
+        [ "$?" = 2 ] && [ ! -e "$HOME/downloads" ] || fail "没装 Orca 仍下载"
+        unlink "$HOME/no-orca"
         touch "$HOME/bad"
         if (agents_install a) 2>"$tmp/error"; then fail "坏包通过"; fi
         unlink "$HOME/bad"
@@ -166,6 +172,10 @@ for arch in arm64 x86_64; do
     cmp "$HOME/node" "$WORKER/node-$NODE_BIN" || fail "未安装 Orca 所需文件"
     rm "$WORKER/node-$NODE_BIN"
 done
+touch "$HOME/unsupported"
+agents_install a 2>"$tmp/error" && [ -x "$entry" ] && [ ! -e "$WORKER/node-$NODE_BIN" ] || fail "读不懂 Orca 的清单时卡住了接入"
+contains "$tmp/error" '不影响接入'
+unlink "$HOME/unsupported"
 before=$(cat "$HOME/downloads")
 for item in bin/codex-code-mode-host codex-path/rg; do
     unlink "$dir/$item" && agents_install a && [ -x "$dir/$item" ] || fail "缺件未补装"
@@ -175,7 +185,7 @@ expect "$before" "$(cat "$HOME/downloads")"
 [ ! -e "$WORKER/downloads" ] || fail "工蜂发起下载"
 case $(cmd_progress a) in *文件已传完*) ;; *) fail "没有传输进度" ;; esac
 expect not_logged_in "$(agents_status a)"
-echo "通过：预检、双架构、坏包换源、保护旧文件、回执、断点续传、补装和缓存"
+echo "通过：缺应用就停、清单读不懂只提醒、双架构、坏包换源、保护旧文件、回执、断点续传、补装和缓存"
 
 # 这里只验证何时把工蜂交给 Orca，具体连接资料由 Orca 测试核对。
 orca_hint() { echo "$1" >>"$tmp/hints"; }

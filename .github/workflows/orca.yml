@@ -1,0 +1,28 @@
+name: 用真的 Orca 核对
+on:
+  # Orca 更新很勤，每周一自动核对一次。失败时 GitHub 会发邮件。
+  schedule:
+    - cron: '23 1 * * 1'
+  push:
+    branches: ['**']
+    paths:
+      - hive/lib/orca.sh
+      - hive/SKILL.md
+      - hive/MAIN.md
+      - scripts/check-orca.sh
+      - .github/workflows/orca.yml
+  workflow_dispatch:
+  # 发布前也跑这一份
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  orca:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: 下载最新版 Orca 并核对
+        run: /bin/bash scripts/check-orca.sh

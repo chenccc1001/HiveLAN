@@ -13,10 +13,11 @@ orca_app() {
 orca_node_asset() {
     local app cpu dir record marker suffix
     case $1 in arm64) cpu=arm64 ;; x86_64|x64) cpu=x64 ;; *) return 1 ;; esac
-    app=$(orca_app) || return 2
-    dir="$app/Contents/Resources/orcad-template/targets/darwin-$cpu"
-    # .runtime-node 只含可执行文件摘要。只取同一条目标记录，拒绝歧义。
-    marker=$(cat "$dir/.runtime-node" 2>/dev/null) && [[ $marker =~ ^[0-9a-f]{64}$ ]] || return 1
+    app=$(orca_app) || return 1
+    dir="$app/Contents/Resources/orcad-template"
+    # .runtime-node 按芯片分目录，只含可执行文件摘要。各芯片的记录都在上一级的
+    # 同一个 orcad.js 里，只取本芯片那条，拒绝歧义。scripts/check-orca.sh 用真的 Orca 核对。
+    marker=$(cat "$dir/targets/darwin-$cpu/.runtime-node" 2>/dev/null) && [[ $marker =~ ^[0-9a-f]{64}$ ]] || return 1
     record=$(LC_ALL=C grep -Eo "\"darwin-$cpu\":\\{[^{}]+\\}" "$dir/orcad.js" 2>/dev/null) &&
         [[ $record != *$'\n'* ]] || return 1
     local pattern='archive:"node-v([0-9]+\.[0-9]+\.[0-9]+)-darwin-(arm64|x64)\.tar\.gz",archiveSha256:"([0-9a-f]{64})",executableSha256:"([0-9a-f]{64})"'
@@ -29,13 +30,6 @@ orca_node_asset() {
     # 摘要和来源列表由 depot.sh 在调用后使用。
     # shellcheck disable=SC2034
     sha=${BASH_REMATCH[3]} urls="https://npmmirror.com/mirrors/node/$suffix https://nodejs.org/dist/$suffix"
-}
-
-orca_preflight() {
-    orca_node_asset "$1" && return 0
-    [ "$?" != 2 ] || return 1
-    warn "这个版本的 Orca 暂不支持自动准备，请联系我们"
-    return 1
 }
 
 # 工蜂使用蜂王传来的 version、node_sha，绝不要求工蜂也安装桌面版。

@@ -126,6 +126,12 @@ shell_quote() {
     printf "'%s'" "$escaped"
 }
 
+# 没设语言时，pbcopy 遇到中文会存成空的，却照样报成功。指定编码，再读回来核对。
+hive_copy() (
+    export LC_ALL=en_US.UTF-8
+    printf '%s' "$1" | pbcopy 2>/dev/null && [ "$(pbpaste 2>/dev/null)" = "$1" ]
+)
+
 # 探测时限制单次外部命令的用时，防止已建立的连接不回话。
 hive_before() {
     local deadline=$1 pid delay=0.1

@@ -6,7 +6,17 @@ on:
 permissions:
   contents: write
 jobs:
+  # 没过测试，或和真的 Orca 对不上，就不发布。
+  tests:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+  orca:
+    uses: ./.github/workflows/orca.yml
+    permissions:
+      contents: read
   release:
+    needs: [tests, orca]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6

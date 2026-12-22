@@ -44,6 +44,7 @@ fi
 echo "$cmd $*" >>"$r/calls"
 case $cmd in
     uname) if [[ $1 == -s ]]; then echo "${OS:-Darwin}"; else echo "${ARCH:-arm64}"; fi ;;
+    sw_vers) [[ $* == -productVersion ]] && echo "${MACOS-13.5}" ;;
     id) echo "${LOGIN_NAME:-hive-a}" ;;
     true) if [[ -f $r/sudo_expired ]]; then rm -f "$r/sudo_expired"; exit 1; fi ;;
     sleep) : ;;
@@ -119,7 +120,7 @@ case $cmd in
 esac
 MOCK
 chmod +x "$r/mock/command" || exit 1
-for cmd in uname id sleep xcode-select softwareupdate git sudo curl open; do
+for cmd in uname sw_vers id sleep xcode-select softwareupdate git sudo curl open; do
     ln -s command "$r/mock/$cmd" || exit 1
 done
 touch "$r/fixture/tailscale" "$r/fixture/tailscaled"
@@ -187,6 +188,11 @@ reject 邀请不完整 "${args[@]}" --name b
 reject 邀请不完整 "${args[@]}" --unknown
 OS=Linux reject Mac "${args[@]}"
 ARCH=other reject 芯片 "${args[@]}"
+for old in 10.15.7 12.7.6 13 13.4.1; do
+    MACOS=$old reject "系统是 $old，太旧了" "${args[@]}"
+    if grep -Eq '^(sudo|curl)' "$log"; then fail '系统太旧时不应要密码或下载'; fi
+done
+MACOS='' reject '读不到这台 Mac 的系统版本' "${args[@]}"
 LOGIN_NAME=abcdefghijklmnopqrstu reject 账号名太长 "${args[@]}"
 LOGIN_NAME=一二三四五六七 reject 账号名太长 "${args[@]}"
 for bad_login in 示例 -abc 'a b' 'a@b'; do
@@ -199,6 +205,10 @@ if grep -E 'Sorry|incorrect password|Password' "$tmp/out"; then fail '密码错�
 PASSWORD_RESULT=denied reject '没有取得管理员权限' "${args[@]}"
 if grep -q sudoers "$tmp/out"; then fail '管理员错误未翻译'; fi
 LOGIN_NAME=Ab_1.x-y invoke "${args[@]}" || fail '兼容的账号被拒绝'
+for new in 13.10 14 27.3; do
+    reset_root
+    MACOS=$new invoke "${args[@]}" || fail "macOS $new 被拒绝"
+done
 reset_root
 mkdir -p "$r/home/.hive"
 touch "$r/home/.hive/config"
@@ -207,7 +217,7 @@ reset_root
 mkdir -p "$r/Applications/Tailscale.app"
 reject '已装了 Tailscale' "${args[@]}"
 if grep -q '^sudo' "$log"; then fail '有 App 时应提前退出'; fi
-echo '通过：参数、公钥、系统、架构、登录名长度、蜂王和官方 App 保护'
+echo '通过：参数、公钥、系统版本、架构、登录名长度、蜂王和官方 App 保护'
 
 reset_root
 MIRROR=bad invoke "${args[@]}" || fail '镜像内容有误后未换源'
