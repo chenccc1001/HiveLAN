@@ -36,8 +36,8 @@ for REAL_ORCA in "${apps[@]}"; do
     for arch in arm64 x86_64; do
         if ! orca_node_asset "$arch"; then bad "读不懂它给 $arch 工蜂准备的 Node 清单"; continue; fi
         # 和 Node 官方公布的校验值对一遍，防止读到了格式相同的别的东西。
-        curl -qfsSL --retry 3 --max-time 60 "https://nodejs.org/dist/v$version/SHASUMS256.txt" |
-            grep -Fqx "$sha  $archive" || bad "$archive 的校验值和 Node 官方公布的不同"
+        sums=$(curl -qfsSL --retry 3 --max-time 60 "https://nodejs.org/dist/v$version/SHASUMS256.txt")
+        grep -Fqx "$sha  $archive" <<<"$sums" || bad "$archive 的校验值和 Node 官方公布的不同"
         curl -qfsSIL --retry 3 --max-time 60 -o /dev/null "${urls%% *}" || bad "国内镜像还没有 $archive"
         echo "  $arch 工蜂用 Node $version"
     done
