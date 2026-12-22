@@ -87,7 +87,9 @@ orca agent launch --environment local --agent codex --worktree "path:$Q" --surfa
 
 ## 移除一台工蜂
 
-本人明确要求才做。先核对是哪一台，问清手上的活做完没有。H 和 E 照“在 Orca 连上工蜂”里的办法查。按下面的顺序做，趁还连得上，先让 Orca 退出那台电脑。
+本人明确要求才做。先核对是哪一台，问清手上的活做完没有。H 和 E 照“在 Orca 连上工蜂”里的办法查。
+
+那边还有终端开着，Orca 就不肯退出。做完的活，终端也要过两分钟才收起。用 `orca terminal list --environment "$E" --json` 看还开着哪些，逐个用 `orca terminal close --environment "$E" --terminal <handle> --json` 关掉。再按下面的顺序做，前一行成功了才做后一行。先移除工蜂的话，就再也没法让 Orca 从那台电脑退出了。
 
 ```bash
 orca environment stop --environment "$E" --yes --json

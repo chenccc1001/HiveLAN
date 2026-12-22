@@ -213,6 +213,9 @@ key=$(sed -n 's/^钥匙文件位置：//p' "$out/hint")
 source "$here/orca.sh"
 
 step "照说明书移除工蜂，Orca 里的那一行也删掉，那边恢复原样"
+for handle in $(orca terminal list --environment "$E" --json | field '*[t["handle"] for t in r["terminals"]]'); do
+    orca terminal close --environment "$E" --terminal "$handle" --json >/dev/null || fail "关不掉工蜂上的终端"
+done
 orca environment stop --environment "$E" --yes --json >"$out/stop" && orca host rm --host "ssh:$H" --json >>"$out/stop" ||
     { cat "$out/stop"; fail "Orca 没有退出那台电脑"; }
 "$hive" remove a || fail "移除"
