@@ -80,7 +80,9 @@ def words(pattern):
     files = [f for f in glob.glob(f'{out}/**/{pattern}', recursive=True) if 'Hant' not in f]
     return dict(flat(json.load(open(files[0], encoding='utf-8')))) if files else {}
 english, chinese = words('en-*.json'), words('zh-*.json')
-labels = [('添加主机', 'Add host', '.settings.Ssh'), ('标签', 'Label', '.settings.SshTargetForm'),
+labels = [('远程主机', 'Remote hosts', '.settings.pages.remoteHosts'),
+          ('SSH 主机', 'SSH Hosts', '.useSettingsNavigationMetadata'),
+          ('添加主机', 'Add host', '.settings.Ssh'), ('标签', 'Label', '.settings.SshTargetForm'),
           ('主机或别名', 'Host or alias', '.settings.SshTargetForm'),
           ('身份文件', 'Identity file', '.settings.SshTargetForm'),
           ('连接', 'Connect', '.settings.SshTargetCard'),

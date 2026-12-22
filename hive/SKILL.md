@@ -35,8 +35,8 @@ description: 在主力机安装 HiveLAN，接入和管理其他电脑，在 Orca
 
 1. 查 `orca host list --json` 和 `orca environment list --json`，记下同名 SSH 行的编号。只凭名称不能认定目标。
 2. 读 `orca skills get orca-computer-use`，在本机依次查 `orca computer permissions --json`、`orca computer capabilities --json`、`orca computer list-apps --json`。缺权限时只提缺的一项。“要让我帮你填，请在系统设置里为 Orca Computer Use 打开‘辅助功能’。”按需换成“屏幕录制”。首次信任由本人确认。
-3. 只操作本机 Orca 设置 → SSH。用 `orca computer get-app-state --environment local --app Orca --no-screenshot --json` 看控件，用 click 或 set-value，每次操作后重读。已有候选或重试先只读核对编辑页。重名难辨或资料不符就停，不覆盖。确认没有才点“添加主机”（Add host）。
-4. 界面文字随系统语言变，对用户只说他看到的那种，下文括号里是英文界面的名称。按下表自动填写。若权限被拒或操作失败，先查是否已保存，再引导手填。已有目标请本人在编辑页核对，新目标才说“请打开 Orca 设置，点 SSH，再点‘添加主机’。”仅手填时逐格给出登录成功时返回的实际值，每项单独可复制。
+3. 只操作本机 Orca 设置 → 远程主机（Remote hosts）里的“SSH 主机”（SSH Hosts）那一块，不碰同页的 Orca 服务器。用 `orca computer get-app-state --environment local --app Orca --no-screenshot --json` 看控件，用 click 或 set-value，每次操作后重读。已有候选或重试先只读核对编辑页。重名难辨或资料不符就停，不覆盖。确认没有才点“添加主机”（Add host）。
+4. 界面文字随系统语言变，对用户只说他看到的那种，下文括号里是英文界面的名称。按下表自动填写。若权限被拒或操作失败，先查是否已保存，再引导手填。已有目标请本人在编辑页核对，新目标才说“请打开 Orca 设置，点左边的‘远程主机’，在‘SSH 主机’那一块点‘添加主机’。”仅手填时逐格给出登录成功时返回的实际值，每项单独可复制。
 
 | 界面上的格子 | 给用户的提示 |
 |---|---|
