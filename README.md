@@ -195,6 +195,13 @@ Codex 要替你在 Orca 里填好工蜂的连接资料，为此需要一项系�
 </details>
 
 <details>
+<summary><b>找不到「main-蜂王」了怎么办？</b></summary>
+
+标签关掉了也没关系。Orca 左边的「项目」里有两行「蜂群练习」，点下面那一行，会打开一个新的 Codex 聊天。直接说想让工蜂做什么，它会接着派活。
+
+</details>
+
+<details>
 <summary><b>怎么移除一台 Mac？</b></summary>
 
 等任务结束后，对 Codex 说「请移除工蜂 a」，把 a 换成实际名称。项目文件会保留。「远程登录」不会自动关，那台 Mac 的 Codex 登录会留着，Tailscale 里的设备记录也要自己删，见[详细步骤](hive/README.md#接入后另一台-mac-会开放什么)。

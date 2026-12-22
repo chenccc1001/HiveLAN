@@ -177,3 +177,19 @@ ready || fail "工蜂没有自己连回来"
 orca agent send "orca_session_id:$sid" '请工蜂 a 再看一眼练习文件夹。' --environment local --json >/dev/null || fail "main-蜂王 收不到新的话"
 heard '工蜂 a 又找到了〈示例卡-[A-Za-z0-9]{6}〉' 5-第二天
 cut -c1-300 "$out/model.log"
+
+step "不小心关掉 main-蜂王，点左边那一项，在新聊天里接着派活"
+open "$app"; sleep 1
+osascript -e 'tell application "System Events" to keystroke "w" using command down' || fail "按 ⌘W"
+sleep 2
+shown() { grep -q "$1" <<<"$(ui eval 'document.body.innerText')"; }
+if shown 又找到了; then fail "没关掉 main-蜂王"; fi
+# 名字里的数字和点不算，和 orca-ui.mjs 一样只比文字
+name=${Q##*/}
+press_soon "${name//[0-9.]/}" '[data-worktree-title-inline-rename]'
+for ((i=0; i<20; i++)); do ! shown '开始与 Codex 聊天' || break; sleep 1; done
+ui eval 'document.querySelector("textarea, [contenteditable=true]").focus()'
+printf %s '请工蜂 a 看一眼练习文件夹。' | pbcopy; : >"$out/model.log"
+osascript -e 'tell application "System Events" to keystroke "v" using command down' -e 'delay 1' -e 'tell application "System Events" to key code 36' || fail "发不出去"
+heard '工蜂 a 找到了〈示例卡-[A-Za-z0-9]{6}〉' 6-新聊天
+grep -q "'main-蜂王'" <<<"$(orca agent list --environment local --json | field '[a["title"] for a in r["agents"]]')" || fail "新聊天没改名"

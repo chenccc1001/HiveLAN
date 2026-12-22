@@ -41,7 +41,7 @@
 
 两端练习都用普通文件夹，不用 Git 项目。没装开发工具的 Mac 会弹出“命令行开发者工具”窗口，本人问起就请本人点“安装”，不用等它装完，不影响练习。两端文件不自动同步。两台真 Mac 的全流程尚未实测。
 
-Mac 上 `orca` 优先用本会话的 `"$ORCA_CLI_COMMAND"`，未设置才用 `command -v orca` 查找。用完整路径，每条命令带入已核实的值。先读 `orca skills get orchestration` 和 `orca skills get orchestration --reference placement-and-remote`。
+Mac 上 `orca` 优先用本会话的 `"$ORCA_CLI_COMMAND"`，未设置才用 `command -v orca` 查找。用完整路径，每条命令带入已核实的值。先读 `orca skills get orchestration` 和 `orca skills get orchestration --reference placement-and-remote`。本人自己在这个文件夹里新开的聊天，先用 `orca chat rename --name 'main-蜂王' --json` 改好名字，和原来的一样。
 
 1. 在蜂王当前目录把 `.hive-orca-a.txt` 当纯文本读。四行依次是 SSH 行编号 H、环境编号 E、工蜂练习目录 W 和示例卡名。每次派活前都重读，工蜂重新接回来以后这些会变。
 2. 查 `orca host list --json` 和 `orca environment list --json`。确认 H 是目标唯一的 SSH 行，`orcadDeployment.sshTargetId` 等于 H 的唯一托管环境正是 E。两份列表里的“工蜂 a”是同一台电脑，不用问本人选哪个。`orca status --environment "$E" --json` 的 `result.runtime.reachable` 须为真，不是真就先别派，说“工蜂 a 那台 Mac 连不上。请看看它是不是睡着了、断网了，或者重启后停在登录画面。好了告诉我。”`orca repo list --environment "$E" --json` 里要有路径等于 W 的那一条。记录缺了，或者哪一项对不上，就先别派。`~/.local/bin/hive list` 里也没有这台，就是还没接过，问“还没有接过工蜂 a。要现在接吗？”有这台，就说“工蜂 a 的连接资料对不上，我先检查一下。”读 `~/.agents/skills/hive/SKILL.md`，照“在 Orca 连上工蜂”和“准备派活”补齐，然后接着做本人刚才要的事，不用请本人再说一遍。

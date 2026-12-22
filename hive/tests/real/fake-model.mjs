@@ -44,7 +44,8 @@ function queen(items) {
     if (!card || !users.at(-1).includes(card)) return say(`回报里没有卡片名。交接记录是 ${JSON.stringify(record)}`);
     return say(asked === 1 ? `工蜂 a 找到了〈${card}〉，第一次派活成功。以后就在这里说想做什么。` : `工蜂 a 又找到了〈${card}〉。`);
   }
-  if (!done.length) return exec(['cat 入门指引.md', 'cat .hive-orca-a.txt', 'printenv ORCA_CLI_COMMAND || command -v orca']);
+  if (!done.length) return exec(['cat 入门指引.md', 'cat .hive-orca-a.txt', 'printenv ORCA_CLI_COMMAND || command -v orca',
+    ...(users.some(text => text.includes('只读练习')) ? [] : [`"$ORCA_CLI_COMMAND" chat rename --name main-蜂王 --json`])]);
   const orca = at('printenv ORCA_CLI_COMMAND')?.output.trim();
   if (!orca || !folder) return say(`缺资料，停。${JSON.stringify(done).slice(0, 600)}`);
   if (!at('host list')) {
