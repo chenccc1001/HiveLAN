@@ -179,7 +179,7 @@ MOCK
     contains "$r/front" "等另一台电脑"
     contains "$r/front" "远程登录"
     contains "$r/front" "正在主力机上准备 Codex"
-    contains "$r/front" "正在把 Codex 传给工蜂 $name，0%"
+    contains "$r/front" "正在把 Codex 传给工蜂 ${name}，0%"
     contains "$r/front" "文件已传完，正在检查"
     contains "$r/front" "正在把 Orca 需要的文件 传给工蜂 $name"
     absent "$r/front" "$LAB"

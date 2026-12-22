@@ -6,6 +6,11 @@ root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
 source "$root/lib/common.sh" || exit 1
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
+# 中文环境下，系统自带的 Bash 会把紧跟变量名的全角字符也当成名字，必须写成 ${name}。
+if LC_ALL=C grep -nE '\$[A-Za-z_][A-Za-z_0-9]*[^[:print:][:space:]]' "$root"/bin/hive "$root"/*.sh \
+    "$root"/{lib,build,tests}/*.sh "$root"/../scripts/*.sh; then
+    fail "变量名后面直接跟了中文或全角符号"
+fi
 export HOME="$tmp/queen home"
 unset HIVE_HOME HIVE_SSH_SHIM
 [ "$(hive_home)" = "$HOME/.hive" ] || fail "默认目录"

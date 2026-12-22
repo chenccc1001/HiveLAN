@@ -189,7 +189,7 @@ reject 邀请不完整 "${args[@]}" --unknown
 OS=Linux reject Mac "${args[@]}"
 ARCH=other reject 芯片 "${args[@]}"
 for old in 10.15.7 12.7.6 13 13.4.1; do
-    MACOS=$old reject "系统是 $old，太旧了" "${args[@]}"
+    MACOS=$old reject "系统是 ${old}，太旧了" "${args[@]}"
     if grep -Eq '^(sudo|curl)' "$log"; then fail '系统太旧时不应要密码或下载'; fi
 done
 MACOS='' reject '读不到这台 Mac 的系统版本' "${args[@]}"
