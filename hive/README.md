@@ -135,7 +135,7 @@ Codex 要替你在 Orca 里填好工蜂的连接资料，为此需要一项系�
 <details>
 <summary>Codex 请你手动填 Orca 的 SSH 设置</summary>
 
-自动填写没成功时才会出现。打开 Orca 设置，点左边的「远程主机」（Remote hosts），在「SSH 主机」（SSH Hosts）那一块点「添加主机」。Codex 会把每一格要填的内容单独发给你，逐格复制。界面是英文的话，按括号里的名称找。
+自动填写没成功时才会出现。打开 Orca 设置，点左边的「远程主机」（Remote hosts），往下找到「SSH 远程主机」（SSH hosts），点「添加主机」。上面那个「添加服务器」不用点。Codex 会把每一格要填的内容单独发给你，逐格复制。界面是英文的话，按括号里的名称找。
 
 | 格子 | 填什么 |
 |---|---|
@@ -180,7 +180,7 @@ Codex 要替你在 Orca 里填好工蜂的连接资料，为此需要一项系�
 
 1. 等工蜂手上的任务结束。
 2. 在主力电脑对 Codex 说「请移除工蜂 a」，把 a 换成实际名称。Codex 会从那台 Mac 的登录名单里删掉主力电脑的钥匙，清除那里的 HiveLAN 设置。项目文件会保留。
-3. Orca 和 Tailscale 里的设备记录要自己删：Tailscale 的在 [Tailscale 设备页](https://login.tailscale.com/admin/machines)，Orca 的在「Orca 设置 → 远程主机」的「SSH 主机」里。
+3. Orca 和 Tailscale 里的设备记录要自己删：Tailscale 的在 [Tailscale 设备页](https://login.tailscale.com/admin/machines)，Orca 的在「Orca 设置 → 远程主机 → SSH 远程主机」里。
 4. 移除不会关掉「远程登录」，也不会卸载 Tailscale。不再需要的话，到那台 Mac 的「系统设置 → 通用 → 共享」自己关掉「远程登录」。
 5. 那台 Mac 上的 Codex 登录也会留着。电脑要转给别人的话，先在「系统设置 → 通用 → 传输或还原」里抹掉所有内容和设置。
 

@@ -81,7 +81,7 @@ def words(pattern):
     return dict(flat(json.load(open(files[0], encoding='utf-8')))) if files else {}
 english, chinese = words('en-*.json'), words('zh-*.json')
 labels = [('远程主机', 'Remote hosts', '.settings.pages.remoteHosts'),
-          ('SSH 主机', 'SSH Hosts', '.useSettingsNavigationMetadata'),
+          ('SSH 远程主机', 'SSH hosts', '.settings.Settings.'),
           ('添加主机', 'Add host', '.settings.Ssh'), ('标签', 'Label', '.settings.SshTargetForm'),
           ('主机或别名', 'Host or alias', '.settings.SshTargetForm'),
           ('身份文件', 'Identity file', '.settings.SshTargetForm'),
