@@ -84,7 +84,7 @@ mkdir bin && cat >bin/osascript <<'SH' && cat >bin/pbcopy <<'SH2' || exit 1
 #!/bin/bash
 button="${@: -2:1}" text="${@: -1}"
 printf '%s｜%s\n' "$button" "$(cat clip 2>/dev/null)" >>steps
-[ "$button" != 贴好了 ] || [ "$(tail -1 <<<"$text")" = "$(cat clip)" ] || echo 窗口里写的和剪贴板不同 >>steps
+[ "$button" != 贴好了 ] || grep -Fxq "$(cat clip)" <<<"$text" || echo 窗口里写的和剪贴板不同 >>steps
 [ "$(grep -c . steps)" != "${CANCEL:-}" ]
 SH
 #!/bin/bash

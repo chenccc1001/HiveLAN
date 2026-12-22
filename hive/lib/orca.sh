@@ -71,7 +71,7 @@ cmd_fill() (
 
 表格打开后，点这里的“打开了”。这个小窗口一直在最上面，挡住了就拖到旁边。'
     _fill_paste '标签（Label）' "工蜂 $1"
-    _fill_paste '主机或别名（Host or alias）' "$USER@$HOST"
+    _fill_paste '主机或别名（Host or alias）' "$USER@$HOST" '点到别处后，@ 前面的会自己挪到“用户名”那一格，不用管。'
     _fill_paste '身份文件（Identity file）' "$(hive_home)/keys/queen_ed25519"
     printf -v text '点表格下面的“添加主机”（Add host）保存。再找到“工蜂 %s”那一行，点“连接”（Connect）。' "$1"
     _fill_step 连接了 "$text"
@@ -79,9 +79,10 @@ cmd_fill() (
 )
 
 _fill_paste() {
-    local text
+    local text note=${3:-}
+    [ -z "$note" ] || note=$'\n\n'$note
     hive_copy "$2" || die "没能复制连接资料，请重试。"
-    printf -v text '点表格里的“%s”那一格，按 ⌘V 粘贴。格子里应该出现：\n\n%s' "$1" "$2"
+    printf -v text '点表格里的“%s”那一格，按 ⌘V 粘贴。格子里应该出现：\n\n%s%s' "$1" "$2" "$note"
     _fill_step 贴好了 "$text"
 }
 

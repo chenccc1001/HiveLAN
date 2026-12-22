@@ -117,7 +117,7 @@ Seeing a different message? See the [setup guide (Chinese)](hive/README.md#另�
 
 ### 3. Watch the first task start
 
-Back on your main Mac, confirm Orca's permissions and the first connection when prompted. Codex opens a new chat called「main-蜂王」and starts a practice task automatically: the worker looks at a practice folder and reports the filenames inside.
+Go back to your main Mac. The first time, Codex asks you to turn on one permission in System Settings; do that, then tell it you're done. It opens a new chat called「main-蜂王」and starts a practice task automatically: the worker looks at a practice folder and reports the filenames inside.
 
 **You're on track when you see「第一次派活成功」(First task done).**
 

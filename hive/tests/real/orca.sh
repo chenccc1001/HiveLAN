@@ -29,7 +29,7 @@ press_soon() {
 
 # 像用户那样双击打开。直接运行里面的程序会沿用自动检查的权限，看不到真实的样子。
 open_orca() { open "$app" --args --remote-debugging-port=9222 '--remote-allow-origins=*' || fail "打不开 Orca"; }
-quit_orca() { pkill -x Orca; while pgrep -x Orca >/dev/null; do sleep 1; done; }
+quit_orca() { pkill -U "$UID" -x Orca; while pgrep -U "$UID" -x Orca >/dev/null; do sleep 1; done; }
 # 等 Orca 在工蜂上准备好，最多两分钟。
 ready() {
     for ((i=0; i<60; i++)); do
