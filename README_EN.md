@@ -134,7 +134,9 @@ This only appears if the other Mac isn't signed in to Codex yet.
 <details>
 <summary>Codex asks you to give Orca Computer Use a permission</summary>
 
-Codex needs it to fill in the worker's connection details in Orca for you. Open System Settings → Privacy & Security, go to the item Codex names (Accessibility, or Screen & System Audio Recording — called Screen Recording on older macOS), and turn it on for Orca Computer Use. If you'd rather not, Codex will walk you through filling them in by hand.
+Codex needs it to fill in the worker's connection details in Orca for you. System Settings opens at the Accessibility page by itself. Turn on the switch next to Orca Computer Use, not the plain Orca above it. If it asks for a password, use this Mac's login password. Then go back to the chat and say it's done.
+
+If you'd rather not, tell Codex you want to fill them in yourself. A small window will guide you through it step by step.
 
 </details>
 

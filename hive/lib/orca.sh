@@ -4,7 +4,7 @@ orca_app() {
     local app=/Applications/Orca.app
     [ -d "$app" ] || app="$HOME/Applications/Orca.app"
     [ -d "$app" ] || {
-        warn '请把 Orca 拖到主力机的“应用程序”里，保留原名，从那里打开后在本机聊天里继续。'
+        warn '请把 Orca 拖到主力电脑的“应用程序”里，保留原名，从那里打开后在本机聊天里继续。'
         return 1
     }
     printf '%s\n' "$app"
@@ -61,6 +61,34 @@ orca_hint() (
     worker_conf "$1"
     printf '名称：工蜂 %s\n电脑地址：%s@%s\n钥匙文件位置：%s/keys/queen_ed25519\n' "$1" "$USER" "$HOST" "$(hive_home)"
 )
+
+# 手填时 Orca 的表格会盖住聊天。每一步都写在浮在最上面的小窗口里，要贴的内容先替用户复制好。
+cmd_fill() (
+    [ "$#" = 1 ] || die "请告诉我要填哪台工蜂。"
+    local HOST USER text
+    worker_conf "$1"
+    _fill_step 打开了 '点 Orca 左下角的齿轮，再点“设置”。点左边的“远程主机”（Remote hosts），往下找到“SSH 远程主机”（SSH hosts），点“添加主机”（Add host）。上面那个“添加服务器”不用点。
+
+表格打开后，点这里的“打开了”。这个小窗口一直在最上面，挡住了就拖到旁边。'
+    _fill_paste '标签（Label）' "工蜂 $1"
+    _fill_paste '主机或别名（Host or alias）' "$USER@$HOST"
+    _fill_paste '身份文件（Identity file）' "$(hive_home)/keys/queen_ed25519"
+    printf -v text '点表格下面的“添加主机”（Add host）保存。再找到“工蜂 %s”那一行，点“连接”（Connect）。' "$1"
+    _fill_step 连接了 "$text"
+    say "工蜂 $1 的连接资料填完了。"
+)
+
+_fill_paste() {
+    local text
+    hive_copy "$2" || die "没能复制连接资料，请重试。"
+    printf -v text '点表格里的“%s”那一格，按 ⌘V 粘贴。格子里应该出现：\n\n%s' "$1" "$2"
+    _fill_step 贴好了 "$text"
+}
+
+_fill_step() {
+    osascript -e 'on run argv' -e 'display dialog (item 2 of argv) with title "填 Orca 的表格" buttons {"取消", item 1 of argv} default button 2 cancel button 1' \
+        -e 'end run' "$@" >/dev/null 2>&1 || die "已停止填写。想接着填，请告诉我‘继续填’。"
+}
 
 # 练习目录分属两台电脑。保存蜂王路径，便于换会话重试或新增工蜂。
 cmd_practice() (

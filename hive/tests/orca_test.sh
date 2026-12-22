@@ -79,6 +79,28 @@ printf '名称：工蜂 a\n电脑地址：worker-a@100.x.y.z\n钥匙文件位置
 orca_hint a >out && cmp expected out || fail "连接三项"
 echo "通过：两种架构、清单校验、重复安装、损坏缓存和连接提示"
 
+# 手填的小窗口。替身记下每一步的按钮、当时剪贴板里的内容和窗口里的文字。
+mkdir bin && cat >bin/osascript <<'SH' && cat >bin/pbcopy <<'SH2' || exit 1
+#!/bin/bash
+button="${@: -2:1}" text="${@: -1}"
+printf '%s｜%s\n' "$button" "$(cat clip 2>/dev/null)" >>steps
+[ "$button" != 贴好了 ] || [ "$(tail -1 <<<"$text")" = "$(cat clip)" ] || echo 窗口里写的和剪贴板不同 >>steps
+[ "$(grep -c . steps)" != "${CANCEL:-}" ]
+SH
+#!/bin/bash
+cat >clip
+SH2
+printf '#!/bin/bash\ncat clip\n' >bin/pbpaste
+chmod +x bin/* || exit 1
+fill() { rm -f steps clip; PATH="$tmp/bin:$PATH" "$root/bin/hive" fill "$@"; }
+printf '%s\n' '打开了｜' '贴好了｜工蜂 a' '贴好了｜worker-a@100.x.y.z' "贴好了｜$HIVE_HOME/keys/queen_ed25519" \
+    "连接了｜$HIVE_HOME/keys/queen_ed25519" >expected
+fill a >out && cmp expected steps && contains out '工蜂 a 的连接资料填完了' || fail "手填的步骤"
+if CANCEL=3 fill a >out 2>err; then fail "取消后还往下走"; fi
+[ "$(grep -c . steps)" = 3 ] && [ ! -s out ] && contains err '继续填' || fail "取消手填"
+if fill 2>/dev/null || fill 没有 2>/dev/null; then fail "接受错误的工蜂名"; fi
+echo "通过：手填的五步按顺序来，要贴的已经复制好，取消就停"
+
 # 每次独立进程调用，重试和新增共用蜂王目录。
 mkdir -p "$HOME" || exit 1
 cp "$root/MAIN.md" "$HIVE_HOME/" && cp "$HIVE_HOME/workers/"{a,b}.conf || exit 1
@@ -135,7 +157,7 @@ practice b ssh-b env-b >again && cmp out again || fail "旧记录无法复用"
 echo "通过：两台工蜂各有一张空卡，名字只记在蜂王，重试和升级不改旧目录"
 
 grep -Fq '.hive-orca-a.txt' "$root/MAIN.md" && grep -Fq 'orcadDeployment.sshTargetId' "$root/MAIN.md" || fail "教程未核对记录"
-grep -q '自动或手填.*关闭编辑页.*未连接且不在连接中时点该行“连接”' "$root/SKILL.md" || fail "复用漏了连接"
+grep -q '关闭编辑页。该行未连接且不在连接中时点“连接”' "$root/SKILL.md" || fail "复用漏了连接"
 for field in '标签（Label）.*名称' '主机或别名（Host or alias）.*电脑地址' '身份文件（Identity file）.*钥匙文件'; do
     grep -q "^| $field" "$root/SKILL.md" && grep -q "^| $field\|^| ${field%%.*} |" "$root/README.md" || fail "手填漏项 $field"
 done

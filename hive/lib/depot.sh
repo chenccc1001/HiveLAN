@@ -8,7 +8,7 @@ asset() {
     case $1 in
         codex-arm64) cpu=arm64 target=aarch64-apple-darwin n=146070789 sha=0877c27c872a62c2eddf45f7d55653fea678608c65bf58393450a11d54eaf93f ;;
         codex-x86_64) cpu=x64 target=x86_64-apple-darwin n=157476698 sha=435e2cfd63a5e50002163291f85cc0652fd6891bede8051c634fabd685caf02a ;;
-        node-arm64|node-x86_64) label="Orca 需要的文件"; orca_node_asset "${1#node-}" || return 1 ;;
+        node-arm64|node-x86_64) label="Orca 组件"; orca_node_asset "${1#node-}" || return 1 ;;
         *) return 1 ;;
     esac
     if [ "$node_sha" = - ]; then
@@ -45,7 +45,7 @@ depot_get() (
     local -a sources parts
     asset "$2" || return 1
     file=${part%.part}
-    mkdir -p "${file%/*}" && hive_lock "$file.lock" || die "主力机正在准备这份文件，请稍后再试。"
+    mkdir -p "${file%/*}" && hive_lock "$file.lock" || die "主力电脑正在准备这份文件，请稍后再试。"
     hive_on_exit _depot_cleanup "$file"
     for candidate in "$file" "$part" "$file".*.part; do
         if [ -f "$candidate" ] && hash=$(shasum -a 256 <"$candidate") && [ "${hash%% *}" = "$sha" ]; then
@@ -67,7 +67,7 @@ depot_get() (
         url=${sources[index]}
         part=${parts[index]}
         for ((try=1; try<=2; try++)); do
-            progress "$1" "正在主力机上准备 ${label}。"
+            progress "$1" "正在下载工蜂要用的 ${label}。"
             curl -qfsSL --proto '=https' --http1.1 --connect-timeout 15 --speed-time 20 --speed-limit 1024 \
                 -C - -D "$file.headers" -o "$part" "$url" 2>>"$(hive_home)/download.log" &
             pid=$!
@@ -78,7 +78,7 @@ depot_get() (
                 if [ "$total" = 0 ] && [ -f "$file.headers" ]; then
                     total=$(awk 'tolower($1)=="content-length:"{n=$2} tolower($1)=="content-range:"{sub(/^.*\//,"",$3); n=$3} END{print n+0}' "$file.headers")
                 fi
-                [[ $total =~ ^[1-9][0-9]{0,10}$ ]] && (( size <= total )) && progress "$1" "正在主力机上准备 ${label}" "$((size*100/total))"
+                [[ $total =~ ^[1-9][0-9]{0,10}$ ]] && (( size <= total )) && progress "$1" "正在下载工蜂要用的 ${label}" "$((size*100/total))"
             done
             wait "$pid"; rc=$?
             [ -f "$part" ] || continue
@@ -94,7 +94,7 @@ depot_get() (
             fi
         done
     done
-    die "主力机没能准备好 ${label}，请稍后重试。"
+    die "没能下载好工蜂要用的 ${label}，请检查主力电脑的网络后重试。"
 )
 
 push_asset() (

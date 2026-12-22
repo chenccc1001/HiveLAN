@@ -1,5 +1,5 @@
 #!/bin/bash
-# 在 GitHub 的一次性 Mac 上，用真的软件把整个流程走一遍：安装主力机，发邀请，在“另一台电脑”
+# 在 GitHub 的一次性 Mac 上，用真的软件把整个流程走一遍：安装主力电脑，发邀请，在“另一台电脑”
 # 的终端里粘贴，加入网络，传 Codex，接到 Orca，打开 main-蜂王 派一次活，两边重启后再派一次，最后移除工蜂。
 # “另一台电脑”是同一台 Mac 上的新账号。没有 Tailscale 账号，用自己开的控制服务器代替官方的；
 # 没有 ChatGPT 账号，用 fake-model.mjs 代替模型。其余都是真的。
@@ -91,7 +91,7 @@ paste_invite() {
     sed -E "s/$prefix-auth-[a-z0-9]+/（钥匙）/g" "$log" | sed -n '/^正在准备连接/,/^结果/p'
 }
 
-step "准备主力机：替掉要 Tailscale 账号的一处，装最新版 Orca"
+step "准备主力电脑：替掉要 Tailscale 账号的一处，装最新版 Orca"
 cat >"$out/bin/curl" <<SH
 #!/bin/bash
 case \${!#} in
@@ -102,7 +102,7 @@ case \${!#} in
     *) exec /usr/bin/curl "\$@" ;;
 esac
 SH
-# 主力机的 Tailscale 用同一套真程序，另开一个不建虚拟网卡的后台。
+# 主力电脑的 Tailscale 用同一套真程序，另开一个不建虚拟网卡的后台。
 printf '#!/bin/bash\nexec "%s/ts/tailscale" --socket="%s/queen.sock" "$@"\n' "$out" "$out" >"$out/bin/tailscale"
 chmod +x "$out/bin/"*
 chip=arm64 go=arm64 hs_sha=7348ad39eabc943dad14b78d268bd43c2189aae34756ee60e5f09ce36b54c4d3
@@ -113,7 +113,7 @@ get -o "$out/orca.dmg" "https://github.com/stablyai/orca/releases/latest/downloa
 export ORCA_CLI_COMMAND="$app/Contents/Resources/bin/orca"
 echo "Orca $(defaults read "$app/Contents/Info" CFBundleShortVersionString)"
 
-step "自己开一个 Tailscale 控制服务器，主力机先入网"
+step "自己开一个 Tailscale 控制服务器，主力电脑先入网"
 hs="$out/hs"
 get -o "$hs/headscale" "https://github.com/juanfont/headscale/releases/download/v0.29.8/headscale_0.29.8_darwin_$go" &&
     [ "$(digest "$hs/headscale")" = "$hs_sha" ] && chmod +x "$hs/headscale" || fail "下载控制服务器"
@@ -142,9 +142,9 @@ get "https://github.com/$GITHUB_REPOSITORY/releases/download/tailscale-$ts/tails
 "$out/ts/tailscaled" --tun=userspace-networking --socket="$out/queen.sock" --state="$out/queen.state" --port=0 >"$out/queen.log" 2>&1 &
 sleep 3
 "$out/bin/tailscale" up --login-server=http://127.0.0.1:8080 --auth-key="file:$hs/queen-key" --hostname=queen --timeout=60s ||
-    fail "主力机没能入网"
+    fail "主力电脑没能入网"
 
-step "和发布时一样打包，安装主力机"
+step "和发布时一样打包，安装主力电脑"
 (cd "$repo" && printf '%s\n' "$GITHUB_REPOSITORY" "$GITHUB_SHA" >hive/SOURCE &&
     tar -czf "$out/pkg.tgz" -T hive/build/runtime-files.txt hive/SOURCE) && tar -xzf "$out/pkg.tgz" -C "$out/pkg" || fail "打包"
 # 装的时候要看到 Tailscale 应用，装完就拿走，后面只用命令。
@@ -189,7 +189,7 @@ sudo install -m 755 "$out/tailscale-worker" /usr/local/bin/tailscale || exit 1
 paste_invite join2 "$out/line2"
 [ "$rc" = 0 ] && nc -z 127.0.0.1 22 || fail "没能加入，实际 $rc"
 
-step "主力机接入"
+step "主力电脑接入"
 "$hive" add a || fail "接入"
 "$hive" list | tee "$out/list" && contains "$out/list" '在线'
 
@@ -214,5 +214,5 @@ source "$here/orca.sh"
 step "移除工蜂，那边恢复原样"
 "$hive" remove a || fail "移除"
 if sudo ls -d "$bee_home/.hive" "$bee_home/.local/bin/codex" "$bee_home/.zprofile" 2>/dev/null; then fail "还留着 HiveLAN 的东西"; fi
-if sudo grep -q hive-queen "$bee_home/.ssh/authorized_keys"; then fail "登录名单里还有主力机"; fi
+if sudo grep -q hive-queen "$bee_home/.ssh/authorized_keys"; then fail "登录名单里还有主力电脑"; fi
 printf '\n全部通过，共 %s 秒\n' "$SECONDS"

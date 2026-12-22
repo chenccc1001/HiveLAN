@@ -137,8 +137,7 @@ HIVE_TS_VERSION=1.2.4 hive init || fail "更新发布参数"
 cmp "$tmp/queen" "$path" || fail "意外更换钥匙"
 [ ! -e "$HIVE_HOME/keys/swarm_ed25519" ] && [ ! -e "$HIVE_HOME/keys/swarm_ed25519.pub" ] || fail "生成了蜂群钥匙"
 [ ! -e "$HOME/.ssh" ] || fail "蜂王不应开放 SSH"
-hive list >"$tmp/list" && contains "$tmp/list" '还没有工蜂' || fail "空列表"
-contains "$tmp/list" '再接入一台电脑'
+hive list >"$tmp/list" && contains "$tmp/list" '还没有接入其他电脑' || fail "空列表"
 absent "$tmp/list" 'hive invite'
 if hive token 'bad input' >"$tmp/log" 2>&1; then fail "错误格式通过"; fi
 contains "$tmp/log" '重新授权'

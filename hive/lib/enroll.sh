@@ -21,11 +21,11 @@ _enroll_key() {
 }
 
 cmd_init() (
-    [ "$#" -eq 0 ] || die "准备主力机时不需要其他信息。"
+    [ "$#" -eq 0 ] || die "准备主力电脑时不需要其他信息。"
     umask 077
     local home tmp raw=${HIVE_RAW_BASE:-} release=${HIVE_RELEASE_BASE:-} version=${HIVE_TS_VERSION:-}
     home=$(hive_home)
-    [ ! -f "$home/role" ] || die '这里已经是工蜂，请回主力机说“继续设置”。'
+    [ ! -f "$home/role" ] || die '这里已经是工蜂，请回主力电脑说“继续设置”。'
     mkdir -p "$home" && chmod 700 "$home" &&
         mkdir -p "$home/keys" "$home/secrets" "$home/workers" ||
         die "创建蜂王目录失败，请检查写入权限。"
@@ -43,7 +43,7 @@ cmd_init() (
             die "写入蜂王配置失败。"
     fi
     _enroll_ssh_config "$home/ssh_config" "" || die "生成蜂王连接配置失败。"
-    say "主力机已准备好。"
+    say "主力电脑已准备好。"
 )
 
 # curl 只从标准输入读凭据，禁用用户的 curlrc，避免调试日志泄露令牌。
@@ -65,7 +65,7 @@ _enroll_api() {
 
 _enroll_api_error() {
     case $1 in
-        41) die "主力机的钥匙无效或已过期，请重新授权。" ;;
+        41) die "主力电脑的钥匙无效或已过期，请重新授权。" ;;
         43) die "当前账号没有足够权限，请联系组网管理员。" ;;
         *) die "暂时连不上组网服务，请检查网络后重试。" ;;
     esac
@@ -86,7 +86,7 @@ cmd_token() (
         if [ -z "$token" ]; then
             if ! token=$(osascript -e 'text returned of (display dialog "请把刚生成的那串字符粘贴到这里，不要发到聊天里。" default answer "" with hidden answer)' 2>"$tmp/dialog"); then
                 grep -Eq '[(]-128[)]|^-128$' "$tmp/dialog" && die "已停止，原来的设置没有改动。"
-                die "弹窗没能打开，请在主力机上批准这次操作后重试。"
+                die "弹窗没能打开，请在主力电脑上批准这次操作后重试。"
             fi
         fi
     fi
@@ -97,8 +97,8 @@ cmd_token() (
         die "授权没有通过，请检查网络和刚粘贴的内容。原来的设置没有改动。"
     printf '%s\n' "$token" >"$tmp/token" && chmod 600 "$tmp/token" &&
         mv -f "$tmp/token" "$home/secrets/tailscale_api_token" ||
-        die "没能保存授权信息，请检查主力机能否保存文件。"
-    say "主力机准备好了。"
+        die "没能保存授权信息，请检查主力电脑能否保存文件。"
+    say "主力电脑准备好了。"
 )
 
 cmd_invite() (
@@ -149,14 +149,14 @@ _enroll_make_invite() (
     cdn="https://cdn.jsdelivr.net/gh/${repo%/*}@${repo##*/}/hive/join.sh"
     home=$(hive_home)
     token=$(cat "$home/secrets/tailscale_api_token" 2>/dev/null) ||
-        die "请先在主力机上完成授权。"
-    public=$(cat "$home/keys/queen_ed25519.pub") || die "读不到主力机的钥匙，请重新安装 HiveLAN。"
+        die "请先在主力电脑上完成授权。"
+    public=$(cat "$home/keys/queen_ed25519.pub") || die "读不到主力电脑的钥匙，请重新安装 HiveLAN。"
     response=$(mktemp "$home/secrets/invite.XXXXXXXX") || die "创建临时文件失败。"
     hive_on_exit rm -f "$response"
     body='{"capabilities":{"devices":{"create":{"reusable":false,"preauthorized":true,"ephemeral":false}}},"expirySeconds":3600}'
     _enroll_api "$token" tailnet/-/keys -X POST -H 'Content-Type: application/json' --data "$body" >"$response" ||
         _enroll_api_error "$?"
-    auth=$(json_get "$response" key) && [ -n "$auth" ] || die "没能收到邀请，请检查主力机的授权。"
+    auth=$(json_get "$response" key) && [ -n "$auth" ] || die "没能收到邀请，请检查主力电脑的授权。"
     printf '( echo "正在准备连接，请别关这个窗口……"; f=$(mktemp) || exit 1; trap %s EXIT; for u in %s %s %s; do if curl -qfsSL --proto "=https" --connect-timeout 10 --max-time 45 -o "$f" "$u" 2>/dev/null && h=$(shasum -a 256 <"$f") && [ "${h%%%% *}" = %s ]; then /bin/bash "$f" --name %s --queen-key %s --authkey %s --ts-version %s --release-base %s; exit $?; fi; done; echo "邀请没下载好，请再粘贴一次。" >&2; exit 1 )\n' \
         "$(shell_quote 'rm -f "$f"')" "$(shell_quote "$cdn")" "$(shell_quote "https://gh-proxy.com/$raw/hive/join.sh")" \
         "$(shell_quote "$raw/hive/join.sh")" "$HIVE_JOIN_SHA256" "$1" "$(shell_quote "$public")" \
@@ -535,7 +535,7 @@ _enroll_list() {
         _enroll_show "$1" "${name%.conf}"
         found=1
     done
-    if [ "$found" = 0 ]; then say '还没有工蜂，请告诉我“再接入一台电脑”。'; fi
+    if [ "$found" = 0 ]; then say '还没有接入其他电脑。'; fi
 }
 
 cmd_list() {
@@ -565,11 +565,11 @@ cmd_remove() {
     home=$(hive_home)
     if ! _enroll_keys "$name" remove; then
         [ "$force" = yes ] ||
-            die "工蜂 $name" '离线或清理失败。本机记录已保留，如需只删本机记录，请告诉我“只在主力机移除' "$name"'”。'
+            die "工蜂 $name" '离线或清理失败。本机记录已保留，如需只删本机记录，请告诉我“只在主力电脑移除' "$name"'”。'
         warn "没能确认远程清理。$name 可能仍允许蜂王连接，请在这台电脑上清理连接设置，并从 Tailscale 中移除它。"
     fi
     rm -f "$home/workers/$name.conf" || die "删除本机工蜂记录失败。"
-    _enroll_ssh_config "$home/ssh_config" "" || die '更新蜂王连接配置失败，请告诉我“重新设置主力机”。'
+    _enroll_ssh_config "$home/ssh_config" "" || die '更新蜂王连接配置失败，请告诉我“重新设置主力电脑”。'
     say "已移除工蜂 ${name}。那台电脑上的练习文件夹和项目文件都还在。"
 }
 

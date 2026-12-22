@@ -35,7 +35,7 @@ verify_admin() {
 # 管理员权限可能在长时间等待后过期：先检查，过期就请用户再输一次密码。
 admin() {
     if ! run sudo -n true 2>/dev/null; then
-        say "请再输入一次这台 Mac 的登录密码并按回车。" >&3  # 3 号是终端输出，调用处可能把 1、2 丢弃
+        say "请再输入一次这台 Mac 的开机密码并按回车。" >&3  # 3 号是终端输出，调用处可能把 1、2 丢弃
         local tty=/dev/tty
         [[ -z $root ]] || tty=$root/confirm
         verify_admin <"$tty" || return 1
@@ -51,7 +51,7 @@ parse_args() {
     local seen=' '
     name='' queen_key='' authkey='' version='' base=''
     while (( $# )); do
-        [[ $# -ge 2 && $seen != *" $1 "* ]] || die "邀请不完整，请回蜂王重新复制整条邀请。"
+        [[ $# -ge 2 && $seen != *" $1 "* ]] || die "邀请不完整，请回主力电脑重新复制整条邀请。"
         seen="$seen$1 "
         case $1 in
             --name) name=$2 ;;
@@ -59,17 +59,17 @@ parse_args() {
             --authkey) authkey=$2 ;;
             --ts-version) version=$2 ;;
             --release-base) base=${2%/} ;;
-            *) die "邀请不完整，请回蜂王重新复制整条邀请。" ;;
+            *) die "邀请不完整，请回主力电脑重新复制整条邀请。" ;;
         esac
         shift 2
     done
     [[ $name =~ $name_re ]] || die "工蜂名请用 1 到 16 个小写字母、数字或短横线，不能以短横线开头。"
     if [[ ! $queen_key =~ $key_re ]] || ! printf '%s\n' "$queen_key" | ssh-keygen -lf - >/dev/null 2>&1; then
-        die "邀请不完整，请回蜂王重新复制整条邀请。"
+        die "邀请不完整，请回主力电脑重新复制整条邀请。"
     fi
-    [[ $authkey =~ $auth_re ]] || die "邀请不完整，请回蜂王重新复制整条邀请。"
-    [[ $version == 1.106.7 ]] || die "这条邀请已不适用，请回蜂王重新获取邀请。"
-    [[ $base =~ $url_re ]] || die "邀请不完整，请回蜂王重新复制整条邀请。"
+    [[ $authkey =~ $auth_re ]] || die "邀请不完整，请回主力电脑重新复制整条邀请。"
+    [[ $version == 1.106.7 ]] || die "这条邀请已不适用，请回主力电脑，请 Codex 换一条邀请。"
+    [[ $base =~ $url_re ]] || die "邀请不完整，请回主力电脑重新复制整条邀请。"
 }
 
 preflight() {
@@ -91,9 +91,9 @@ preflight() {
     hex=$(printf %s "$login" | od -An -v -tx1 | tr -d '[:space:]') || die "读不到这台电脑的账号名，请重新登录后再试。"
     hostname="hive-$name--$hex"
     [[ ! -e $home/.hive/config && ! -e $home/.hive/keys/queen_ed25519 ]] ||
-        die "这是蜂王，请到要加入的另一台电脑上粘贴邀请。"
+        die "这是主力电脑，请到另一台电脑上粘贴邀请。"
     [[ ! -e $root/Applications/Tailscale.app && ! -e $home/Applications/Tailscale.app ]] ||
-        die "这台电脑已装了 Tailscale，不能同时使用两种连接程序。请先回蜂王说明情况。"
+        die "这台电脑已装了 Tailscale，不能同时使用两种连接程序。请先回主力电脑，把这句话告诉 Codex。"
 }
 
 stop_timer() {
@@ -169,7 +169,7 @@ resume_tailscale() {
 install_tailscale() {
     local archive="tailscaled-$version-darwin-$arch.tar.gz" expected
     [[ ! -L $cli && ! -L ${cli}d ]] ||
-        die "这台电脑已有其他连接程序。为免覆盖，请先回蜂王说明情况。"
+        die "这台电脑已有其他连接程序。为免覆盖，请先回主力电脑，把这句话告诉 Codex。"
     resume_tailscale && return 0
     case $arch in
         arm64) expected=c36ff64c620c0c25c59ffdc64ced813e6f66127020772e215f73932768bc92f8 ;;
@@ -181,9 +181,9 @@ install_tailscale() {
     download "$archive" "$expected"
     stop_timer "$reporter"
     reporter=''
-    tar -xzf "$work/$archive" -C "$work" || die "连接程序打不开。请回蜂王说‘加入失败’。"
+    tar -xzf "$work/$archive" -C "$work" || die "连接程序打不开。请回主力电脑，对 Codex 说‘加入失败’。"
     [[ -f $work/tailscale && -f $work/tailscaled && ! -L $work/tailscale && ! -L $work/tailscaled ]] ||
-        die "连接程序打不开。请回蜂王说‘加入失败’。"
+        die "连接程序打不开。请回主力电脑，对 Codex 说‘加入失败’。"
     if ! admin mkdir -p "$root/usr/local/bin" ||
         ! admin install -m 755 "$work/tailscale" "$cli" ||
         ! admin "$work/tailscaled" install-system-daemon; then
@@ -205,7 +205,7 @@ check_network() {
     current=$(plutil -extract Self.HostName raw -o - "$work/status" 2>/dev/null) || return
     [[ -n $current ]] || return
     [[ $current == "$hostname" ]] ||
-        die "这台电脑已经用另一个名字加入了，请回蜂王核对。"
+        die "这台电脑已经用另一个名字加入了，请回主力电脑，把这句话告诉 Codex。"
     network=joined
 }
 
@@ -218,17 +218,17 @@ join_network() {
     done
     case $network in
         joined) return ;;
-        waiting) die "这台电脑还没加入。请回蜂王说‘加入失败’，我会帮你重新获取邀请。" ;;
+        waiting) die "这台电脑还没加入。请回主力电脑，对 Codex 说‘加入失败’，它会换一条邀请给你。" ;;
     esac
     # 邀请命令本身仍含钥匙。子进程只收到文件路径，钥匙通过管道传递，不落盘。
     printf '%s\n' "$authkey" | admin "$cli" up --auth-key=file:/dev/stdin --hostname="$hostname" --timeout=90s >/dev/null 2>&1 ||
-        die "这台电脑还没加入。请回蜂王说‘加入失败’，我会帮你重新获取邀请。"
+        die "这台电脑还没加入。请回主力电脑，对 Codex 说‘加入失败’，它会换一条邀请给你。"
     for ((i=0; i<15; i++)); do
         check_network
         [[ $network != joined ]] || return 0
         run sleep 1
     done
-    die "这台电脑还没加入。请回蜂王说‘加入失败’，我会帮你重新获取邀请。"
+    die "这台电脑还没加入。请回主力电脑，对 Codex 说‘加入失败’，它会换一条邀请给你。"
 }
 
 remote_on() {
@@ -255,25 +255,25 @@ enable_remote() {
 authorize() {
     local dir="$home/.ssh" file="$home/.ssh/authorized_keys" backup rc
     umask 077
-    [[ ! -L $dir && ! -L $file ]] || die "原有的登录设置有异常。为免改错，请先回蜂王说明情况。"
+    [[ ! -L $dir && ! -L $file ]] || die "原有的登录设置有异常。为免改错，请先回主力电脑，把这句话告诉 Codex。"
     if ! mkdir -p "$dir" || ! chmod 700 "$dir"; then
-        die "没能保存登录设置。请回蜂王说‘加入失败’。"
+        die "没能保存登录设置。请回主力电脑，对 Codex 说‘加入失败’。"
     fi
     if [[ -e $file ]]; then
-        [[ -f $file && -O $file ]] || die "原有的登录设置有异常。为免改错，请先回蜂王说明情况。"
-        chmod 600 "$file" || die "没能保存登录设置。请回蜂王说‘加入失败’。"
+        [[ -f $file && -O $file ]] || die "原有的登录设置有异常。为免改错，请先回主力电脑，把这句话告诉 Codex。"
+        chmod 600 "$file" || die "没能保存登录设置。请回主力电脑，对 Codex 说‘加入失败’。"
         grep -Fxq "$queen_key" "$file"
         rc=$?
         if (( rc == 0 )); then return; fi
-        (( rc == 1 )) || die "没能保存登录设置。请回蜂王说‘加入失败’。"
+        (( rc == 1 )) || die "没能保存登录设置。请回主力电脑，对 Codex 说‘加入失败’。"
         backup="$file.hive-bak-$(date +%Y%m%d-%H%M%S)"
         (set -C; cat "$file" >"$backup") || die "没能备份原有的登录设置，请检查剩余磁盘空间后再试。"
         if [[ -s $file && -n $(tail -c 1 "$file") ]]; then
-            printf '\n' >>"$file" || die "没能保存登录设置。请回蜂王说‘加入失败’。"
+            printf '\n' >>"$file" || die "没能保存登录设置。请回主力电脑，对 Codex 说‘加入失败’。"
         fi
     fi
     if ! printf '%s\n' "$queen_key" >>"$file" || ! chmod 600 "$file"; then
-        die "没能保存登录设置。请回蜂王说‘加入失败’。"
+        die "没能保存登录设置。请回主力电脑，对 Codex 说‘加入失败’。"
     fi
 }
 

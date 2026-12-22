@@ -74,7 +74,7 @@ printf 'hive-a/example\n%s\n' "$revision" >hive/SOURCE
 export ORCA_CLI_COMMAND="$HOME/cli & test/orca"
 mkdir -p "${ORCA_CLI_COMMAND%/*}" && cp /usr/bin/true "$ORCA_CLI_COMMAND" || fail "模拟入口"
 run_install >"$work/installed" || fail "首次安装"
-grep -Fxq '主力机已装好 HiveLAN，可以接入其他电脑了。' "$work/installed" || fail "安装收尾"
+grep -Fxq '主力电脑已装好 HiveLAN，可以接入其他电脑了。' "$work/installed" || fail "安装收尾"
 grep -Fq \~/.agents/skills/hive/SKILL.md "$src/README.md" || fail "缺少安装后指引"
 # 只替换发布信息，演练首源失败和坏归档，诊断不能混进聊天。
 mkdir -p "$work/pkg/hive" || exit 1
@@ -152,7 +152,7 @@ if command -v codex >/dev/null 2>&1; then
             [ "$result" = '{"matchedRules":[]}' ] || fail "误放行 $*"
         fi
     }
-    for sub in init token invite add login practice list status progress remove update; do
+    for sub in init token invite add login fill practice list status progress remove update; do
         check_policy miss hive "$sub"
         check_policy allow "$entry" "$sub"
     done

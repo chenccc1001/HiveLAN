@@ -12,7 +12,7 @@ agents_install() {
     if (orca_node_asset "$ARCH"); then
         push_asset "$1" "node-$ARCH" || return 1
     else
-        warn "没能提前准备 Orca 需要的文件，不影响接入。之后连接时 Orca 会自己准备，可能要多等一会儿。"
+        warn "没能提前准备 Orca 组件，不影响接入。之后连接时 Orca 会自己准备，可能要多等一会儿。"
     fi
 }
 
@@ -42,7 +42,7 @@ _login_request() {
 _login_confirm() {
     local button
     say '请打开 https://chatgpt.com/settings/security ，在“应用安全”打开“设备代码登录”。已打开就跳过这步。'
-    say '准备好后，在主力机点“获取验证码”。'
+    say '准备好后，在主力电脑点“获取验证码”。'
     button=$(osascript -e 'button returned of (display dialog "请先按聊天里的链接打开 ChatGPT 的“设备代码登录”。已打开就直接点“获取验证码”。" with title "登录工蜂 Codex" buttons {"取消", "获取验证码"} default button "获取验证码")' 2>/dev/null) ||
         die "弹窗没能打开。请在聊天里确认已打开开关。"
     [ "$button" = 获取验证码 ] || die "已暂停登录，没有发码。"

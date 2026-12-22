@@ -212,12 +212,12 @@ done
 reset_root
 mkdir -p "$r/home/.hive"
 touch "$r/home/.hive/config"
-reject 这是蜂王 "${args[@]}"
+reject 这是主力电脑 "${args[@]}"
 reset_root
 mkdir -p "$r/Applications/Tailscale.app"
 reject '已装了 Tailscale' "${args[@]}"
 if grep -q '^sudo' "$log"; then fail '有 App 时应提前退出'; fi
-echo '通过：参数、公钥、系统版本、架构、登录名长度、蜂王和官方 App 保护'
+echo '通过：参数、公钥、系统版本、架构、登录名长度、主力电脑和官方 App 保护'
 
 reset_root
 MIRROR=bad invoke "${args[@]}" || fail '镜像内容有误后未换源'

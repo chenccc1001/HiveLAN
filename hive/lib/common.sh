@@ -96,7 +96,7 @@ hive_unlock() {
 load_config() {
     local file
     file="$(hive_home)/config"
-    [ -f "$file" ] || die '请先告诉我“设置主力机”。'
+    [ -f "$file" ] || die '请先告诉我“设置主力电脑”。'
     # 本机生成的配置文件，仓库中没有固定路径。
     # shellcheck source=/dev/null
     source "$file" || die "读取蜂王配置失败，请检查 config。"

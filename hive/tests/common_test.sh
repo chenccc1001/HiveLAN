@@ -34,7 +34,7 @@ wait
 hive_unlock "$lock" && [ ! -d "$lock" ] || fail "释放锁"
 say "通过：并发回收旧锁、互斥和释放"
 if (load_config) 2>"$tmp/error"; then fail "没有配置也通过了"; fi
-grep -q '设置主力机' "$tmp/error" || fail "缺少初始化提示"
+grep -q '设置主力电脑' "$tmp/error" || fail "缺少初始化提示"
 printf 'HIVE_ROLE=queen\n' >"$HIVE_HOME/config" || exit 1
 load_config
 [ "$HIVE_ROLE" = queen ] || fail "读配置"
