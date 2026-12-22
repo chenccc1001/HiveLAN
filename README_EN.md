@@ -50,7 +50,7 @@ Codex on your main Mac is the **queen**. It hands out tasks and checks results. 
 ## Start
 
 > [!NOTE]
-> Beta: tested only in simulation, not yet on two real Macs. Codex speaks Chinese during setup; the steps below translate what you'll see.
+> Beta: the whole flow passes automated runs on temporary Macs, with stand-ins for the AI and the Tailscale account. Not yet tested on two real Macs. Codex speaks Chinese during setup; the steps below translate what you'll see.
 
 <p align="center">
   <picture>

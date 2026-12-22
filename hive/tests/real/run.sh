@@ -72,7 +72,12 @@ esac
 SH
 cat >"$out/bin/osascript" <<'SH'
 #!/bin/bash
-case $* in *复制邀请*) echo 复制邀请 ;; *) exit 1 ;; esac
+case $* in
+    *复制邀请*) echo 复制邀请 ;;
+    *复制并打开授权页*) echo 复制并打开授权页 ;;
+    *获取验证码*) echo 获取验证码 ;;
+    *) exit 1 ;;
+esac
 SH
 # 主力机的 Tailscale 用同一套真程序，另开一个不建虚拟网卡的后台。
 printf '#!/bin/bash\nexec "%s/ts/tailscale" --socket="%s/queen.sock" "$@"\n' "$out" "$out" >"$out/bin/tailscale"
@@ -161,9 +166,16 @@ paste_invite join2 "$out/line2"
 step "主力机接入"
 "$hive" add a || fail "接入"
 "$hive" list | tee "$out/list" && contains "$out/list" '在线'
-# 只有登录 ChatGPT 这一步没法真做，用假钥匙占位，好走完后面的步骤。
-on_bee "printf '%s-fake' $short | ~/.local/bin/codex login --with-api-key" >/dev/null 2>&1 || fail "工蜂的 Codex 不能用"
-"$hive" login a | tee "$out/hint" || fail "登录"
+
+step "登录：真的向 OpenAI 要一个验证码，网页上的授权用假钥匙代替"
+"$hive" login a >"$out/hint" 2>&1 &
+login=$!
+while kill -0 "$login" 2>/dev/null && ! grep -q 正在等待授权 "$out/hint"; do sleep 1; done
+sed -E 's/^[A-Z0-9]+-[A-Z0-9]+$/（验证码）/' "$out/hint"
+[[ $(pbpaste) =~ ^[A-Z0-9]{4,5}-[A-Z0-9]{4,5}$ ]] && killall Safari || fail "没拿到验证码，或没打开授权页"
+on_bee "printf '%s-fake' $short | ~/.local/bin/codex login --with-api-key && pkill -f 'login --device-auth'" >/dev/null 2>&1 ||
+    fail "工蜂的 Codex 不能用"
+wait "$login" || { tail -3 "$out/hint"; fail "登录"; }
 label=$(sed -n 's/^名称：//p' "$out/hint")
 address=$(sed -n 's/^电脑地址：//p' "$out/hint")
 key=$(sed -n 's/^钥匙文件位置：//p' "$out/hint")

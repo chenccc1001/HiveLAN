@@ -50,7 +50,7 @@
 ## 开始
 
 > [!NOTE]
-> 内测中：安装和接入只在模拟环境测过，两台真 Mac 的全流程尚未实测。
+> 内测中：从安装到第一次派活，已在 GitHub 的临时 Mac 上自动走通，其中 AI 和 Tailscale 账号是模拟的。两台真 Mac 的全流程尚未实测。
 
 <p align="center">
   <picture>
