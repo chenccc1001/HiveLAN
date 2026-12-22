@@ -195,9 +195,9 @@ Tell Codex on your main Mac which Mac and step you're on. For example, “I'm st
 </details>
 
 <details>
-<summary><b>I can’t find “main-蜂王” any more</b></summary>
+<summary><b>I can't find「main-蜂王」any more</b></summary>
 
-Closing its tab is harmless. Under Projects on the left of Orca there are two rows named “蜂群练习”. Click the lower one and a new Codex chat opens. Tell it what you want the worker to do, and it carries on.
+Closing its tab is harmless. Under Projects on the left of Orca there are two rows named「蜂群练习」. Click the lower one and a new Codex chat opens. Tell it what you want the worker to do, and it carries on.
 
 </details>
 
