@@ -84,6 +84,7 @@ case $cmd in
             host=$(cat "$r/joined")
             state=Running
             if [[ -f $r/starting ]]; then state=Starting; rm "$r/starting"; fi
+            [[ ! -f $r/stuck ]] || state=Starting
             printf '{"BackendState":"%s","Self":{"HostName":"%s","DNSName":"%s-1.example.invalid."}}\n' \
                 "${STATE:-$state}" "$host" "$host"
         elif [[ $1 == up && $2 == --auth-key=file:/dev/stdin ]]; then
@@ -93,6 +94,7 @@ case $cmd in
             [[ ! -f $r/expired ]] || { echo "$value" >&2; exit 1; }
             echo "${3#--hostname=}" >"$r/joined"
             touch "$r/starting"
+            [[ ! -f $r/stuck ]] || exit 1
         else exit 2; fi ;;
     systemsetup)
         if [[ $1 == -getremotelogin ]]; then
@@ -108,6 +110,7 @@ case $cmd in
             'kickstart system/com.tailscale.tailscaled')
                 [[ -f $r/loaded && ! -f $r/broken ]] || exit 1
                 touch "$r/running" "$r/delay"; exit $? ;;
+            'kickstart -k system/com.tailscale.tailscaled') rm -f "$r/stuck"; exit 0 ;;
         esac
         case $1 in
             print) [[ $2 == system/com.openssh.sshd && -f $r/remote ]] ;;
@@ -258,7 +261,8 @@ rm "$r/service_error"
 reset_root
 touch "$r/expired" "$r/delay"
 reject 加入失败 "${args[@]}"
-[[ $(grep -c '^tailscale status' "$log") == 2 && ! -e $file && ! -e $r/remote ]] || fail '等待后台或入网失败中止'
+[[ $(grep -c '^tailscale status' "$log") == 3 && ! -e $file && ! -e $r/remote ]] || fail '等待后台或入网失败中止'
+if grep -q 'kickstart -k' "$log"; then fail '钥匙无效应马上停，不用重开后台'; fi
 echo '通过：等待后台、无效钥匙中止、不回显错误中的钥匙'
 
 reset_root
@@ -295,9 +299,21 @@ grep -q '请再输入一次' "$tmp/out" || fail '未提示重新输入密码'
 [[ $(grep -cx 'sudo -v' "$log") == 2 ]] || fail '应再要一次密码'
 echo '通过：完整安装、设备名、权限、备份、去重、跳过已完成步骤、钥匙未写入日志'
 
+if grep -q 'kickstart -k' "$log"; then fail '顺利时不该重开后台'; fi
+# 真的程序在 Tailscale 里删掉设备再加入时，登记上了却停在 Starting，直到超时。
+rm "$r/joined"
+touch "$r/stuck"
+invoke "${args[@]}" || fail '停在连接中时没能救回来'
+[[ $(grep -c 'kickstart -k' "$log") == 1 && $(grep -c '^tailscale up' "$log") == 1 ]] || fail '应当只重开一次后台'
+# 上次停住后窗口关了，再粘贴一次也要能接上。
+touch "$r/stuck"
+invoke "${args[@]}" || fail '停住后再粘贴没能接上'
+if grep -q '^tailscale up' "$log"; then fail '已经登记过，不该再用一次钥匙'; fi
+echo '通过：停在连接中就重开一次后台，再粘贴也能接上'
+
 STATE=Starting reject 还没加入 "${args[@]}"
 STATE=Stopped reject 还没加入 "${args[@]}"
-if grep -Eq '^(tailscale up|tailscaled|launchctl kickstart)' "$log"; then fail '后台响应时不应重装或重复入网'; fi
+if grep -Eq '^(tailscale up|tailscaled)' "$log"; then fail '后台响应时不应重装或重复入网'; fi
 echo '通过：只接受 Running，按 Self.HostName 识别本机，忽略 DNS 名编号'
 
 rm "$r/running"

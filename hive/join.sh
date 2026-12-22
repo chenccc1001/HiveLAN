@@ -209,25 +209,32 @@ check_network() {
     network=joined
 }
 
+# 等到能判断有没有入网。一直停在连接中，就重开一次后台再等。
+# 实测：在 Tailscale 里删过这台设备，再用新邀请加入就会停住，重开后两秒就通。
+await_network() {
+    local i
+    for ((i=${1:-0}; i<60; i++)); do
+        check_network
+        [[ $network == waiting ]] || return 0
+        (( i != 30 )) || admin launchctl kickstart -k system/com.tailscale.tailscaled >/dev/null || :
+        run sleep 1
+    done
+}
+
 join_network() {
-    local network=waiting i
-    for ((i=0; i<30; i++)); do
-        check_network
-        [[ $network == waiting ]] || break
-        run sleep 1
-    done
-    case $network in
-        joined) return ;;
-        waiting) die "这台电脑还没加入。请回主力电脑，对 Codex 说‘加入失败’，它会换一条邀请给你。" ;;
-    esac
-    # 邀请命令本身仍含钥匙。子进程只收到文件路径，钥匙通过管道传递，不落盘。
-    printf '%s\n' "$authkey" | admin "$cli" up --auth-key=file:/dev/stdin --hostname="$hostname" --timeout=90s >/dev/null 2>&1 ||
-        die "这台电脑还没加入。请回主力电脑，对 Codex 说‘加入失败’，它会换一条邀请给你。"
-    for ((i=0; i<15; i++)); do
-        check_network
+    local network
+    await_network
+    [[ $network != joined ]] || return 0
+    if [[ $network == login ]]; then
+        # 邀请命令本身仍含钥匙。子进程只收到文件路径，钥匙通过管道传递，不落盘。
+        # 成不成都以状态为准。钥匙无效时仍是未登录，马上就停。
+        if printf '%s\n' "$authkey" | admin "$cli" up --auth-key=file:/dev/stdin --hostname="$hostname" --timeout=90s >/dev/null 2>&1; then
+            await_network
+        else
+            await_network 30
+        fi
         [[ $network != joined ]] || return 0
-        run sleep 1
-    done
+    fi
     die "这台电脑还没加入。请回主力电脑，对 Codex 说‘加入失败’，它会换一条邀请给你。"
 }
 
