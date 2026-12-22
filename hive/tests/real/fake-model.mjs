@@ -34,15 +34,15 @@ Placement: 工蜂 a, the user named it.`;
 function queen(items) {
   const done = results(items);
   const users = items.filter(item => item.type === 'message' && item.role === 'user').map(textOf);
-  const report = users.slice(1).find(text => /worker_done|示例卡-/.test(text));
+  const isReport = text => text.includes('worker_done');
+  const asked = users.filter(text => !isReport(text)).length;
   const at = part => done.find(entry => entry.cmd.includes(part));
   const record = at('.hive-orca-a.txt')?.output.trim().split('\n') ?? [];
-  const [host, environment, folder, card] = record;
-  if (report) {
-    log('蜂王', `收到回报：${report.replace(/\s+/g, ' ').slice(0, 1200)}`);
-    return say(card && report.includes(card)
-      ? `工蜂 a 找到了〈${card}〉，第一次派活成功。以后就在这里说想做什么。`
-      : `回报里没有卡片名。交接记录是 ${JSON.stringify(record)}`);
+  const [, environment, folder, card] = record;
+  if (isReport(users.at(-1))) {
+    log('蜂王', `收到回报：${users.at(-1).replace(/\s+/g, ' ').slice(0, 1200)}`);
+    if (!card || !users.at(-1).includes(card)) return say(`回报里没有卡片名。交接记录是 ${JSON.stringify(record)}`);
+    return say(asked === 1 ? `工蜂 a 找到了〈${card}〉，第一次派活成功。以后就在这里说想做什么。` : `工蜂 a 又找到了〈${card}〉。`);
   }
   if (!done.length) return exec(['cat 入门指引.md', 'cat .hive-orca-a.txt', 'printenv ORCA_CLI_COMMAND || command -v orca']);
   const orca = at('printenv ORCA_CLI_COMMAND')?.output.trim();
@@ -58,7 +58,7 @@ function queen(items) {
     ], true);
   }
   const start = done.filter(entry => entry.cmd.includes('worker-start'));
-  if (!start.length) {
+  if (start.length < asked) {
     return exec(`${orca} orchestration worker-start --on ${environment} --worktree ${quote(`path:${folder}`)} --agent codex --spec ${quote(taskSpec)} --json`, true);
   }
   return say(`我请工蜂 a 看一眼练习文件夹。${start.at(-1).exit === 0 ? '' : '（派单没成功）'}`);

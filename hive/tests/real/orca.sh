@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2154
-# 由 run.sh 加载：照说明书在真的 Orca 里添加并连接工蜂，准备练习，让 main-蜂王 派一次活。
+# 由 run.sh 加载：照说明书在真的 Orca 里添加并连接工蜂，准备练习，让 main-蜂王 派活。
 # 操作窗口用 Orca 自带的电脑操控，和用户的助手一样。orca-ui.mjs 只用来截图和核对结果。
 ui() { "$node" "$here/orca-ui.mjs" "$@"; }
 orca() { "$ORCA_CLI_COMMAND" "$@"; }
@@ -15,6 +15,28 @@ act() {
         sleep 1
     done
     tree; fail "助手没能操作「${text}」"
+}
+
+open_orca() {
+    "$app/Contents/MacOS/Orca" --remote-debugging-port=9222 '--remote-allow-origins=*' >>"$out/orca.log" 2>&1 &
+    orca_pid=$!
+}
+# 等 Orca 在工蜂上准备好，最多两分钟。
+ready() {
+    for ((i=0; i<60; i++)); do
+        [ "$(orca status --environment "$E" --json 2>/dev/null | field 'r["runtime"]["reachable"]' 2>/dev/null)" != True ] || return 0
+        sleep 2
+    done
+    return 1
+}
+# 等 main-蜂王 报告成功，窗口里也要看得到同一句话。
+heard() {
+    for ((i=0; i<60; i++)); do
+        ! grep -Eq "^\\[蜂王\\] 说：$1" "$out/model.log" || break
+        sleep 2
+    done
+    sleep 2; ui shot "$2"
+    ui eval 'document.body.innerText' | grep -E "$1" || { cut -c1-400 "$out/model.log"; fail "没看到：$1"; }
 }
 
 step "两边的 Codex 都接到假模型"
@@ -41,7 +63,7 @@ for service in Accessibility ScreenCapture; do
         (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags)
         values ('kTCCService$service', 'com.stablyai.orca.computer-use', 0, 2, 4, 1, 'UNUSED', 0)" || fail "打开权限"
 done
-/Applications/Orca.app/Contents/MacOS/Orca --remote-debugging-port=9222 '--remote-allow-origins=*' >"$out/orca.log" 2>&1 &
+open_orca
 # 欢迎页和本项目无关，直接记成已看过。窗口没加载完会报错，等一等再试。
 for ((i=0; i<30; i++)); do
     ! ui eval 'window.api.onboarding.update({ closedAt: Date.now() }).then(() => { location.reload(); return "跳过欢迎页" })' \
@@ -75,11 +97,12 @@ for ((i=0; i<60; i++)); do
     H=$(orca host list --json | field '*[h["id"] for h in r["hosts"] if h["kind"] == "ssh"]')
     E=$(orca environment list --json |
         field '*[e["id"] for e in r["environments"] if (e.get("orcadDeployment") or {}).get("sshTargetId") == "'"$H"'"]')
-    [ -z "$E" ] || [ "$(orca status --environment "$E" --json | field 'r["runtime"]["reachable"]')" != True ] || break
+    [ -z "$E" ] || break
     sleep 2
 done
+[ -z "$E" ] || ready; ok=$?
 ui shot 2-连接
-[ "$i" -lt 60 ] || fail "Orca 没在工蜂上准备好"
+[ -n "$E" ] && [ "$ok" = 0 ] || fail "Orca 没在工蜂上准备好"
 
 step "准备练习，打开 main-蜂王，它自己派活并等回报"
 "$hive" practice a "$H" "$E" >"$out/practice" || fail "准备练习"
@@ -91,10 +114,13 @@ orca repo add --environment "$E" --path "$W" --kind folder --json >/dev/null &&
 sid=$(orca agent launch --environment local --agent codex --worktree "path:$Q" --surface chat --focus --prompt "本人已要求一次只读练习。工蜂 a，练习目录「${W##*/}」。请按《入门指引.md》直接派一次，核对文件名后教我分工。" --json |
     field 'r["outcome"]["sessionId"]') || fail "打开 main-蜂王"
 [ "$(orca chat rename --environment local --session "$sid" --name 'main-蜂王' --json | field 'r["applied"]')" = True ] || fail "改名"
-for ((i=0; i<60; i++)); do
-    ! grep -Eq '^\[蜂王\] 说：.*(成功|停)' "$out/model.log" || break
-    sleep 2
-done
-sleep 2; ui shot 3-派活
-cut -c1-400 "$out/model.log"
-ui eval 'document.body.innerText' | grep -E '工蜂 a 找到了〈示例卡-[A-Za-z0-9]{6}〉，第一次派活成功' || fail "第一次派活没成功"
+heard '工蜂 a 找到了〈示例卡-[A-Za-z0-9]{6}〉，第一次派活成功' 3-派活
+
+step "第二天：两台都重启过，工蜂自己连回来，接着派活"
+kill "$orca_pid"; wait "$orca_pid" 2>/dev/null
+sudo pkill -KILL -u bee
+open_orca
+ready || fail "工蜂没有自己连回来"
+orca agent send "orca_session_id:$sid" '请工蜂 a 再看一眼练习文件夹。' --environment local --json >/dev/null || fail "main-蜂王 收不到新的话"
+heard '工蜂 a 又找到了〈示例卡-[A-Za-z0-9]{6}〉' 4-第二天
+cut -c1-300 "$out/model.log"

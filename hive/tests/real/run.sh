@@ -1,6 +1,6 @@
 #!/bin/bash
 # 在 GitHub 的一次性 Mac 上，用真的软件把整个流程走一遍：安装主力机，发邀请，在“另一台电脑”
-# 的终端里粘贴，加入网络，传 Codex，接到 Orca，打开 main-蜂王 派一次活，最后移除工蜂。
+# 的终端里粘贴，加入网络，传 Codex，接到 Orca，打开 main-蜂王 派一次活，两边重启后再派一次，最后移除工蜂。
 # “另一台电脑”是同一台 Mac 上的新账号。没有 Tailscale 账号，用自己开的控制服务器代替官方的；
 # 没有 ChatGPT 账号，用 fake-model.mjs 代替模型。其余都是真的。
 # 会新建账号、改系统设置，绝不能在自己的电脑上运行。
@@ -15,7 +15,8 @@ export out LC_ALL=en_US.UTF-8
 # 拆开写，免得测试用的假钥匙被当成真的。
 prefix=tskey short=sk
 # 测试自己要用的，先记下位置。
-node=$(command -v node) && python=$(command -v python3) || exit 1
+node=$(realpath "$(command -v node)") && python=$(realpath "$(command -v python3)") || exit 1
+app=/Applications/Orca.app
 step() { printf '\n===== %s（第 %s 秒）\n' "$*" "$SECONDS"; }
 get() { curl -qfsSL --retry 3 --connect-timeout 20 "$@"; }
 on_bee() { ssh -F "$HOME/.hive/ssh_config" -o BatchMode=yes hive-a -- "$1"; }
@@ -23,13 +24,16 @@ on_bee() { ssh -F "$HOME/.hive/ssh_config" -o BatchMode=yes hive-a -- "$1"; }
 if [ "${FRESH:-}" = 1 ]; then
     step "把预装的开发工具和 Homebrew 藏起来，像全新的 Mac"
     sudo mkdir /Applications/off && sudo mv /Applications/Xcode*.app /Library/Developer/CommandLineTools /Applications/off &&
-        sudo xcode-select --reset || fail "藏起开发工具"
+        sudo xcode-select --reset && sudo mv /usr/local/bin /usr/local/bin-off || fail "藏起开发工具"
     if xcode-select -p 2>/dev/null; then fail "还找得到开发工具"; fi
     mkdir "$out/off"
     for file in .zshenv .zprofile .zshrc .bash_profile .bashrc .profile; do
         [ ! -e "$HOME/$file" ] || mv "$HOME/$file" "$out/off/" || exit 1
     done
     export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+    # 真的工蜂上没有 Orca。装进自己的“应用程序”，另一个账号进不来，就看不到。
+    app=$HOME/Applications/Orca.app
+    mkdir -p "$HOME/Applications" && chmod 700 "$HOME" || exit 1
 fi
 
 step "$(sw_vers -productVersion) $(uname -m)：新建账号当另一台电脑"
@@ -100,9 +104,9 @@ chip=arm64 go=arm64 hs_sha=7348ad39eabc943dad14b78d268bd43c2189aae34756ee60e5f09
 [ "$(uname -m)" = arm64 ] || { chip=x64 go=amd64 hs_sha=0f169588fa533d5780d0bc13aca3b47c2a949c260e489db899679217bf793a47; }
 get -o "$out/orca.dmg" "https://github.com/stablyai/orca/releases/latest/download/orca-macos-$chip.dmg" &&
     hdiutil attach -nobrowse -readonly -quiet -mountpoint "$out/mnt" "$out/orca.dmg" &&
-    sudo ditto "$out/mnt/Orca.app" /Applications/Orca.app && hdiutil detach -quiet "$out/mnt" || fail "装 Orca"
-export ORCA_CLI_COMMAND=/Applications/Orca.app/Contents/Resources/bin/orca
-echo "Orca $(defaults read /Applications/Orca.app/Contents/Info CFBundleShortVersionString)"
+    ditto "$out/mnt/Orca.app" "$app" && hdiutil detach -quiet "$out/mnt" || fail "装 Orca"
+export ORCA_CLI_COMMAND="$app/Contents/Resources/bin/orca"
+echo "Orca $(defaults read "$app/Contents/Info" CFBundleShortVersionString)"
 
 step "自己开一个 Tailscale 控制服务器，主力机先入网"
 hs="$out/hs"
