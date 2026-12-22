@@ -1,9 +1,9 @@
 # shellcheck shell=bash disable=SC2154
 # 由 run.sh 加载：照说明书在真的 Orca 里添加并连接工蜂，准备练习，让 main-蜂王 派一次活。
 # 操作窗口用 Orca 自带的电脑操控，和用户的助手一样。orca-ui.mjs 只用来截图和核对结果。
-ui() { node "$here/orca-ui.mjs" "$@"; }
+ui() { "$node" "$here/orca-ui.mjs" "$@"; }
 orca() { "$ORCA_CLI_COMMAND" "$@"; }
-field() { python3 -I -c "import json,sys; r=json.load(sys.stdin)['result']; print($1)"; }
+field() { "$python" -I -c "import json,sys; r=json.load(sys.stdin)['result']; print($1)"; }
 control() { orca computer "$@" --environment local --app Orca --no-screenshot --json; }
 # 第一行同时含有各段文字的控件，点它或往里填。
 act() {
@@ -15,7 +15,7 @@ act() {
 }
 
 step "两边的 Codex 都接到假模型"
-node "$here/fake-model.mjs" 9911 "$out/model.log" >/dev/null 2>&1 &
+"$node" "$here/fake-model.mjs" 9911 "$out/model.log" >/dev/null 2>&1 &
 config='model_provider = "fake"
 [model_providers.fake]
 name = "fake"

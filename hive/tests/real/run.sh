@@ -14,9 +14,23 @@ mkdir -p "$out/bin" "$out/ts" "$out/hs" "$out/pkg" "$out/old" "$out/mnt" || exit
 export out LC_ALL=en_US.UTF-8
 # 拆开写，免得测试用的假钥匙被当成真的。
 prefix=tskey short=sk
+# 测试自己要用的，先记下位置。
+node=$(command -v node) && python=$(command -v python3) || exit 1
 step() { printf '\n===== %s（第 %s 秒）\n' "$*" "$SECONDS"; }
 get() { curl -qfsSL --retry 3 --connect-timeout 20 "$@"; }
 on_bee() { ssh -F "$HOME/.hive/ssh_config" -o BatchMode=yes hive-a -- "$1"; }
+
+if [ "${FRESH:-}" = 1 ]; then
+    step "把预装的开发工具和 Homebrew 藏起来，像全新的 Mac"
+    sudo mkdir /Applications/off && sudo mv /Applications/Xcode*.app /Library/Developer/CommandLineTools /Applications/off &&
+        sudo xcode-select --reset || fail "藏起开发工具"
+    if xcode-select -p 2>/dev/null; then fail "还找得到开发工具"; fi
+    mkdir "$out/off"
+    for file in .zshenv .zprofile .zshrc .bash_profile .bashrc .profile; do
+        [ ! -e "$HOME/$file" ] || mv "$HOME/$file" "$out/off/" || exit 1
+    done
+    export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+fi
 
 step "$(sw_vers -productVersion) $(uname -m)：新建账号当另一台电脑"
 bee_pw=$(openssl rand -hex 10)
@@ -27,7 +41,7 @@ bee_home=~bee
 # 这里的管理员默认不用输密码，改回普通 Mac 的样子。
 echo 'bee ALL=(ALL) PASSWD: ALL' | sudo tee /etc/sudoers.d/zz-bee >/dev/null
 # 普通人的“终端”没有完全磁盘访问权限，systemsetup 会拒绝打开远程登录。这里不拦，照它的原话替它拒绝。
-if [ "${NO_FDA:-}" = 1 ]; then
+if [ "${FRESH:-}" = 1 ]; then
     mkdir -p /var/tmp/shim
     cat >/var/tmp/shim/systemsetup <<'SH'
 #!/bin/bash
@@ -110,8 +124,8 @@ YAML
 "$hs/headscale" serve -c "$hs/config.yaml" >"$hs/serve.log" 2>&1 &
 sleep 4
 "$hs/headscale" -c "$hs/config.yaml" users create hive
-for node in queen bee; do
-    "$hs/headscale" -c "$hs/config.yaml" preauthkeys create --user 1 --expiration 1h >"$hs/$node-key" || fail "发入网钥匙"
+for who in queen bee; do
+    "$hs/headscale" -c "$hs/config.yaml" preauthkeys create --user 1 --expiration 1h >"$hs/$who-key" || fail "发入网钥匙"
 done
 ts=$(cat "$repo/hive/TS_VERSION") || exit 1
 get "https://github.com/$GITHUB_REPOSITORY/releases/download/tailscale-$ts/tailscaled-$ts-darwin-$go.tar.gz" | tar -xzf - -C "$out/ts" ||
