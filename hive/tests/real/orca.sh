@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2154
-# 由 run.sh 加载：照说明书在真的 Orca 里添加并连接工蜂，准备练习，让 main-蜂王 派活。
-# 操作窗口用 Orca 自带的电脑操控，和用户的助手一样。orca-ui.mjs 只用来截图和核对结果。
+# 由 run.sh 加载：照首页第一次打开 Orca、装 Codex，再照说明书添加并连接工蜂，准备练习，让 main-蜂王 派活。
+# 助手做的事用 Orca 自带的电脑操控，用户自己点的、截图和核对结果用 orca-ui.mjs。
 ui() { "$node" "$here/orca-ui.mjs" "$@"; }
 orca() { "$ORCA_CLI_COMMAND" "$@"; }
 field() { "$python" -I -c "import json,sys; r=json.load(sys.stdin)['result']; print($1)"; }
@@ -15,6 +15,13 @@ act() {
         sleep 1
     done
     tree; fail "助手没能操作「${text}」"
+}
+
+# 替用户点窗口里正好写着这几个字的按钮或选项。没有就不成功。
+press() {
+    [ "$(ui eval "(() => { const found = [...document.querySelectorAll('button, [role=button], [role=radio], [role=option], label')]
+        .find(item => item.getClientRects().length && item.innerText.replace(/[^ A-Za-z\\u4e00-\\u9fff]/g, '').trim() === '$1');
+        found?.click(); return found ? '点了' : ''; })()" 2>"$out/ui.log")" = 点了 ]
 }
 
 open_orca() {
@@ -47,15 +54,8 @@ name = "fake"
 base_url = "http://127.0.0.1:9911/v1"
 wire_api = "responses"'
 printf '%s\n' "$config" >"$HOME/.codex/config.toml" && on_bee 'cat >~/.codex/config.toml' <<<"$config" || fail "改 Codex 设置"
-# 主力机上本来就有登录好的 Codex，这里用主力机存着的同一个包。
-mkdir "$out/codex"
-for file in "$HOME/.hive/cache/"*; do
-    case $(tar -tzf "$file" 2>/dev/null) in *bin/codex*) tar -xzf "$file" -C "$out/codex" ;; esac
-done
-codex=$(find "$out/codex" -name codex -type f -perm -u+x | head -1)
-ln -s "$codex" "$HOME/.local/bin/codex" && printf '%s-fake' "$short" | "$codex" login --with-api-key >/dev/null 2>&1 || fail "主力机的 Codex"
 
-step "打开真的 Orca，中文界面"
+step "第一次打开真的 Orca，照首页走完欢迎页，点「安装 Codex」"
 defaults write -g AppleLanguages -array zh-Hans-CN
 # 用户会在系统设置里给 Orca Computer Use 打开这两项。
 for service in Accessibility ScreenCapture; do
@@ -64,13 +64,21 @@ for service in Accessibility ScreenCapture; do
         values ('kTCCService$service', 'com.stablyai.orca.computer-use', 0, 2, 4, 1, 'UNUSED', 0)" || fail "打开权限"
 done
 open_orca
-# 欢迎页和本项目无关，直接记成已看过。窗口没加载完会报错，等一等再试。
-for ((i=0; i<30; i++)); do
-    ! ui eval 'window.api.onboarding.update({ closedAt: Date.now() }).then(() => { location.reload(); return "跳过欢迎页" })' \
-        2>"$out/ui.log" || break
-    sleep 1
+# 默认智能体选 Codex，其余几页点「继续」，不管有几页。
+for ((i=0; i<40; i++)); do
+    sleep 2
+    ! press '安装 Codex' || break
+    ! press Codex || sleep 1
+    press 继续
 done
-[ "$i" -lt 30 ] || { cat "$out/ui.log"; fail "打开 Orca"; }
+[ "$i" -lt 40 ] || { ui shot 0-欢迎页; cat "$out/ui.log"; fail "没见到「安装 Codex」"; }
+for ((i=0; i<90; i++)); do
+    sleep 2
+    ! ui eval 'document.body.innerText' | grep '开始与 Codex 聊天' || break
+done
+ui shot 1-装好Codex
+codex=$(find "$HOME/Library/Application Support/orca/agent-runtimes" -path '*/bin/codex' -type f | head -1)
+"$codex" --version && printf '%s-fake' "$short" | "$codex" login --with-api-key >/dev/null 2>&1 || fail "Orca 没装好 Codex"
 
 step "照说明书填表，保存，连接"
 for ((i=0; i<20; i++)); do
@@ -83,7 +91,7 @@ act click 添加主机 button
 act set-value 标签 settable --value "$label"
 act set-value 主机或别名 settable --value "$address"
 act set-value 身份文件 settable --value "$key"
-ui shot 1-填表
+ui shot 2-填表
 want=$(printf '%s\n' "$label" "$address" "$key")
 # 点到别处后，地址里 @ 前面的账号可能会拆到另一格。
 got=$(ui eval '(() => { const [name, user, host, key] = ["label", "username", "host", "identity"]
@@ -101,7 +109,7 @@ for ((i=0; i<60; i++)); do
     sleep 2
 done
 [ -z "$E" ] || ready; ok=$?
-ui shot 2-连接
+ui shot 3-连接
 [ -n "$E" ] && [ "$ok" = 0 ] || fail "Orca 没在工蜂上准备好"
 
 step "准备练习，打开 main-蜂王，它自己派活并等回报"
@@ -114,7 +122,7 @@ orca repo add --environment "$E" --path "$W" --kind folder --json >/dev/null &&
 sid=$(orca agent launch --environment local --agent codex --worktree "path:$Q" --surface chat --focus --prompt "本人已要求一次只读练习。工蜂 a，练习目录「${W##*/}」。请按《入门指引.md》直接派一次，核对文件名后教我分工。" --json |
     field 'r["outcome"]["sessionId"]') || fail "打开 main-蜂王"
 [ "$(orca chat rename --environment local --session "$sid" --name 'main-蜂王' --json | field 'r["applied"]')" = True ] || fail "改名"
-heard '工蜂 a 找到了〈示例卡-[A-Za-z0-9]{6}〉，第一次派活成功' 3-派活
+heard '工蜂 a 找到了〈示例卡-[A-Za-z0-9]{6}〉，第一次派活成功' 4-派活
 
 step "第二天：两台都重启过，工蜂自己连回来，接着派活"
 kill "$orca_pid"; wait "$orca_pid" 2>/dev/null
@@ -122,5 +130,5 @@ sudo pkill -KILL -u bee
 open_orca
 ready || fail "工蜂没有自己连回来"
 orca agent send "orca_session_id:$sid" '请工蜂 a 再看一眼练习文件夹。' --environment local --json >/dev/null || fail "main-蜂王 收不到新的话"
-heard '工蜂 a 又找到了〈示例卡-[A-Za-z0-9]{6}〉' 4-第二天
+heard '工蜂 a 又找到了〈示例卡-[A-Za-z0-9]{6}〉' 5-第二天
 cut -c1-300 "$out/model.log"
