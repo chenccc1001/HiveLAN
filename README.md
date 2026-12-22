@@ -65,7 +65,7 @@
 
 - [ ] 主力电脑装好 [Tailscale](https://tailscale.com/download/mac)，登录并连接。它让两台 Mac 隔着路由器也能互相找到，个人免费；另一台不用自己装。
 - [ ] 主力电脑装好 Orca（[Apple 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg) · [Intel 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg)，芯片看苹果菜单 →「关于本机」）：打开下载的文件，把 Orca 拖进「应用程序」再打开。它是免费开源的桌面应用，一个窗口能开好几个 AI 对话。
-- [ ] 第一次打开 Orca，选「聊天界面」，默认智能体选 Codex，其他几页点「继续」。接着点「安装 Codex」，装好后点「登录」，在打开的网页里用 ChatGPT 账号登录。
+- [ ] 第一次打开 Orca，选「聊天界面」，默认智能体选 Codex，其他几页点「继续」。接着点「安装 Codex」，装好后点「登录」，在打开的网页里用 ChatGPT 账号登录。显示「无法安装 Codex」的话，见[详细步骤](hive/README.md#主力电脑发一句话)。
 - [ ] 回到 Orca，点顶部的「Codex Chat」标签，对 Codex 说「你好」，能收到回复。
 - [ ] 两台都是 macOS 13.5 或更新版本（也在「关于本机」里看），都联网、别睡眠。另一台用管理员账号登录（「系统设置 → 用户与群组」里，你的名字下面写着「管理员」），浏览器能打开 chatgpt.com。
 

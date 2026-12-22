@@ -65,7 +65,7 @@ Codex on your main Mac is the **queen**. It hands out tasks and checks results. 
 
 - [ ] On your main Mac, install [Tailscale](https://tailscale.com/download/mac), sign in and connect. It's free for personal use and lets your Macs find each other across routers. You don't need to install it on the other Mac.
 - [ ] On your main Mac, install Orca ([Apple silicon](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg) · [Intel](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg); Apple menu → About This Mac shows your chip): open the download, drag Orca to Applications, then open it. It's a free, open-source app that runs several AI chats in one window.
-- [ ] Open Orca for the first time: pick the chat interface, choose Codex as the default agent, and continue through the other pages. Then click the button to install Codex, click **Sign in**, and sign in with your ChatGPT account on the page that opens.
+- [ ] Open Orca for the first time: pick the chat interface, choose Codex as the default agent, and continue through the other pages. Then click the button to install Codex, click **Sign in**, and sign in with your ChatGPT account on the page that opens. If Codex won't install, see the [setup guide (Chinese)](hive/README.md#主力电脑发一句话).
 - [ ] Back in Orca, click the **Codex Chat** tab at the top, say “hi” to Codex and get a reply.
 - [ ] Both Macs run macOS 13.5 or later (About This Mac shows this too), are online and won't sleep. The other Mac is signed in as an administrator (System Settings → Users & Groups shows “Admin” under your name), and chatgpt.com opens in its browser.
 
