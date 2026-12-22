@@ -122,7 +122,7 @@ if [ "${MANUAL:-}" = 1 ]; then
     click 连接了 && wait "$filling" && cat "$out/fill" || fail "没有填完"
 else
     step "第一次没有权限，照说明书只打开「辅助功能」，不用重开 Orca"
-    control get-app-state | grep permission_denied || fail "没给权限时应当报缺权限"
+    grep permission_denied <<<"$(control get-app-state)" || fail "没给权限时应当报缺权限"
     orca computer permissions --id accessibility --json >/dev/null || fail "打开系统设置"
     sleep 3; screencapture -x "$out/shots/权限.png"
     # 用户打开那个开关。开关要密码，这里直接改系统的记录。
