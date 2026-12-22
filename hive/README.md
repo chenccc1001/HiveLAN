@@ -260,7 +260,7 @@ Codex 要替你在 Orca 里填好工蜂的连接资料，为此需要一项系�
 先读 [蜂王操作说明](SKILL.md)。下行仍有占位符时停止。安装成功后立即读 `~/.agents/skills/hive/SKILL.md`，按它核实钥匙、需要时打开弹窗，再发邀请。
 
 ```bash
-( d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' EXIT; u='https://github.com/chenccc1001/HiveLAN/releases/download/hive-0.3.0/hive-0.3.0.tar.gz'; for url in "https://gh-proxy.com/$u" "$u"; do if { curl -qfsSL --proto '=https' --connect-timeout 15 --max-time 180 -o "$d/pkg" "$url" && h=$(shasum -a 256 <"$d/pkg") && [ "${h%% *}" = 'dcdc43a5226825929df489f6dc57113cef564cc4933879d84592239e6b01baf2' ] && tar -xzf "$d/pkg" -C "$d"; } 2>>"$d/download.log"; then /bin/bash "$d/hive/install.sh"; exit $?; fi; done; echo '暂时没装上。请稍后说“重试安装”。' >&2; exit 1 )
+( d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' EXIT; u='https://github.com/chenccc1001/HiveLAN/releases/download/hive-0.3.1/hive-0.3.1.tar.gz'; for url in "https://gh-proxy.com/$u" "$u"; do if { curl -qfsSL --proto '=https' --connect-timeout 15 --max-time 180 -o "$d/pkg" "$url" && h=$(shasum -a 256 <"$d/pkg") && [ "${h%% *}" = 'c66e367309c801c2d756e5768f26f51ea95179ba4b32738aeec8fd8f14816bc6' ] && tar -xzf "$d/pkg" -C "$d"; } 2>>"$d/download.log"; then /bin/bash "$d/hive/install.sh"; exit $?; fi; done; echo '暂时没装上。请稍后说“重试安装”。' >&2; exit 1 )
 ```
 
 </details>
