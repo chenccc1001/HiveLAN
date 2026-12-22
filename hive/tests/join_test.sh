@@ -200,7 +200,7 @@ for bad_login in 示例 -abc 'a b' 'a@b'; do
     if grep -q '^sudo' "$log" || grep -q '密码' "$tmp/out"; then fail '先检查账号再要密码'; fi
 done
 PASSWORD_RESULT=wrong reject '检查开机密码' "${args[@]}"
-grep -q '请输入这台 Mac 的开机密码' "$tmp/out" && grep -q '输错会请你重试' "$tmp/out" || fail '漏掉密码交互'
+grep -q '请输入这台 Mac 的开机密码' "$tmp/out" && grep -q '再输一次就行' "$tmp/out" || fail '漏掉密码交互'
 if grep -E 'Sorry|incorrect password|Password' "$tmp/out"; then fail '密码错误未翻译'; fi
 PASSWORD_RESULT=denied reject '没有取得管理员权限' "${args[@]}"
 if grep -q sudoers "$tmp/out"; then fail '管理员错误未翻译'; fi

@@ -1,5 +1,5 @@
 #!/bin/bash
-# 全新 Mac 只下载这一个文件，不能依赖蜂王的 lib。系统安装流程尚未真机实测。
+# 全新 Mac 只下载这一个文件，不能依赖蜂王的 lib。
 say() { printf '%s\n' "$*"; }
 die() { printf '%s\n' "$*" >&"${terminal_err:-2}"; exit 1; }
 
@@ -12,6 +12,7 @@ run() {
     fi
 }
 # 密码仍由 sudo 从终端读取。提示另起一行，兼容提示写到标准错误的版本。
+# 实测 macOS 15 和 26 的 sudo 把 “Sorry, try again.” 直接写到终端，下面换不成中文，所以输密码前先说明。
 verify_admin() {
     local prompt='请输入这台 Mac 的开机密码：' line
     if run sudo -v -p "$prompt"$'\n' 2>&1 | while IFS= read -r line || [ -n "$line" ]; do
@@ -304,7 +305,7 @@ main() {
     preflight
     trap 'exit 1' HUP INT TERM
     work=$(mktemp -d "$root/tmp/hive-join.XXXXXXXX") || die "无法建立临时目录，请检查磁盘空间。"
-    say "如需密码，请输入这台 Mac 的开机密码并按回车。输入时屏幕不会显示字符，输错会请你重试。"
+    say "如需密码，请输入这台 Mac 的开机密码并按回车。输入时屏幕不会显示字符。输错会出现一行英文，再输一次就行。"
     verify_admin || exit 1
     repeat_every 45 run sudo -n -v >&2 & keeper=$!
     install_tailscale >&2
