@@ -232,8 +232,8 @@ Codex 要替你在 Orca 里填好工蜂的连接资料，为此需要一项系�
 **怎么移除一台 Mac：**
 
 1. 等工蜂手上的任务结束。
-2. 在主力电脑对 Codex 说「请移除工蜂 a」，把 a 换成实际名称。Codex 会从那台 Mac 的登录名单里删掉主力电脑的钥匙，清除那里的 HiveLAN 设置。项目文件会保留。
-3. Orca 和 Tailscale 里的设备记录要自己删：Tailscale 的在 [Tailscale 设备页](https://login.tailscale.com/admin/machines)，Orca 的在「Orca 设置 → 远程主机 → SSH 远程主机」里。
+2. 在主力电脑对 Codex 说「请移除工蜂 a」，把 a 换成实际名称。Codex 会从那台 Mac 的登录名单里删掉主力电脑的钥匙，清除那里的 HiveLAN 设置，再删掉 Orca 里的那一行。项目文件会保留。
+3. Tailscale 里的设备记录要自己删，在 [Tailscale 设备页](https://login.tailscale.com/admin/machines)。
 4. 移除不会关掉「远程登录」，也不会卸载 Tailscale。不再需要的话，到那台 Mac 的「系统设置 → 通用 → 共享」自己关掉「远程登录」。
 5. 那台 Mac 上的 Codex 登录也会留着。电脑要转给别人的话，先在「系统设置 → 通用 → 传输或还原」里抹掉所有内容和设置。
 

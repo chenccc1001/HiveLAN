@@ -195,7 +195,7 @@ Tell Codex on your main Mac which Mac and step you're on. For example, “I'm st
 <details>
 <summary><b>How do I remove a Mac?</b></summary>
 
-Once tasks finish, say “Remove worker a” using your worker's name. Your project files stay in place. Remote Login stays on, Codex stays signed in on that Mac, and you need to remove the device entries in Orca and Tailscale yourself; see the [setup guide (Chinese)](hive/README.md#接入后另一台-mac-会开放什么).
+Once tasks finish, say “Remove worker a” using your worker's name. Your project files stay in place. Remote Login stays on, Codex stays signed in on that Mac, and you need to delete its device entry in Tailscale yourself; see the [setup guide (Chinese)](hive/README.md#接入后另一台-mac-会开放什么).
 
 </details>
 

@@ -211,7 +211,9 @@ key=$(sed -n 's/^钥匙文件位置：//p' "$out/hint")
 # shellcheck source=tests/real/orca.sh
 source "$here/orca.sh"
 
-step "移除工蜂，那边恢复原样"
+step "照说明书移除工蜂，Orca 里的那一行也删掉，那边恢复原样"
+orca environment stop --environment "$E" --yes --json >"$out/stop" && orca host rm --host "ssh:$H" --json >>"$out/stop" ||
+    { cat "$out/stop"; fail "Orca 没有退出那台电脑"; }
 "$hive" remove a || fail "移除"
 if sudo ls -d "$bee_home/.hive" "$bee_home/.local/bin/codex" "$bee_home/.zprofile" 2>/dev/null; then fail "还留着 HiveLAN 的东西"; fi
 if sudo grep -q hive-queen "$bee_home/.ssh/authorized_keys"; then fail "登录名单里还有主力电脑"; fi
