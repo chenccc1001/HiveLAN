@@ -324,10 +324,24 @@ _enroll_remote_keys() {
     set -u
     umask 077
     local action=$1 home="$HOME/.hive" keys="$HOME/.ssh/authorized_keys" entry="$HOME/.local/bin/codex" backup tmp
+    # shellcheck disable=SC2016
+    local path_line='export PATH="$PATH:$HOME/.local/bin" # HiveLAN' profile
     [ -n "$HOME" ] && [ ! -L "$home" ] && [ ! -e "$home/config" ] &&
         [ ! -L "$keys" ] || return 1
     if [ "$action" = add ]; then
-        mkdir -p "$home" && chmod 700 "$home" && printf 'worker\n' >"$home/role"
+        mkdir -p "$home" && chmod 700 "$home" && printf 'worker\n' >"$home/role" || return 1
+        # Orca 派活时开一个新终端直接敲 codex，全新的 Mac 找不到它。
+        # 往本人的登录设置补一行，接在最后，不盖过自己装的那份。
+        case ${SHELL:-} in
+            */bash) for profile in .bash_profile .bash_login .profile .bash_profile; do
+                        [ ! -e "$HOME/$profile" ] || break
+                    done ;;
+            *) profile=.zprofile ;;
+        esac
+        profile="$HOME/$profile"
+        ! grep -Fxq "$path_line" "$profile" 2>/dev/null || return 0
+        [ -z "$(tail -c 1 "$profile" 2>/dev/null)" ] || echo >>"$profile" || return 1
+        printf '%s\n' "$path_line" >>"$profile"
         return
     fi
     [ "$action" = remove ] && [ "$(cat "$home/role")" = worker ] || return 1
@@ -347,6 +361,13 @@ _enroll_remote_keys() {
     chmod 600 "$tmp" && mv -f "$tmp" "$keys" || { rm -f "$tmp"; return 1; }
     # 只清掉指向 HiveLAN 这份 Codex 的入口，用户自己装的保留。
     [ "$(readlink "$entry")" != "$home/opt/codex/current/bin/codex" ] || rm -f "$entry" || return 1
+    # 登录设置里也只删那一行。写回原文件，不换掉链接和权限。
+    for profile in "$HOME"/.zprofile "$HOME"/.bash_profile "$HOME"/.bash_login "$HOME"/.profile; do
+        grep -Fxq "$path_line" "$profile" 2>/dev/null || continue
+        tmp=$(LC_ALL=C grep -aFxv "$path_line" "$profile"; [ "$?" -le 1 ] && echo .) || return 1
+        printf '%s' "${tmp%.}" >"$profile" || return 1
+        [ -s "$profile" ] || rm -f "$profile"
+    done
     rm -rf "$home"
 }
 

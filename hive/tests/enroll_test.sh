@@ -112,7 +112,7 @@ cat >"$HIVE_SSH_SHIM" <<'SH'
 #!/bin/bash
 set -u
 [ "$#" = 2 ] || exit 1
-case $1 in a|b) ;; *) exit 1 ;; esac
+case $1 in a) export SHELL=/bin/zsh ;; b) export SHELL=/bin/bash ;; *) exit 1 ;; esac
 export HOME="$FIXTURE/$1"
 unset HIVE_HOME HIVE_SSH_SHIM
 [ ! -f "$HOME/offline" ] || exit 255
@@ -258,6 +258,9 @@ for name in a b; do
     printf '%s\n' 'ssh-ed25519 placeholder keep-me' >"$tmp/$name/.ssh/authorized_keys"
     cat "$HIVE_HOME/keys/queen_ed25519.pub" >>"$tmp/$name/.ssh/authorized_keys" || exit 1
 done
+# a 的登录设置末尾没有换行，还有旧编码的字，b 是用 Bash 的老账号。
+printf 'alias a=1 # \265\304' >"$tmp/a/.zprofile"
+printf 'alias b=1\n' >"$tmp/b/.profile"
 touch "$tmp/duplicate"
 if hive add a >"$tmp/log" 2>&1; then fail "同名设备"; fi
 contains "$tmp/log" '多台'
@@ -300,6 +303,10 @@ for name in a b; do
     HOME="$tmp/$name" HIVE_HOME="$remote" "$remote/bin/hive" _worker codex-status >"$tmp/worker" || fail "工蜂入口"
     contains "$tmp/worker" "$tmp/$name/.local/bin:/opt/homebrew/bin:/usr/local/bin"
 done
+path_line='export PATH="$PATH:$HOME/.local/bin" # HiveLAN'
+printf 'alias a=1 # \265\304\n%s\n' "$path_line" | cmp - "$tmp/a/.zprofile" || fail "zsh 的登录设置"
+printf 'alias b=1\n%s\n' "$path_line" | cmp - "$tmp/b/.profile" && [ ! -e "$tmp/b/.bash_profile" ] &&
+    [ ! -e "$tmp/b/.zprofile" ] || fail "Bash 的登录设置"
 hive list >"$tmp/list" && contains "$tmp/list" '已登录' || fail "登录状态"
 hive status a >"$tmp/status" && contains "$tmp/status" '负载' || fail "负载"
 # 逐段比较版本。状态查询只读，写入前台失败时不得继续安装。
@@ -352,6 +359,7 @@ mkdir -p "$tmp/a/.local/bin" && ln -s /usr/bin/true "$tmp/a/.local/bin/codex" ||
 hive remove a || fail "移除"
 [ ! -d "$tmp/a/.hive" ] && [ -d "$tmp/a/hive/repos" ] && [ -L "$tmp/a/.local/bin/codex" ] || fail "移除范围"
 [ ! -e "$tmp/b/.hive/ssh_config" ] || fail "改动了剩余工蜂"
+printf 'alias a=1 # \265\304\n' | cmp - "$tmp/a/.zprofile" && contains "$tmp/b/.profile" "$path_line" || fail "移除时动了别的登录设置"
 keys="$tmp/a/.ssh/authorized_keys"
 absent "$keys" hive-
 contains "$keys" keep-me

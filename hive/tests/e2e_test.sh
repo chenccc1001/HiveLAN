@@ -197,9 +197,16 @@ MOCK
         [ -x "$runtime/bin/node" ] && [ -f "$runtime/.verified" ] ||
         fail "add $name 未正确分发文件"
     if grep -q hive-swarm "$w/.ssh/authorized_keys"; then fail "工蜂获得互连权限"; fi
+    finds_codex "$name" || fail "$name 的新终端找不到 Codex，派活会失败"
     passed "add $name"
 }
 
+# Orca 派活时开一个新的登录终端，直接敲 codex。
+finds_codex() {
+    local shell=/bin/zsh
+    [ "$1" = a ] || shell=/bin/bash
+    [ "$(env -i HOME="$LAB/$1/home" "$shell" -lc 'command -v codex' 2>/dev/null)" = "$LAB/$1/home/.local/bin/codex" ]
+}
 enroll a arm64
 echo 0.0.0 >"$a/.hive/VERSION"
 echo 'exit 1' >"$a/.hive/lib/worker.sh"
@@ -253,7 +260,7 @@ done
 
 "$hive" remove a || fail remove
 [ ! -e "$q/workers/a.conf" ] && [ ! -e "$a/.hive" ] && [ ! -L "$a/.local/bin/codex" ] &&
-    cmp "$LAB/original" "$a/.ssh/authorized_keys" ||
+    cmp "$LAB/original" "$a/.ssh/authorized_keys" && [ ! -e "$a/.zprofile" ] ||
     fail "移除后钥匙、配置或仓库错误"
 [ "$(grep '^Host ' "$q/ssh_config")" = 'Host hive-b' ] &&
     [ ! -e "$b/.hive/ssh_config" ] || fail "移除后未刷新连接配置"

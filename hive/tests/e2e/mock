@@ -7,6 +7,7 @@ case $cmd in
         [[ $# == 2 && $1 == [ab] ]] || exit 255
         export HOME="$LAB/$1/home"
         export CODEX_HOME="$HOME/.codex" PATH="$HOME/.local/bin:$LAB/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        case $1 in a) export SHELL=/bin/zsh ;; *) export SHELL=/bin/bash ;; esac
         unset HIVE_SSH_SHIM
         cd "$HOME" || exit 255
         exec /bin/zsh -f -c "$2" ;;
