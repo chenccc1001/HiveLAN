@@ -79,7 +79,7 @@ Open that Codex chat in Orca (can't find it? Click **+** in the top tab bar → 
 Install HiveLAN, connect one computer, then walk me through a practice run: https://github.com/chenccc1001/HiveLAN
 ```
 
-Codex asks you to approve a few actions, then opens an invitation dialog. Click「复制邀请」(Copy invitation) and go to the other Mac; if both Macs use the same Apple ID, you can paste there directly. The invitation works once, expires in an hour, and is only for your own Mac.
+If Codex asks for approval, allow it. When the invitation dialog opens, click「复制邀请」(Copy invitation) and go to the other Mac; if both Macs use the same Apple ID, you can paste there directly. The invitation works once, expires in an hour, and is only for your own Mac.
 
 **You're on track when you see the「复制邀请」dialog.**
 

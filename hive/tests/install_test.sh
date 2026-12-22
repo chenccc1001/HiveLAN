@@ -104,7 +104,7 @@ done
 grep -Fq '先读 [hive/SKILL.md]' "$src/../SKILL.md" || fail "仓库入口未指向新说明"
 grep -Fq "给 AI 助手：请先读 [hive/SKILL.md](hive/SKILL.md)" "$src/../README.md" || fail "首页缺少给助手的指引"
 if grep -Eq 'HIVE-JOIN-OK|hive (token|add|send|update)|把令牌交给' "$src/README.md"; then fail "仍有旧接入流程"; fi
-grep -Fq '我需要你先点几次批准，然后再去另一台电脑' "$skill" || fail "未预告批准"
+grep -Fq '中途可能要你点几次批准，之后再去另一台电脑' "$skill" || fail "未预告批准"
 grep -Fq "'$entry' invite a && '$entry' add a && '$entry' login a" "$skill" || fail "没有在离开前一起申请批准"
 if grep -Fq "'$entry' progress a" "$skill"; then fail "仍需单独查进度"; fi
 grep -Fq "所有 hive 命令都在沙箱外运行" "$skill" || fail "未说明执行环境"
