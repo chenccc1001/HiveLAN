@@ -31,10 +31,10 @@ description: 在主力电脑安装 HiveLAN，接入和管理其他电脑，在 O
 
 ## 在 Orca 连上工蜂
 
-“我来把工蜂 a 加到 Orca。”以下 `orca` 指主力电脑的命令。Mac 上优先用本会话的 `"$ORCA_CLI_COMMAND"`，未设置才用 `command -v orca` 查找。用完整路径，找不到就停。
+登录命令只给出连接资料，加到 Orca 由你来做。先说“我来把工蜂 a 加到 Orca。”以下 `orca` 指主力电脑的命令。Mac 上优先用本会话的 `"$ORCA_CLI_COMMAND"`，未设置才用 `command -v orca` 查找。用完整路径，找不到就停。
 
 1. 查 `orca host list --json` 和 `orca environment list --json`，记下同名 SSH 行的编号。只凭名称不能认定目标。
-2. 读 `orca skills get orca-computer-use`，再试 `orca computer get-app-state --environment local --app Orca --no-screenshot --json`。能看到控件就不用再要权限。说缺权限时运行 `orca computer permissions --id accessibility --json`，系统设置会打开“辅助功能”那一页。然后说“要让我帮你填，还差一项权限。请在刚打开的‘辅助功能’里，打开‘Orca Computer Use’右边的开关，不是上面那个‘Orca’。要密码就输这台 Mac 的开机密码，旁边的英文小窗口不用管。开好后回来说‘好了’。不想开也行，告诉我，我带你自己填。”结束这一回合等答复。填表用不到录屏权限，不要提。
+2. 读 `orca skills get orca-computer-use`，再试 `orca computer get-app-state --environment local --app Orca --no-screenshot --json`。能看到控件就不用再要权限。说缺权限时运行 `orca computer permissions --id accessibility --json`，系统设置会打开“辅助功能”那一页。然后说“我要在 Orca 里替你填好工蜂的连接资料，还差一项权限。请在刚打开的‘辅助功能’里，打开‘Orca Computer Use’右边的开关，不是上面那个‘Orca’。要密码就输这台 Mac 的开机密码，旁边的英文小窗口不用管。开好后回来说‘好了’。不想开也行，告诉我，我带你自己填。”结束这一回合等答复。填表用不到录屏权限，不要提。
 3. 自动填写只操作本机 Orca 设置 → 远程主机（Remote hosts）页的“SSH 远程主机”（SSH hosts）那一块，不碰同页上方的“远程 Orca 服务器”。用上面的命令看控件，用 click 或 set-value，每次操作后重读。界面文字随系统语言变，括号里是英文界面的名称。已有候选或重试先只读核对编辑页。重名难辨或资料不符就停，不覆盖。确认没有才点“添加主机”（Add host），照下表填写登录成功时返回的实际值。
 
 | 界面上的格子 | 填什么 |
@@ -45,19 +45,23 @@ description: 在主力电脑安装 HiveLAN，接入和管理其他电脑，在 O
 
 点到下一格后，地址可能拆成两格。核对名称、账号、地址和钥匙路径，其他默认，再点“添加主机”保存。已有目标核对后关闭编辑页。该行未连接且不在连接中时点“连接”（Connect）。
 
-4. 本人不给权限，或自动填写失败时，先查列表里是否已保存。没保存就说“那我们自己填。照屏幕上的小窗口一步一步来，它会一直浮在最上面。”运行 `~/.local/bin/hive fill a`，续读到它退出。小窗口会带用户打开表格、逐格粘贴、保存并点“连接”，不要在聊天里逐格给，表格打开后用户看不到聊天。手填时你看不到格子，能连上就算填对。已保存但没连上，就请本人点那一行的“连接”。仍连不上多半是填错了，用 `orca host rm --host "ssh:$H" --json` 删掉这次新加的那一行，再填一遍。
+4. 本人不给权限，或自动填写失败时，先查列表里是否已保存。没保存就说“那我们自己填，‘系统设置’可以关掉了。照屏幕上的小窗口一步一步来，它会一直浮在最上面。”运行 `~/.local/bin/hive fill a`，用户要花几分钟，续读到它退出。中途取消了，等本人说“继续填”再重新运行。小窗口会带用户打开表格、逐格粘贴、保存并点“连接”，不要在聊天里逐格给，表格打开后用户看不到聊天。手填时你看不到格子，能连上就算填对。已保存但半分钟后还没连上，先用 `~/.local/bin/hive status a` 看那台 Mac 在不在线，再请本人回到“设置 → 远程主机”，点那一行的“连接”，把屏幕上写的字告诉你。仍连不上多半是填错了，用 `orca host rm --host "ssh:$H" --json` 删掉这次新加的那一行，再填一遍。
 
-再查两份列表。按新增行差异和名称或已核实的原行确定唯一 SSH 行 H。用 H 匹配唯一的 `orcadDeployment.sshTargetId`，取对应 kind 为 environment 的编号 E。等 `orca status --environment "$E" --json` 返回 `result.runtime.reachable` 为真才继续。持续失败就停。“工蜂 a 还没连好，请先别开新窗口。”
+再查两份列表。按新增行差异和名称或已核实的原行，在第一份里确定唯一 SSH 行 H。在第二份里找 `orcadDeployment.sshTargetId` 等于 H 的唯一一条，它的编号就是 E。连上后第一份会多出一行同名的 environment，是同一台电脑，不算重名。等 `orca status --environment "$E" --json` 返回 `result.runtime.reachable` 为真才继续。持续失败就停。“工蜂 a 还没连好，请先别开新窗口。”
 
 ## 打开练习
 
-只要求接入就到此为止，不派活。本人已要求练习才继续。“接下来在 main-蜂王 里练习一次，会用到工蜂 a 的 Codex 额度。”只由 main-蜂王 派单，原对话不派。
+先用 `orca agent list --environment local --json` 看有没有标题是 main-蜂王 的聊天。
 
-两端练习都用普通文件夹，不用 Git 项目。没装开发工具的 Mac 会弹出“命令行开发者工具”窗口，两台都可能。本人问起就说“这是苹果自带的提示。点‘安装’，要下载字体就点‘跳过’，再点‘同意’，不用等它装完。”查 `orca skills installed --json`，缺失才运行 `orca skills install --skill orchestration --agent codex`。先查已有聊天和目录，重试只补缺项。新增工蜂复用蜂王目录和 main-蜂王，不重复开课。
+- 已经有了，说明这次是又加一台，或者把原来那台重新接回来。以 b 为例，不管本人有没有要求练习，都照下面的写法运行 `~/.local/bin/hive practice b` 和登记工蜂目录的那一行，让 main-蜂王 找得到它。不开新窗口，也不派活，说“工蜂 b 接好了。在 main-蜂王 里直接叫它就行。”然后结束。
+- 还没有，只要求接入就到此为止，不派活。
+- 还没有，本人已要求练习，就说“接下来在 main-蜂王 里练习一次，会用到工蜂 a 的 Codex 额度。”再往下做，重试只补缺项。只由 main-蜂王 派单，原对话不派。
 
-运行 `~/.local/bin/hive practice a "$H" "$E"`。成功输出两行，依次是蜂王目录 Q、工蜂目录 W。新建 W 时会放一张随机命名的空卡，名字只记在蜂王 Q 下的 `.hive-orca-a.txt` 第四行。旧记录没有卡名就停，不向旧目录补写。对照 `~/.hive/MAIN.md` 核对《入门指引.md》，副本不同就把下方提示中的教程换为已安装的 `~/.hive/MAIN.md`，保留原文件。
+两端练习都用普通文件夹，不用 Git 项目。没装开发工具的 Mac 会弹出“命令行开发者工具”窗口，两台都可能。本人问起就说“这是苹果自带的提示。点‘安装’，要下载字体就点‘跳过’，再点‘同意’，不用等它装完。”查 `orca skills installed --json`，缺失才运行 `orca skills install --skill orchestration --agent codex`。
 
-逐条代入已核实的值，a 换成实际工蜂名，`${W##*/}` 是工蜂练习目录名。分别用 `orca repo list` 核对两端登记，已有就跳过对应行。缺值、失败或不匹配就停。开窗前先说“画面会切到 main-蜂王，接下来在那边看。”只在首次开窗时传入练习请求，别带卡名。
+运行 `~/.local/bin/hive practice a "$H" "$E"`。成功输出两行，依次是蜂王目录 Q、工蜂目录 W。W 里有一张随机命名的空卡，名字只记在蜂王 Q 下的 `.hive-orca-a.txt` 第四行。在 Orca 里删掉重加过，或者文件夹被删了，它会另备一份，照新的登记。对照 `~/.hive/MAIN.md` 核对《入门指引.md》，副本不同就把下方提示中的教程换为已安装的 `~/.hive/MAIN.md`，保留原文件。
+
+逐条代入已核实的值，a 换成实际工蜂名，`${W##*/}` 是工蜂练习目录名。分别用 `orca repo list` 核对两端登记，已有就跳过对应行。缺值、失败或不匹配就停。开窗前先说“画面会切到一个新聊天，名叫 main-蜂王，以后派活都在那里。接下来在那边看。”只在首次开窗时传入练习请求，别带卡名。
 
 ```bash
 orca repo add --environment "$E" --path "$W" --kind folder --json
@@ -65,6 +69,8 @@ orca repo add --environment local --path "$Q" --kind folder --json
 orca agent launch --environment local --agent codex --worktree "path:$Q" --surface chat --focus --prompt "本人已要求一次只读练习。工蜂 a，练习目录「${W##*/}」，用 Codex。请按《入门指引.md》直接派一次，核对文件名后教我分工。" --json
 ```
 
-确认 `result.outcome.kind` 为 structured，取 `result.outcome.sessionId` 为 sid。运行 `orca chat rename --environment local --session "$sid" --name 'main-蜂王' --json`，核对 `result.applied`。回执丢失或打开终端时用 `orca agent list --environment local --json` 查原会话，不重复启动。已派练习就查原任务，不重派。只由新对话核对工蜂实际回报和卡名，一致才说“工蜂 a 找到了〈名字〉，第一次派活成功。”接着举例教助手数量、模型和思考强度，不再派第二单。
+确认 `result.outcome.kind` 为 structured，取 `result.outcome.sessionId` 为 sid。运行 `orca chat rename --environment local --session "$sid" --name 'main-蜂王' --json`，核对 `result.applied`。回执丢失或打开终端时用 `orca agent list --environment local --json` 查原会话，不重复启动。已派练习就查原任务，不重派。
+
+改好名就结束这一回合，说“main-蜂王 已经打开，练习也交给它了。请在那边看，出现‘第一次派活成功’就对了。以后想让工蜂 a 做事，也直接在那边说。”余下的由新对话做。它核对工蜂实际回报和卡名，一致才说“工蜂 a 找到了〈名字〉，第一次派活成功。”接着举例教助手数量、模型和思考强度，不再派第二单。
 
 日常分工按 `orca skills get orchestration` 和项目授权办理。查在线情况用 `~/.local/bin/hive status`。明确要求移除时先核对目标和未完工作，再运行 `~/.local/bin/hive remove a`。这会清除该工蜂的 HiveLAN 设置并保留项目。那台电脑的 Codex 登录也会留着，Orca 和 Tailscale 中的设备记录需另行处理。

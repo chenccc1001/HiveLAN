@@ -124,7 +124,6 @@ else
     step "第一次没有权限，照说明书只打开「辅助功能」，不用重开 Orca"
     grep permission_denied <<<"$(control get-app-state)" || fail "没给权限时应当报缺权限"
     orca computer permissions --id accessibility --json >/dev/null || fail "打开系统设置"
-    sleep 3; screencapture -x "$out/shots/权限.png"
     # 用户打开那个开关。开关要密码，这里直接改系统的记录。
     sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "insert or replace into access
         (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags)
