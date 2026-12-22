@@ -35,7 +35,7 @@ description: 在主力电脑安装 HiveLAN，接入和管理其他电脑，在 O
 
 1. 查 `orca host list --json` 和 `orca environment list --json`，记下同名 SSH 行的编号。只凭名称不能认定目标。
 2. 读 `orca skills get orca-computer-use`，再试 `orca computer get-app-state --environment local --app Orca --no-screenshot --json`。能看到控件就不用再要权限。说缺权限时运行 `orca computer permissions --id accessibility --json`，系统设置会打开“辅助功能”那一页。然后说“我要在 Orca 里替你填好工蜂的连接资料，还差一项权限。请在刚打开的‘辅助功能’里，打开‘Orca Computer Use’右边的开关，不是上面那个‘Orca’。要密码就输这台 Mac 的开机密码，旁边的英文小窗口不用管。开好后回来说‘好了’。不想开也行，告诉我，我带你自己填。”结束这一回合等答复。填表用不到录屏权限，不要提。
-3. 自动填写只操作本机 Orca 设置 → 远程主机（Remote hosts）页的“SSH 远程主机”（SSH hosts）那一块，不碰同页上方的“远程 Orca 服务器”。用上面的命令看控件，用 click 或 set-value，每次操作后重读。界面文字随系统语言变，括号里是英文界面的名称。已有候选或重试先只读核对编辑页。重名难辨或资料不符就停，不覆盖。确认没有才点“添加主机”（Add host），照下表填写登录成功时返回的实际值。
+3. 自动填写只操作本机 Orca 设置 → 远程主机（Remote hosts）页的“SSH 远程主机”（SSH hosts）那一块，不碰同页上方的“远程 Orca 服务器”。用上面的命令看控件，用 click 或 set-value，每次操作后重读。界面文字随系统语言变，括号里是英文界面的名称。已有候选或重试先只读核对编辑页。名称、账号相同，只有地址不同，多半是这台电脑重新加入过。照最后一节用 forget 的办法删掉那一行，再重新加，不用移除工蜂。其他资料不符或重名难辨就停，不覆盖。确认没有才点“添加主机”（Add host），照下表填写登录成功时返回的实际值。
 
 | 界面上的格子 | 填什么 |
 |---|---|
