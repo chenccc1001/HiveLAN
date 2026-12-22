@@ -108,6 +108,10 @@ cat <<'JSON'
 }
 JSON
 SH
+cat >"$tmp/bin/caffeinate" <<'SH'
+#!/bin/bash
+echo "$*" >>"$HOME/awake"
+SH
 cat >"$HIVE_SSH_SHIM" <<'SH'
 #!/bin/bash
 set -u
@@ -301,6 +305,10 @@ for name in a b; do
     contains "$keys" 'keep-me'
     HOME="$tmp/$name" HIVE_HOME="$remote" "$remote/bin/hive" _worker codex-status >"$tmp/worker" || fail "工蜂入口"
     contains "$tmp/worker" "$tmp/$name/.local/bin:/opt/homebrew/bin:/usr/local/bin"
+done
+for name in a b; do
+    for ((i=0; i<20; i++)); do [ ! -s "$tmp/$name/awake" ] || break; sleep 0.2; done
+    grep -Fxq -- '-i -t 7200' "$tmp/$name/awake" || fail "接入时没让工蜂 $name 保持清醒"
 done
 path_line='export PATH="$PATH:$HOME/.local/bin" # HiveLAN'
 printf 'alias a=1 # \265\304\n%s\n' "$path_line" | cmp - "$tmp/a/.zprofile" || fail "zsh 的登录设置"

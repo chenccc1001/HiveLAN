@@ -192,6 +192,7 @@ paste_invite join2 "$out/line2"
 step "主力电脑接入"
 "$hive" add a || fail "接入"
 "$hive" list | tee "$out/list" && contains "$out/list" '在线'
+pgrep -u bee -lf 'caffeinate -i -t 7200' || fail "没让工蜂保持清醒"
 
 step "登录：真的向 OpenAI 要一个验证码，网页上的授权用假钥匙代替"
 "$hive" login a >"$out/hint" 2>&1 &

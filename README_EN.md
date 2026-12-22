@@ -67,7 +67,7 @@ Codex on your main Mac is the **queen**. It hands out tasks and checks results. 
 - [ ] On your main Mac, install Orca ([Apple silicon](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg) · [Intel](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg); Apple menu → About This Mac shows your chip): open the download, drag Orca to Applications, then open it. It's a free, open-source app that runs several AI chats in one window.
 - [ ] Open Orca for the first time: pick the chat interface, choose Codex as the default agent, and continue through the other pages. Then click the button to install Codex, click **Sign in**, and sign in with your ChatGPT account on the page that opens. If Codex won't install, see the [setup guide (Chinese)](hive/README.md#主力电脑发一句话).
 - [ ] Back in Orca, click the **Codex Chat** tab at the top, say “hi” to Codex and get a reply.
-- [ ] Both Macs run macOS 13.5 or later (About This Mac shows this too), are online and won't sleep. The other Mac is signed in as an administrator (System Settings → Users & Groups shows “Admin” under your name), and chatgpt.com opens in its browser.
+- [ ] Both Macs run macOS 13.5 or later (About This Mac shows this too) and are online. If one is a laptop, plug it in and keep the lid open. The other Mac is signed in as an administrator (System Settings → Users & Groups shows “Admin” under your name), and chatgpt.com opens in its browser.
 - [ ] If the other Mac goes online through a proxy app, turn on the app's TUN mode (also called enhanced mode). With only the system proxy on, web pages open but the worker's Codex can't connect.
 
 > [!IMPORTANT]
@@ -163,6 +163,8 @@ This can appear on either Mac if it's brand new. It's Apple's own prompt, becaus
 </p>
 
 **Project files don't sync automatically.** Before running tests or checking a guide, make sure the worker Mac has your project files and tools. Keep the files out of Desktop, Documents and Downloads, where macOS may hide them from the worker. A new folder in your home folder (in Finder, Go → Home) is the safest place.
+
+**A sleeping Mac can't take work.** For the first two hours after connecting, the worker Mac won't fall asleep on its own; after that its own settings apply. To hand it work at any time, open System Settings → Energy on that Mac (Battery → Options… on a laptop) and turn on “Prevent automatic sleeping when the display is off”. The display still turns off.
 
 Just say it in「main-蜂王」(your first worker is a, the second b):
 

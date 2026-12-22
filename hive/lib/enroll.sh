@@ -330,6 +330,8 @@ _enroll_remote_keys() {
         [ ! -L "$keys" ] || return 1
     if [ "$action" = add ]; then
         mkdir -p "$home" && chmod 700 "$home" && printf 'worker\n' >"$home/role" || return 1
+        # 传文件、登录和练习要好一会儿，人又在另一台电脑前。两小时内别让这台 Mac 自己睡着。
+        nohup caffeinate -i -t 7200 </dev/null >/dev/null 2>&1 &
         # Orca 派活时开一个新终端直接敲 codex，全新的 Mac 找不到它。
         # 往本人的登录设置补一行，接在最后，不盖过自己装的那份。
         case ${SHELL:-} in
