@@ -22,17 +22,47 @@
 1. 两台 Mac 都是 macOS 13.5 或更新版本（看苹果菜单 →「关于本机」），都联网，别让它们睡眠。另一台用管理员账号登录（「系统设置 → 用户与群组」里，你的名字下面写着「管理员」），浏览器能打开 chatgpt.com。
 2. 只在主力电脑上安装 [Tailscale](https://tailscale.com/download/mac)，登录并连接。另一台不用自己装，接入时会自动装上。
 3. 下载 Orca（[Apple 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg) · [Intel 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg)，是哪种芯片看苹果菜单 →「关于本机」），打开下载的文件，把 Orca 拖进「应用程序」，再从那里打开。
-4. 在 Orca 里打开一个 Codex 聊天：第一次打开时按引导选「聊天界面」，默认智能体选 Codex，再添加一个项目（随便选一个空文件夹）；提示「安装 Codex」就点安装，提示「登录」就用 ChatGPT 账号登录。以后找不到，就点顶部标签栏的「＋」→ Codex，选聊天，别选带「(CLI)」的。把下面这句话发过去：
+4. 第一次打开 Orca，选「聊天界面」，默认智能体选 Codex，其他几页点「继续」。接着点「安装 Codex」，装好后点「登录」，在打开的网页里用 ChatGPT 账号登录。
+5. 回到 Orca，点顶部的「Codex Chat」标签，旁边多出来的英文标签不用管。对 Codex 说「你好」，能收到回复就行。以后找不到这个聊天，就点顶部标签栏的「＋」→ Codex，选聊天，别选带「(CLI)」的。
+6. 把下面这句话发过去：
 
    ```text
    帮我安装 HiveLAN，接入一台电脑，再带我练习一次：https://github.com/chenccc1001/HiveLAN
    ```
 
-5. 中途可能会请你批准，点允许就行。没问就不用管。
-6. 弹出「复制邀请」窗口时，点「复制邀请」，然后去另一台 Mac。两台登录同一个 Apple ID 时，到那边可以直接粘贴；不是的话，见下面「两台 Mac 不能互相粘贴」。
-7. 邀请从首次生成起一小时内有效，只能用一次。只给你自己的另一台 Mac 用，别发给别人。
+7. 中途可能会请你批准，点允许就行。没问就不用管。
+8. 弹出「复制邀请」窗口时，点「复制邀请」，然后去另一台 Mac。两台登录同一个 Apple ID 时，到那边可以直接粘贴；不是的话，见下面「两台 Mac 不能互相粘贴」。
+9. 邀请从首次生成起一小时内有效，只能用一次。只给你自己的另一台 Mac 用，别发给别人。
 
 **看到「复制邀请」弹窗就对了。**
+
+<details>
+<summary>Orca 显示「无法安装 Codex」</summary>
+
+先点「重试」。还是不行的话，比如括号里写着 403，是 GitHub 暂时不让你这个网络下载。换成 Codex 官方的装法：
+
+1. 按 <kbd>⌘</kbd> + <kbd>空格</kbd>，搜「终端」并打开。粘贴下面这一行，按 <kbd>回车</kbd>，等它停下来。
+
+   ```bash
+   curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh
+   ```
+
+2. 按 <kbd>⌘</kbd> + <kbd>Q</kbd> 退出 Orca，再重新打开，接着点「登录」。
+
+</details>
+
+<details>
+<summary>弹出「命令行开发者工具」窗口</summary>
+
+全新的 Mac 上，两台都可能弹出这个窗口，写着「“git”命令需要使用命令行开发者工具」。这是苹果自带的提示，因为 Orca 要用到里面的工具。
+
+1. 点「安装」。
+2. 要是说需要下载字体，点「跳过」。
+3. 点「同意」。
+
+它在后台下载安装，不用等，也不影响练习。点「取消」的话，以后还会再弹。
+
+</details>
 
 <details>
 <summary>对话说需要一把「管理钥匙」</summary>

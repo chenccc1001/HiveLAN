@@ -52,7 +52,7 @@ description: 在主力机安装 HiveLAN，接入和管理其他电脑，在 Orca
 
 只要求接入就到此为止，不派活。本人已要求练习才继续。“接下来在 main-蜂王 里练习一次，会用到工蜂 a 的 Codex 额度。”只由 main-蜂王 派单，原对话不派。
 
-两端练习都用普通文件夹，不用 Git 项目。工蜂没装开发工具时，调用 Git 可能弹出安装窗口。查 `orca skills installed --json`，缺失才运行 `orca skills install --skill orchestration --agent codex`。先查已有聊天和目录，重试只补缺项。新增工蜂复用蜂王目录和 main-蜂王，不重复开课。
+两端练习都用普通文件夹，不用 Git 项目。没装开发工具的 Mac 会弹出“命令行开发者工具”窗口，两台都可能。本人问起就说“这是苹果自带的提示。点‘安装’，要下载字体就点‘跳过’，再点‘同意’，不用等它装完。”查 `orca skills installed --json`，缺失才运行 `orca skills install --skill orchestration --agent codex`。先查已有聊天和目录，重试只补缺项。新增工蜂复用蜂王目录和 main-蜂王，不重复开课。
 
 运行 `~/.local/bin/hive practice a "$H" "$E"`。已有蜂王目录时末尾追加其绝对路径。成功输出两行，依次是蜂王目录 Q、工蜂目录 W。新建 W 时会放一张随机命名的空卡，名字只记在蜂王 Q 下的 `.hive-orca-a.txt` 第四行。旧记录没有卡名就停，不向旧目录补写。对照 `~/.hive/MAIN.md` 核对《入门指引.md》，副本不同就把下方提示中的教程换为已安装的 `~/.hive/MAIN.md`，保留原文件。
 

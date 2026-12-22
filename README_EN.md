@@ -65,7 +65,8 @@ Codex on your main Mac is the **queen**. It hands out tasks and checks results. 
 
 - [ ] On your main Mac, install [Tailscale](https://tailscale.com/download/mac), sign in and connect. It's free for personal use and lets your Macs find each other across routers. You don't need to install it on the other Mac.
 - [ ] On your main Mac, install Orca ([Apple silicon](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg) · [Intel](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg); Apple menu → About This Mac shows your chip): open the download, drag Orca to Applications, then open it. It's a free, open-source app that runs several AI chats in one window.
-- [ ] Say “hi” to Codex in Orca and get a reply. On first launch, follow the guide: pick the chat interface, choose Codex as the default agent, and add any empty folder as a project. If it asks you to install Codex or sign in, do it with your ChatGPT account.
+- [ ] Open Orca for the first time: pick the chat interface, choose Codex as the default agent, and continue through the other pages. Then click the button to install Codex, click **Sign in**, and sign in with your ChatGPT account on the page that opens.
+- [ ] Back in Orca, click the **Codex Chat** tab at the top, say “hi” to Codex and get a reply.
 - [ ] Both Macs run macOS 13.5 or later (About This Mac shows this too), are online and won't sleep. The other Mac is signed in as an administrator (System Settings → Users & Groups shows “Admin” under your name), and chatgpt.com opens in its browser.
 
 > [!IMPORTANT]
@@ -134,6 +135,13 @@ This only appears if the other Mac isn't signed in to Codex yet.
 <summary>Codex asks you to give Orca Computer Use a permission</summary>
 
 Codex needs it to fill in the worker's connection details in Orca for you. Open System Settings → Privacy & Security, go to the item Codex names (Accessibility, or Screen & System Audio Recording — called Screen Recording on older macOS), and turn it on for Orca Computer Use. If you'd rather not, Codex will walk you through filling them in by hand.
+
+</details>
+
+<details>
+<summary>A window offers to install the “command line developer tools”</summary>
+
+This can appear on either Mac if it's brand new. It's Apple's own prompt, because Orca uses one of these tools. Click **Install**, then **Agree**. Everything downloads in the background: you don't need to wait, and the practice run works without it.
 
 </details>
 

@@ -18,7 +18,7 @@
 
 ## 助手内部的分工约定
 
-两端练习都用普通文件夹，不用 Git 项目。工蜂没装开发工具时，调用 Git 可能弹出安装窗口。两端文件不自动同步。两台真 Mac 的全流程尚未实测。
+两端练习都用普通文件夹，不用 Git 项目。没装开发工具的 Mac 会弹出“命令行开发者工具”窗口，本人问起就请本人点“安装”，不用等它装完，不影响练习。两端文件不自动同步。两台真 Mac 的全流程尚未实测。
 
 Mac 上 `orca` 优先用本会话的 `"$ORCA_CLI_COMMAND"`，未设置才用 `command -v orca` 查找。用完整路径，每条命令带入已核实的值。先读 `orca skills get orchestration` 和随包的 `references/placement-and-remote.md`。
 

@@ -65,7 +65,8 @@
 
 - [ ] 主力电脑装好 [Tailscale](https://tailscale.com/download/mac)，登录并连接。它让两台 Mac 隔着路由器也能互相找到，个人免费；另一台不用自己装。
 - [ ] 主力电脑装好 Orca（[Apple 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg) · [Intel 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg)，芯片看苹果菜单 →「关于本机」）：打开下载的文件，把 Orca 拖进「应用程序」再打开。它是免费开源的桌面应用，一个窗口能开好几个 AI 对话。
-- [ ] 在 Orca 里对 Codex 说「你好」，能收到回复。第一次打开时按引导选「聊天界面」，默认智能体选 Codex，添加项目时随便选一个空文件夹；提示「安装 Codex」或「登录」就照做，用 ChatGPT 账号登录。
+- [ ] 第一次打开 Orca，选「聊天界面」，默认智能体选 Codex，其他几页点「继续」。接着点「安装 Codex」，装好后点「登录」，在打开的网页里用 ChatGPT 账号登录。
+- [ ] 回到 Orca，点顶部的「Codex Chat」标签，对 Codex 说「你好」，能收到回复。
 - [ ] 两台都是 macOS 13.5 或更新版本（也在「关于本机」里看），都联网、别睡眠。另一台用管理员账号登录（「系统设置 → 用户与群组」里，你的名字下面写着「管理员」），浏览器能打开 chatgpt.com。
 
 > [!IMPORTANT]
@@ -134,6 +135,13 @@
 <summary>Codex 请你给 Orca Computer Use 打开权限</summary>
 
 Codex 要替你在 Orca 里填好工蜂的连接资料，为此需要一项系统权限。它说缺哪一项，就打开「系统设置 → 隐私与安全性」，点进那一项（「辅助功能」或「录屏与系统录音」，较早的系统叫「屏幕录制」），为 Orca Computer Use 打开开关。不想给也行，Codex 会改成一格一格教你手填。
+
+</details>
+
+<details>
+<summary>弹出「命令行开发者工具」窗口</summary>
+
+全新的 Mac 上，两台都可能弹出这个窗口。这是苹果自带的提示，因为 Orca 要用到里面的工具。点「安装」，要是说需要下载字体就点「跳过」，再点「同意」。它在后台下载安装，不用等，也不影响练习。
 
 </details>
 
