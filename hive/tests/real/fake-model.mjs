@@ -84,7 +84,9 @@ function decide(input) {
   const users = input.filter(item => item.type === 'message' && item.role === 'user').map(textOf)
     .filter(text => !/^<(environment_context|user_instructions)|^# AGENTS\.md/.test(text.trim()));
   const prompt = users.find(text => text.includes('--type worker_done'));
-  const who = prompt ? '工蜂' : users.some(text => text.includes('只读练习')) ? '蜂王' : '其他';
+  // 新开的聊天没说自己是谁，要靠 Codex 自动带上那个文件夹里的 AGENTS.md。
+  const known = input.some(item => /^# AGENTS\.md[^]*main-蜂王/.test(textOf(item).trim()));
+  const who = prompt ? '工蜂' : known || users.some(text => text.includes('只读练习')) ? '蜂王' : '其他';
   const kept = input.filter(item => item.type !== 'message' || item.role !== 'user' || users.includes(textOf(item)));
   const seen = outputs(input).at(-1);
   if (seen && input.at(-1).type === 'custom_tool_call_output') {

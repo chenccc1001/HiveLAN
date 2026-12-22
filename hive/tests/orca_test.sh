@@ -134,6 +134,7 @@ for A in a b; do
     [[ $card =~ ^示例卡-[a-zA-Z0-9]{6}$ && -f $W/$card && ! -s $W/$card ]] || fail "缺少唯一空卡"
     absent out "$card"
     absent "$Q/入门指引.md" "$card"
+    contains "$Q/AGENTS.md" '先读这里的《入门指引.md》'
     printf '%s\n' "ssh-$A" "env-$A" "$W" "$card" >"expected-$A"
     mode "$Q/.hive-orca-$A.txt" 600
     practice "$A" "ssh-$A" "env-$A" >again && cmp out again || fail "重试丢目录"
@@ -144,6 +145,7 @@ for A in a b; do
     cmp "expected-$A" "$Q/.hive-orca-$A.txt" || fail "记录不符"
 done
 echo 用户改过的教程 >"$Q/入门指引.md"
+echo 用户改过的 >"$Q/AGENTS.md"
 
 # 旧资料用不上就另备一份，不停下，也不动工蜂上原来的文件夹。
 record="$Q/.hive-orca-b.txt"
@@ -168,7 +170,7 @@ for bad in '其他文件' ''; do
 done
 head -3 expected-b >"$record"
 renew ssh-b env-b '旧版只有三行'
-cmp expected-a "$Q/.hive-orca-a.txt" && [ "$(cat "$Q/入门指引.md")" = 用户改过的教程 ] || fail "动了别的资料"
+cmp expected-a "$Q/.hive-orca-a.txt" && [ "$(cat "$Q/入门指引.md" "$Q/AGENTS.md")" = $'用户改过的教程\n用户改过的' ] || fail "动了别的资料"
 rm -r "$Q"
 practice a ssh-a env-a >again || fail "蜂王的文件夹删了，没能重新准备"
 [[ $(head -1 again) != "$Q" ]] && cmp "$root/MAIN.md" "$(head -1 again)/入门指引.md" || fail "没有新的蜂王文件夹"
@@ -180,6 +182,8 @@ for field in '标签（Label）.*名称' '主机或别名（Host or alias）.*�
     grep -q "^| $field" "$root/SKILL.md" && grep -q "^| $field\|^| ${field%%.*} |" "$root/README.md" || fail "手填漏项 $field"
 done
 contains "$root/SKILL.md" 'hive invite a --new'
+# Codex 默认只把名字和位置给 AI 看，说明文字不给，名字要一看就懂
+contains "$root/SKILL.md" 'name: hivelan-connect-worker-computers'
 contains "$root/SKILL.md" '只要求接入就到此为止，不派活'
 contains "$root/SKILL.md" '--prompt "本人已要求一次只读练习。工蜂 a，练习目录「${W##*/}」'
 contains "$root/MAIN.md" '不把卡片名'

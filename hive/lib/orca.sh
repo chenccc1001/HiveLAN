@@ -105,6 +105,9 @@ cmd_practice() (
         q=$(mktemp -d "$HOME/蜂群练习.XXXXXX") && cp "$home/MAIN.md" "$q/入门指引.md" &&
             printf '%s\n' "$q" >"$home/practice-path" || die "没能准备蜂王的练习文件夹。"
     fi
+    # 在这个文件夹里新开的 Codex 聊天会自动读它。main-蜂王 关掉了，或者聊太久忘了，也能接着派活。
+    [ -e "$q/AGENTS.md" ] || printf '%s\n' '这个文件夹里的 Codex 就是 main-蜂王，替本人把活派给其他电脑上的工蜂。本人提到工蜂、派活、接入或移除电脑时，先读这里的《入门指引.md》，照着做。' >"$q/AGENTS.md" ||
+        die "没能准备蜂王的练习文件夹。"
     _enroll_auto_update "$name" || exit 1
     record="$q/.hive-orca-$name.txt"
     # 编号没变，卡片也还在工蜂上，才接着用。在 Orca 里删掉重加过、换了 Mac 或删了文件夹，就另备一份。
