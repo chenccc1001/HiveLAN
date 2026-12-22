@@ -19,7 +19,7 @@
 
 ## 主力电脑发一句话
 
-1. 两台 Mac 都是 macOS 13.5 或更新版本（看苹果菜单 →「关于本机」），都联网，别让它们睡眠。另一台用管理员账号登录（「系统设置 → 用户与群组」里，你的名字下面写着「管理员」），浏览器能打开 chatgpt.com。
+1. 两台 Mac 都是 macOS 13.5 或更新版本（看苹果菜单 →「关于本机」），都联网，别让它们睡眠。另一台用管理员账号登录（「系统设置 → 用户与群组」里，你的名字下面写着「管理员」），浏览器能打开 chatgpt.com。它要是靠代理软件上网，打开那个软件的「TUN」模式（也叫「虚拟网卡」或「增强模式」）。只开「系统代理」的话，网页能打开，工蜂的 Codex 却连不上。
 2. 只在主力电脑上安装 [Tailscale](https://tailscale.com/download/mac)，登录并连接。另一台不用自己装，接入时会自动装上。
 3. 下载 Orca（[Apple 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg) · [Intel 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg)，是哪种芯片看苹果菜单 →「关于本机」），打开下载的文件，把 Orca 拖进「应用程序」，再从那里打开。
 4. 第一次打开 Orca，选「聊天界面」，默认智能体选 Codex，其他几页点「继续」。接着点「安装 Codex」，装好后点「登录」，在打开的网页里用 ChatGPT 账号登录。
@@ -185,6 +185,13 @@ Codex 要替你在 Orca 里填好工蜂的连接资料，为此需要一项系�
 <summary>对话说「工蜂 a 还没连好，请先别开新窗口。」</summary>
 
 先别开新对话。确认另一台 Mac 开着、联网、没有睡眠，再回原来的对话告诉 Codex。
+
+</details>
+
+<details>
+<summary>派出去五分钟了，还没有回报</summary>
+
+对「main-蜂王」说「怎么还没有回报」，它会去看工蜂停在哪里。要是说工蜂连不上网，先检查那台 Mac 的网络。靠代理软件上网的话，打开那个软件的「TUN」模式（也叫「虚拟网卡」或「增强模式」），再说「继续」。
 
 </details>
 

@@ -68,6 +68,7 @@ Codex on your main Mac is the **queen**. It hands out tasks and checks results. 
 - [ ] Open Orca for the first time: pick the chat interface, choose Codex as the default agent, and continue through the other pages. Then click the button to install Codex, click **Sign in**, and sign in with your ChatGPT account on the page that opens. If Codex won't install, see the [setup guide (Chinese)](hive/README.md#主力电脑发一句话).
 - [ ] Back in Orca, click the **Codex Chat** tab at the top, say “hi” to Codex and get a reply.
 - [ ] Both Macs run macOS 13.5 or later (About This Mac shows this too), are online and won't sleep. The other Mac is signed in as an administrator (System Settings → Users & Groups shows “Admin” under your name), and chatgpt.com opens in its browser.
+- [ ] If the other Mac goes online through a proxy app, turn on the app's TUN mode (also called enhanced mode). With only the system proxy on, web pages open but the worker's Codex can't connect.
 
 > [!IMPORTANT]
 > **Only connect Macs you control and trust.** Setup turns on Remote Login on the other Mac so your main Mac can control it, and AI working there may read and change files without asking you each time. [What the other Mac opens up (Chinese)](hive/README.md#接入后另一台-mac-会开放什么)
