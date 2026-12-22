@@ -5,13 +5,16 @@ ui() { "$node" "$here/orca-ui.mjs" "$@"; }
 orca() { "$ORCA_CLI_COMMAND" "$@"; }
 field() { "$python" -I -c "import json,sys; r=json.load(sys.stdin)['result']; print($1)"; }
 control() { orca computer "$@" --environment local --app Orca --no-screenshot --json; }
-# 第一行同时含有各段文字的控件，点它或往里填。
+tree() { control get-app-state | field 'r["snapshot"]["treeText"]'; }
+# 找到第一行同时含有两段文字的控件，点它或往里填。窗口还没画好就等一等再找。
 act() {
-    local what=$1 text=$2 kind=$3 lines number; shift 3
-    lines=$(control get-app-state | field 'r["snapshot"]["treeText"]' | grep -F -- "$text" | grep -F -- "$kind")
-    number=$(sed -nE '1s/^[^0-9]*([0-9]+).*/\1/p' <<<"$lines")
-    [ -n "$number" ] && control "$what" --element-index "$number" "$@" >/dev/null || fail "助手没能操作「${text}」"
-    sleep 1
+    local what=$1 text=$2 kind=$3 number i; shift 3
+    for ((i=0; i<20; i++)); do
+        number=$(tree 2>/dev/null | grep -F -- "$text" | grep -F -- "$kind" | sed -nE '1s/^[^0-9]*([0-9]+).*/\1/p')
+        if [ -n "$number" ] && control "$what" --element-index "$number" "$@" >/dev/null; then sleep 1; return; fi
+        sleep 1
+    done
+    tree; fail "助手没能操作「${text}」"
 }
 
 step "两边的 Codex 都接到假模型"
@@ -39,12 +42,20 @@ for service in Accessibility ScreenCapture; do
         values ('kTCCService$service', 'com.stablyai.orca.computer-use', 0, 2, 4, 1, 'UNUSED', 0)" || fail "打开权限"
 done
 /Applications/Orca.app/Contents/MacOS/Orca --remote-debugging-port=9222 '--remote-allow-origins=*' >"$out/orca.log" 2>&1 &
-# 欢迎页和本项目无关，直接记成已看过。
-ui eval 'window.api.onboarding.update({ closedAt: Date.now() }).then(() => { location.reload(); return "跳过欢迎页" })' || fail "打开 Orca"
-sleep 6
+# 欢迎页和本项目无关，直接记成已看过。窗口没加载完会报错，等一等再试。
+for ((i=0; i<30; i++)); do
+    ! ui eval 'window.api.onboarding.update({ closedAt: Date.now() }).then(() => { location.reload(); return "跳过欢迎页" })' \
+        2>"$out/ui.log" || break
+    sleep 1
+done
+[ "$i" -lt 30 ] || { cat "$out/ui.log"; fail "打开 Orca"; }
 
 step "照说明书填表，保存，连接"
-control hotkey --key 'CmdOrCtrl+,' >/dev/null; sleep 2
+for ((i=0; i<20; i++)); do
+    sleep 2
+    control hotkey --key 'CmdOrCtrl+,' >/dev/null 2>&1; sleep 1
+    ! grep -q 远程主机 <<<"$(tree 2>/dev/null)" || break
+done
 act click 远程主机 ''
 act click 添加主机 button
 act set-value 标签 settable --value "$label"
