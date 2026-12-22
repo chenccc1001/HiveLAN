@@ -161,7 +161,7 @@ This can appear on either Mac if it's brand new. It's Apple's own prompt, becaus
   <sub>Illustration. The real conversation happens in the「main-蜂王」chat in Orca.</sub>
 </p>
 
-**Project files don't sync automatically.** Before running tests or checking a guide, make sure the worker Mac has your project files and tools.
+**Project files don't sync automatically.** Before running tests or checking a guide, make sure the worker Mac has your project files and tools. Keep the files out of Desktop, Documents and Downloads, where macOS may hide them from the worker. A new folder in your home folder (in Finder, Go → Home) is the safest place.
 
 Just say it in「main-蜂王」(your first worker is a, the second b):
 

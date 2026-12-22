@@ -111,7 +111,9 @@ if [ "${MANUAL:-}" = 1 ]; then
         sleep 1
         screencapture -x "$out/shots/手填-$field.png"
         [ "$(osascript -l JavaScript -e 'ObjC.import("CoreGraphics")
-            ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(17, 0))).map(item => item.kCGWindowOwnerName)
+            // 从前往后数，菜单栏里的图标不算
+            ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(17, 0)))
+                .filter(item => item.kCGWindowLayer < 20).map(item => item.kCGWindowOwnerName)
                 .find(name => ["Orca", "osascript"].includes(name))')" = osascript ] || fail "小窗口被 Orca 盖住了"
         click 贴好了 || fail "小窗口没了"
     done
