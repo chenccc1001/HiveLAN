@@ -56,7 +56,6 @@ wire_api = "responses"'
 printf '%s\n' "$config" >"$HOME/.codex/config.toml" && on_bee 'cat >~/.codex/config.toml' <<<"$config" || fail "改 Codex 设置"
 
 step "第一次打开真的 Orca，照首页走完欢迎页，点「安装 Codex」"
-defaults write -g AppleLanguages -array zh-Hans-CN
 # 用户会在系统设置里给 Orca Computer Use 打开这两项。
 for service in Accessibility ScreenCapture; do
     sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "insert or replace into access

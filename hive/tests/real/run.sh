@@ -20,6 +20,20 @@ app=/Applications/Orca.app
 step() { printf '\n===== %s（第 %s 秒）\n' "$*" "$SECONDS"; }
 get() { curl -qfsSL --retry 3 --connect-timeout 20 "$@"; }
 on_bee() { ssh -F "$HOME/.hive/ssh_config" -o BatchMode=yes hive-a -- "$1"; }
+# 替用户点弹窗里的按钮。给了第二个参数，就先填进输入框。
+click() {
+    local fill='' i
+    [ -z "${2:-}" ] || fill="set value of text field 1 of window 1 to \"$2\""
+    for ((i=0; i<30; i++)); do
+        ! osascript -e 'tell application "System Events"' -e 'tell (first process whose name is "osascript")' \
+            -e "$fill" -e "click button \"$1\" of window 1" -e 'end tell' -e 'end tell' >/dev/null 2>"$out/click.log" || return 0
+        sleep 1
+    done
+    echo "没等到弹窗里的「$1」：$(cat "$out/click.log")"
+    pkill -f 'display dialog'
+    return 1
+}
+defaults write -g AppleLanguages -array zh-Hans-CN
 
 if [ "${FRESH:-}" = 1 ]; then
     step "把预装的开发工具和 Homebrew 藏起来，像全新的 Mac"
@@ -77,7 +91,7 @@ paste_invite() {
     sed -E "s/$prefix-auth-[a-z0-9]+/（钥匙）/g" "$log" | sed -n '/^正在准备连接/,/^结果/p'
 }
 
-step "准备主力机：替掉要账号和点弹窗的两处，装最新版 Orca"
+step "准备主力机：替掉要 Tailscale 账号的一处，装最新版 Orca"
 cat >"$out/bin/curl" <<SH
 #!/bin/bash
 case \${!#} in
@@ -86,15 +100,6 @@ case \${!#} in
     https://api.tailscale.com/*/keys) cat >/dev/null; printf '{"key":"$prefix-auth-%s"}\n200\n' "\$(openssl rand -hex 12)" ;;
     https://api.tailscale.com/*) cat >/dev/null; printf '{}\n200\n' ;;
     *) exec /usr/bin/curl "\$@" ;;
-esac
-SH
-cat >"$out/bin/osascript" <<'SH'
-#!/bin/bash
-case $* in
-    *复制邀请*) echo 复制邀请 ;;
-    *复制并打开授权页*) echo 复制并打开授权页 ;;
-    *获取验证码*) echo 获取验证码 ;;
-    *) exit 1 ;;
 esac
 SH
 # 主力机的 Tailscale 用同一套真程序，另开一个不建虚拟网卡的后台。
@@ -155,9 +160,11 @@ fi
 sudo rm -rf /Applications/Tailscale.app
 export PATH="$out/bin:$PATH"
 hive="$HOME/.local/bin/hive"
-printf 'fake-token\n' | "$hive" token - || fail "授权"
+click 好 fake-token &
+"$hive" token </dev/null && [ "$(cat "$HOME/.hive/secrets/tailscale_api_token")" = fake-token ] || fail "授权"
 
-step "发邀请，真剪贴板里就是那一行"
+step "发邀请，点「复制邀请」，剪贴板里就是那一行"
+click 复制邀请 &
 "$hive" invite a >"$out/invite" && grep -F -- '--queen-key' "$out/invite" >"$out/line" || fail "没有邀请"
 [ "$(pbpaste)" = "$(cat "$out/line")" ] || fail "剪贴板内容不同"
 
@@ -166,6 +173,7 @@ paste_invite join1 "$out/line"
 [ "$rc" = 10 ] || fail "结果应当是加入失败，实际 $rc"
 
 step "说「加入失败」，换一条新邀请。先输错一次密码，再加入"
+click 复制邀请 &
 "$hive" invite a --new >"$out/invite2" && grep -F -- '--queen-key' "$out/invite2" >"$out/line2" || fail "没有新邀请"
 if cmp -s "$out/line" "$out/line2"; then fail "还是旧邀请"; fi
 # 邀请不改。只在入网时把地址换成临时服务器，把假钥匙换成它发的真钥匙。
@@ -188,6 +196,7 @@ step "主力机接入"
 step "登录：真的向 OpenAI 要一个验证码，网页上的授权用假钥匙代替"
 "$hive" login a >"$out/hint" 2>&1 &
 login=$!
+click 获取验证码 && click 复制并打开授权页
 while kill -0 "$login" 2>/dev/null && ! grep -q 正在等待授权 "$out/hint"; do sleep 1; done
 sed -E 's/^[A-Z0-9]+-[A-Z0-9]+$/（验证码）/' "$out/hint"
 [[ $(pbpaste) =~ ^[A-Z0-9]{4,5}-[A-Z0-9]{4,5}$ ]] && killall Safari || fail "没拿到验证码，或没打开授权页"
