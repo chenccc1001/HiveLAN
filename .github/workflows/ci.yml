@@ -24,4 +24,4 @@ jobs:
           if ! command -v shellcheck >/dev/null; then brew install shellcheck; fi
           shellcheck -x -P hive -P hive/tests -S warning \
             hive/bin/hive hive/*.sh hive/lib/*.sh hive/build/*.sh \
-            hive/tests/*.sh hive/tests/e2e/* scripts/*.sh
+            hive/tests/*.sh hive/tests/e2e/* hive/tests/real/*.sh scripts/*.sh

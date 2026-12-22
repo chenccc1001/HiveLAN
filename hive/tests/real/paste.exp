@@ -1,0 +1,39 @@
+#!/usr/bin/expect -f
+# 像真人一样：用另一个账号打开终端，在 zsh 里粘贴整行、按回车、输开机密码。由 run.sh 用管理员身份启动。
+set f [open [lindex $argv 0]]
+set line [string trimright [read $f] "\n"]
+close $f
+set timeout 20
+# 和“终端”打开新窗口时用的是同一条命令。
+spawn -noecho env TERM=xterm-256color LANG=zh_CN.UTF-8 login -fp bee
+proc prompt {} {
+    expect {
+        -re {% } {}
+        timeout { puts "\n等不到提示符"; exit 2 }
+        eof { puts "\n打不开终端"; exit 2 }
+    }
+    sleep 1
+}
+prompt
+send "sudo -n true\r"
+prompt
+send -- "\033\[200~$line\033\[201~"
+sleep 1
+send "\r"
+set timeout 200
+set tries 0
+expect {
+    "请输入这台 Mac 的开机密码：" { sleep 1; incr tries; send -- [expr {$tries == 1 ? "wrong\r" : "$env(bee_pw)\r"}]; exp_continue }
+    "请再输入一次这台 Mac 的登录密码" { sleep 1; send -- "$env(bee_pw)\r"; exp_continue }
+    "这个窗口可以关了。" { set rc 0 }
+    "加入失败" { set rc 10 }
+    -re {(密码不对|没有取得管理员权限|没能安装|太旧|没能完整下载|远程登录还没打开|再回到这台电脑刚才粘贴邀请的)} { set rc 11 }
+    timeout { puts "\n等结果超时"; exit 5 }
+    eof { puts "\n提前退出"; exit 6 }
+}
+set timeout 10
+expect -re {% }
+puts "\n结果 $rc"
+send "exit\r"
+expect eof
+exit $rc

@@ -1,0 +1,40 @@
+name: 用真的软件走一遍
+on:
+  # 每周一自动走一遍，Orca、Codex 或 macOS 变了能早点知道。失败时 GitHub 会发邮件。
+  schedule:
+    - cron: '43 1 * * 1'
+  workflow_dispatch:
+  # 发布前也跑这一份
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  real:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-26, no_fda: 1 }
+          - { os: macos-15, no_fda: 1 }
+          - { os: macos-15-intel, upgrade: 1 }
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: 从安装到第一次派活，再移除
+        env:
+          # 像普通用户那样，不给终端完全磁盘访问权限
+          NO_FDA: ${{ matrix.no_fda }}
+          # 先装已发布的版本再升级
+          UPGRADE: ${{ matrix.upgrade }}
+        run: /bin/bash hive/tests/real/run.sh
+      - name: 保存 Orca 窗口截图
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ matrix.os }}
+          path: ${{ runner.temp }}/real/shots
+          if-no-files-found: ignore
