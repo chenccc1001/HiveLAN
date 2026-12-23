@@ -125,8 +125,8 @@ if [ "$1" != queen-2 ]; then
     await net 240 临时控制服务器
     remember "$(cat "$out/got/host")"
     tunnel access tcp --hostname "$(cat "$out/got/host")" --url 127.0.0.1:8080
-    # 临时通道有时开得慢，要等好几分钟
-    reach 900
+    # 临时通道有时开得慢，见过要等十六分钟的
+    reach 1500
 fi
 ts=$(cat "$repo/hive/TS_VERSION")
 tailscale_exe="${PROGRAMFILES:-}/Tailscale/tailscale.exe"
