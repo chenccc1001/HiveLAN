@@ -1,6 +1,6 @@
 #!/bin/bash
 # 在 GitHub 的一次性 Mac 上，用真的软件把整个流程走一遍：安装主力电脑，发邀请，在“另一台电脑”
-# 的终端里粘贴，加入网络，传 Codex，接到 Orca，打开 main-蜂王 派一次活，两边重启后再派一次，最后移除工蜂。
+# 的终端里粘贴，加入网络，传 Codex，接到 Orca，打开 main-蜂王 派一次活，两边的程序都关掉再打开后再派一次，最后移除工蜂。
 # “另一台电脑”是同一台 Mac 上的新账号。没有 Tailscale 账号，用自己开的控制服务器代替官方的；
 # 没有 ChatGPT 账号，用 fake-model.mjs 代替模型。其余都是真的。
 # 会新建账号、改系统设置，绝不能在自己的电脑上运行。
@@ -202,7 +202,7 @@ key=$(sed -n 's/^钥匙文件位置：//p' "$out/hint")
 # shellcheck source=tests/real/orca.sh
 source "$here/orca.sh"
 
-step "照说明书移除工蜂，Orca 里的那一行也删掉，那边恢复原样"
+step "照说明书移除工蜂，Orca 里的那一行、那边 HiveLAN 的文件和主力电脑的钥匙都删掉"
 for handle in $(orca terminal list --environment "$E" --json | field '*[t["handle"] for t in r["terminals"]]'); do
     orca terminal close --environment "$E" --terminal "$handle" --json >/dev/null || fail "关不掉工蜂上的终端"
 done

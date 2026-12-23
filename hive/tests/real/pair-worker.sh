@@ -50,7 +50,7 @@ if [ -s "$out/model.log" ]; then cut -c1-300 "$out/model.log"; fi
 if [ -n "${WINDIR:-}" ] && [ -e "$role" ]; then
     ps 'Get-WinEvent -LogName OpenSSH/Operational -MaxEvents 25 | ForEach-Object Message'
 fi
-step "核对恢复原样"
+step "核对移除干净：HiveLAN 的文件和主力电脑的钥匙都没了"
 [ ! -e "$role" ] || fail "主力电脑没有走到移除"
 sleep 5
 [ ! -e "$bee_home/.hive" ] || { ls -laR "$bee_home/.hive" | head -20; fail "还留着 HiveLAN 的东西"; }

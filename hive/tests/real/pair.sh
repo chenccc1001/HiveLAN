@@ -1,9 +1,9 @@
 #!/bin/bash
 # shellcheck disable=SC2034
-# 用 GitHub 的两台一次性电脑，把 Mac 和 Windows 混着接一遍。每台电脑各跑一份：
+# 用 GitHub 的两台一次性电脑，把 Mac 和 Windows 的四种搭配各接一遍。每台电脑各跑一份：
 #   pair.sh net            开一个临时的 Tailscale 控制服务器，借 Cloudflare 的临时通道让其他几台连得上
 #   pair.sh queen-1 / 2    主力电脑：安装、发邀请 / 接入、登录、接到 Orca、派活、移除
-#   pair.sh worker         另一台电脑：等邀请，粘贴，等主力电脑用完，核对恢复原样
+#   pair.sh worker         另一台电脑：等邀请，粘贴，等主力电脑用完，核对移除干净
 # 没有 Tailscale 和 ChatGPT 账号，这两样和 run.sh 一样用替身。其余都是真的。绝不能在自己的电脑上运行。
 set -u -o pipefail
 here=$(cd "$(dirname "$0")" && pwd) || exit 1
@@ -51,11 +51,18 @@ tunnel() {
     chmod +x "$file"
     nohup "$file" "$@" >"$out/tunnel.log" 2>&1 </dev/null &
 }
+# 临时网址刚开出来，常常好几分钟都查不到。它和临时通道的总入口在同一处，直接把总入口的地址记进这台电脑的 hosts。
+remember() {
+    local ip
+    ip=$(curl -qfsS --retry 5 -m 10 -H 'accept: application/dns-json' 'https://1.1.1.1/dns-query?name=api.trycloudflare.com&type=A' | grep -Eo '"data":"[0-9.]+"' | head -1 | tr -dc 0-9.)
+    [ -n "$ip" ] || fail "查不到临时通道的地址"
+    if [ -n "${WINDIR:-}" ]; then printf '\r\n%s %s\r\n' "$ip" "$1" >>"$(cygpath "$WINDIR")/System32/drivers/etc/hosts"
+    else echo "$ip $1" | sudo tee -a /etc/hosts >/dev/null; fi || fail "记不下临时网址"
+}
 # 等 $1 秒内能连上控制服务器
 reach() {
     local i
     for ((i=0; i<$1; i++)); do
-        [ "$(uname -s)" != Darwin ] || ((i % 15 != 14)) || { sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder; }
         ! curl -qfsS -m 5 "$url/health" 2>/dev/null || { echo; return; }
         sleep 1
     done
@@ -74,12 +81,6 @@ if [ "$1" = net ]; then
         sleep 1
     done
     [ -n "$host" ] || { cat "$out/tunnel.log"; fail "没开成临时通道"; }
-    # 网址要过一会儿才查得到。别的电脑查早了，会把“没有”记住好一阵。
-    for ((i=0; i<60; i++)); do
-        ! grep -q '"Answer"' <<<"$(curl -qfsS -m 5 -H 'accept: application/dns-json' "https://1.1.1.1/dns-query?name=$host&type=A")" || break
-        sleep 2
-    done
-    sleep 5
     net=100.64 # Tailscale 用的公共网段
     cat >config.yaml <<YAML
 server_url: $url
@@ -94,13 +95,13 @@ policy: { mode: file, path: policy.json }
 unix_socket: hs.sock
 disable_check_updates: true
 YAML
-    # 三组互相看不见，工蜂都能叫 a
-    printf '{"acls":[%s]}' "$(for u in ww mw wm; do printf '{"action":"accept","src":["%s@"],"dst":["%s@:*"]},' $u $u; done | sed 's/,$//')" >policy.json
+    # 四组互相看不见，工蜂都能叫 a
+    printf '{"acls":[%s]}' "$(for u in ww mw wm mm; do printf '{"action":"accept","src":["%s@"],"dst":["%s@:*"]},' $u $u; done | sed 's/,$//')" >policy.json
     nohup ./headscale serve -c config.yaml >serve.log 2>&1 &
     sleep 4
     echo "$host" >"$out/got/host"
     reach 10
-    for u in ww mw wm; do
+    for u in ww mw wm mm; do
         ./headscale -c config.yaml users create $u >/dev/null || { cat serve.log; fail "建用户"; }
         id=$(./headscale -c config.yaml users list -o json | jq ".[]|select(.name==\"$u\").id")
         for who in queen worker; do
@@ -116,12 +117,14 @@ if [ "$1" = net-wait ]; then
     exit 0
 fi
 
-# PAIR 是 ww、mw、wm，前一个字母是主力电脑，后一个是另一台。
+# PAIR 是 ww、mw、wm、mm，前一个字母是主力电脑，后一个是另一台。
 queen=${PAIR%?} worker=${PAIR#?}
 if [ "$1" != queen-2 ]; then
     await net 240 临时控制服务器
+    remember "$(cat "$out/got/host")"
     tunnel access tcp --hostname "$(cat "$out/got/host")" --url 127.0.0.1:8080
-    reach 150
+    # 临时通道有时开得慢，要等好几分钟
+    reach 900
 fi
 ts=$(cat "$repo/hive/TS_VERSION")
 tailscale_exe="${PROGRAMFILES:-}/Tailscale/tailscale.exe"

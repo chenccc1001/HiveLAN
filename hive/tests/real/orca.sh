@@ -193,7 +193,7 @@ sid=$(orca agent launch --environment local --agent codex --worktree "path:$Q" -
 [ "$(orca chat rename --environment local --session "$sid" --name 'main-蜂王' --json | field 'r["applied"]')" = True ] || fail "改名"
 heard '工蜂 a 找到了〈示例卡-[A-Za-z0-9]{6}〉，第一次派活成功' 4-派活
 
-step "第二天：两台都重启过，工蜂自己连回来，接着派活"
+step "第二天：两边的程序都关掉再打开，工蜂自己连回来，接着派活"
 quit_orca
 restart_bee
 open_orca
