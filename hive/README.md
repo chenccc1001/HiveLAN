@@ -290,7 +290,7 @@ Codex 要替你在 Orca 里填好工蜂的连接资料，为此需要一项系�
 先读 [蜂王操作说明](SKILL.md)。下面两行仍有占位符时停止。主力电脑是 Mac 就运行第一行，是 Windows 就在 PowerShell 里运行第二行。安装成功后立即读 `~/.agents/skills/hive/SKILL.md`，按它核实钥匙、需要时打开弹窗，再发邀请。
 
 ```bash
-( d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' EXIT; u='https://github.com/chenccc1001/HiveLAN/releases/download/hive-0.4.0/hive-0.4.0.tar.gz'; for url in "https://gh-proxy.com/$u" "$u"; do if { curl -qfsSL --proto '=https' --connect-timeout 15 --max-time 180 -o "$d/pkg" "$url" && h=$(shasum -a 256 <"$d/pkg") && [ "${h%% *}" = '6b2eb2b13aed992cbc5f92ab68acda01eb9dfd6c0302b710fda1957ecf21f502' ] && tar -xzf "$d/pkg" -C "$d"; } 2>>"$d/download.log"; then /bin/bash "$d/hive/install.sh"; exit $?; fi; done; echo '暂时没装上。请稍后说“重试安装”。' >&2; exit 1 )
+( d=$(mktemp -d) || exit 1; trap 'rm -r "$d"' EXIT; u='https://github.com/chenccc1001/HiveLAN/releases/download/hive-0.4.0/hive-0.4.0.tar.gz'; for url in "https://gh-proxy.com/$u" "$u"; do if { curl -qfsSL --proto '=https' --connect-timeout 15 --max-time 180 -o "$d/pkg" "$url" && h=$(shasum -a 256 <"$d/pkg") && [ "${h%% *}" = '6b2eb2b13aed992cbc5f92ab68acda01eb9dfd6c0302b710fda1957ecf21f502' ] && tar -xzf "$d/pkg" -C "$d"; } 2>>"$d/download.log"; then /bin/bash "$d/hive/install.sh"; exit $?; fi; done; echo '暂时没装上。请稍后说“重试安装”。' >&2; exit 1 )
 ```
 
 ```powershell
