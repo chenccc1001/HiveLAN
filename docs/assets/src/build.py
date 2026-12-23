@@ -3,6 +3,7 @@ import buttons
 import chat_demo
 import footer
 import hive_story  # 导入时就算好了主动画
+import how_it_works
 import social
 import start_steps
 import who_for
@@ -20,6 +21,7 @@ if __name__ == "__main__":
     who_for.build_all()       # 浅色 + 深色
     start_steps.build_all()   # 浅色 + 深色
     chat_demo.build_all()     # 浅色 + 深色
+    how_it_works.build_all()  # 浅色 + 深色
     buttons.build()
     footer.build()
     social.build()

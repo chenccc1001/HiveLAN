@@ -314,6 +314,67 @@ def arrow_head(x, y, angle_deg, size=9):
     return f'M{pts[0][0]:.1f} {pts[0][1]:.1f}L{x:g} {y:g}L{pts[1][0]:.1f} {pts[1][1]:.1f}'
 
 
+# ---- 原理图（how_it_works.py）用的几样东西：钥匙、门、包裹、一句话、路由器 ----
+# 钥匙、包裹和那句话会在画面里走来走去，和蜜蜂、任务气泡一样是“实物”，深色版里颜色不变。
+
+def key(x, y):
+    """蜂蜜色的钥匙，齿朝右，和蜂王的王冠同一种画法；钥匙头是一格小蜂巢。(x, y) 是中心，长约 67。"""
+    return (f'<path transform="translate({x:g} {y:g})" fill="{HONEY}" fill-rule="evenodd" stroke="{keep(NAVY)}" '
+            f'stroke-width="{LW_BEE}" stroke-linejoin="round" d="M-20 -15L-7 -7.5V-3.5H31q3 0 3 3.5t-3 3.5H30v7.5h-6v-7.5h-4.5v6'
+            f'h-6v-6H-7V7.5L-20 15 -33 7.5V-7.5ZM-20 -5.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0 -11Z"/>')
+
+
+DOOR_W, DOOR_H = 62, 112
+_DOOR_K, _DOOR_D = .34, 18      # 开着的门扇：剩下的宽度比例、外沿往下斜多少
+
+
+def door_css(opened):
+    """门扇、门扇外沿在“开 / 关”两种状态下的 CSS transform（给动画用），返回 (门扇, 外沿)。"""
+    import math
+    if not opened:
+        return "scale(1,1) skewY(0deg)", "translate(0px,0px)"
+    a = math.degrees(math.atan(_DOOR_D / DOOR_W))
+    return f"scale({_DOOR_K},1) skewY({-a:.1f}deg)", f"translate({DOOR_W * (1 - _DOOR_K):.1f}px,{_DOOR_D}px)"
+
+
+def door(x, yb, cls="door"):
+    """一扇正面看的门，门轴在右边。(x, yb) 是门底中点。平时画成开着的样子，返回 (门洞, 门扇)，走进门的东西夹在两层中间。
+    cls 是门扇的动画类名，外沿那条线是 cls + "e"：它单独平移，不然门扇压扁时线也跟着变细。"""
+    w, h = DOOR_W, DOOR_H
+    dev = f'stroke="{NAVY}" stroke-opacity="{DEVICE_OPACITY}" stroke-width="{LW}" stroke-linejoin="round" stroke-linecap="round"'
+    hole = f'd="M{x - w / 2:g} {yb - h:g}h{w}v{h}h{-w}Z"'
+    leaf, edge = (t.replace("deg", "").replace("px", "") for t in door_css(True))
+    return (f'<path {hole} fill="#ffffff"/><path {hole} fill="{HONEY}" fill-opacity=".35" {dev}/>',
+            f'<g transform="translate({x + w / 2:g} {yb - h:g})"><g class="{cls}" transform="{leaf}">'
+            f'<path d="M0 0H{-w}V{h}H0Z" fill="{CREAM}"/><path d="M0 0H{-w}M0 {h}H{-w}" fill="none" {dev}/>'
+            f'<circle cx="{13 - w}" cy="{h * .52:g}" r="5" fill="{HONEY}" stroke="{NAVY}" stroke-width="{LW_FINE}"/></g>'
+            f'<path class="{cls}e" transform="{edge}" d="M{-w} 0V{h}" {dev}/><path d="M0 0V{h}" {dev}/></g>')
+
+
+def parcel(x, y):
+    """贴着蜂蜜色封条的小包裹，里面是 Codex。(x, y) 是中心，48×38。"""
+    ink = f'stroke="{keep(NAVY)}" stroke-linejoin="round"'
+    return (f'<g transform="translate({x:g} {y:g})"><rect x="-24" y="-19" width="48" height="38" rx="5" fill="{keep(CREAM)}" '
+            f'{ink} stroke-width="{LW_BEE}"/><path d="M-6 -19h12v9l-6 -4 -6 4Z" fill="{HONEY}" {ink} stroke-width="{LW_FINE}"/>'
+            f'<use href="#mk-codex" x="-9" y="-6" width="18" height="18"/></g>')
+
+
+def message(x, y):
+    """路上走的一句话：对话窗口里“我说的话”的缩小版，蜂蜜色小对话气泡。(x, y) 是中心，尖角在下面 21。"""
+    ink = f'stroke="{keep(NAVY)}" stroke-linejoin="round" stroke-linecap="round"'
+    return (f'<g transform="translate({x:g} {y:g})"><path d="M-15 -18H15a9 9 0 0 1 9 9V4a9 9 0 0 1 -9 9H6L0 21 -6 13H-15a9 9 0 0 1 -9 -9V-9'
+            f'a9 9 0 0 1 9 -9Z" fill="#fbe7c9" {ink} stroke-width="{LW_BEE}"/><path d="M-13 -7H13M-13 2H4" fill="none" {ink} '
+            f'stroke-width="{LW}"/></g>')
+
+
+def router(x, yb, led=""):
+    """家里的路由器：两根天线、两个指示灯。(x, yb) 是底边中点，灰蓝色，比主角轻一档。led 是指示灯的动画类名。"""
+    c = f' class="{led}"' if led else ""
+    return (f'<g transform="translate({x:g} {yb:g})" fill="none" stroke="{GREY}" stroke-width="{LW_BEE}" stroke-linecap="round" '
+            f'stroke-linejoin="round"><path d="M-21 -21V-46M21 -21V-46"/><rect x="-31" y="-21" width="62" height="20" rx="6" fill="{CREAM}"/>'
+            f'<path{c} d="M-18 -11h.1M-8 -11h.1" stroke="{HONEY}" stroke-width="5"/><path d="M7 -11h12"/></g>')
+
+
 def svg_doc(w, h, title, desc, body, css="", defs_xml=""):
     style = f"<style>\n{css}\n</style>" if css else ""
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-labelledby="title desc">

@@ -11,7 +11,7 @@
 
 <h3 align="center">One chat for all your computers</h3>
 
-<p align="center"><sub>Under the hood: Tailscale + SSH bring your other computer into Orca, and Codex on your main one sends it work.</sub></p>
+<p align="center"><sub>Under the hood: Tailscale + SSH bring your other computer into Orca, and Codex on your main one sends it work. <a href="#how-it-works">See how it works</a></sub></p>
 
 <p align="center">
   <a href="#start"><img src="docs/assets/btn-start-en.svg?v=2" height="52" alt="Connect a computer" /></a>
@@ -186,6 +186,28 @@ You can also pick the model and reasoning effort, for example “Ask worker a to
 **Files don't sync between your computers.** If a file is on your main computer, tell the queen where it is. It sends the worker a copy and brings the finished result back to your main computer's desktop. If the files are already on the worker and it's a Mac, keep them out of Desktop, Documents and Downloads, where macOS may hide them from the worker. A new folder in your home folder (in Finder, Go → Home) is the safest place. Any tools your tests need must already be installed on the worker.
 
 **A sleeping computer can't take work.** For the first two hours after connecting, the worker won't fall asleep on its own; after that its own settings apply. To hand it work at any time, change its sleep setting. On a Mac, open System Settings → Energy (Battery → Options… on a laptop) and turn on “Prevent automatic sleeping when the display is off”. The screen still turns off. On a PC, open Settings → System, then Power (Power & battery on a laptop) on Windows 11 or Power & sleep on Windows 10, and set sleep to Never when plugged in.
+
+<br>
+
+## How it works
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/assets/how-it-works-en-mobile-dark.svg?v=1" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/how-it-works-en-dark.svg?v=1" />
+    <source media="(max-width: 600px)" srcset="docs/assets/how-it-works-en-mobile.svg?v=1" />
+    <img src="docs/assets/how-it-works-en.svg?v=1" width="100%" alt="Orca hands out tasks, Tailscale builds the road, SSH opens the door, Codex does the work. A message from the Orca window on the main computer crosses the router, goes through a door opened with a key and reaches the worker bee on the other computer. The result comes back the same way." />
+  </picture>
+</p>
+
+HiveLAN connects four existing tools, and each has one job:
+
+- **Tailscale builds the road.** It lets your computers find each other across routers, and everything sent along that road is encrypted.
+- **SSH opens the door.** SSH is remote login. Your main computer uses its own key to get into the other one, then installs Codex and the parts Orca needs there. HiveLAN opens the door in that direction only.
+- **Orca hands out tasks.** It's the window you type in. Tasks go out from here, and results come back here.
+- **Codex does the work.** It's the AI, and there's one on each computer. The one on your main computer listens to you and checks results; the one on the other computer does the job.
+
+For the details, see the [design notes (Chinese)](docs/00-设计-v3.md).
 
 <br>
 

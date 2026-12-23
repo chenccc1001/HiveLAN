@@ -11,7 +11,7 @@
 
 <h3 align="center">一台电脑指挥，几台电脑一起干活</h3>
 
-<p align="center"><sub>技术上：用 Tailscale + SSH 把另一台电脑接进 Orca，在主力电脑的 Codex 对话里给它派活。</sub></p>
+<p align="center"><sub>技术上：用 Tailscale + SSH 把另一台电脑接进 Orca，在主力电脑的 Codex 对话里给它派活。<a href="#原理">看原理图</a></sub></p>
 
 <p align="center">
   <a href="#开始"><img src="docs/assets/btn-start.svg?v=2" height="52" alt="接入另一台电脑" /></a>
@@ -179,6 +179,28 @@ Codex 要替你在 Orca 里填好工蜂的连接资料，为此需要一项系�
 **两台电脑的文件不会自动同步。** 文件在主力电脑上，就告诉蜂王放在哪，它会送一份给工蜂，做好的再取回主力电脑的桌面。文件本来就在工蜂那台上的话，是 Mac 就别放在「桌面」「文稿」「下载」里，工蜂可能看不到。在「访达」菜单「前往 → 个人」里新建一个文件夹来放，最稳。跑测试要用的工具，得先在工蜂那台装好。
 
 **另一台电脑睡着了就派不了活。** 刚接入的两小时里，它不会自己睡着，之后照它原来的设置。想随时能派活，Mac 就在「系统设置 → 能耗」（笔记本在「电池 → 选项…」）里打开「显示器关闭时，防止自动进入睡眠」，屏幕照样会关；Windows 11 在「设置 → 系统 → 电源」（笔记本叫「电源和电池」），Windows 10 在「设置 → 系统 → 电源和睡眠」，把插电时的睡眠改成「从不」。
+
+<br>
+
+## 原理
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/assets/how-it-works-mobile-dark.svg?v=1" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/how-it-works-dark.svg?v=1" />
+    <source media="(max-width: 600px)" srcset="docs/assets/how-it-works-mobile.svg?v=1" />
+    <img src="docs/assets/how-it-works.svg?v=1" width="100%" alt="Orca 派活，Tailscale 铺路，SSH 开门，Codex 干活。主力电脑 Orca 窗口里的一句话，沿路越过路由器，走进钥匙打开的门，交给另一台电脑里的工蜂，结果再沿原路回来。" />
+  </picture>
+</p>
+
+HiveLAN 把四样现成的工具接在一起，各管一件事：
+
+- **Tailscale 铺路。** 它让两台电脑隔着路由器也能互相找到，路上传的东西都是加密的。
+- **SSH 开门。** SSH 就是远程登录。主力电脑拿着自己的钥匙进到另一台，把 Codex 和派活要用的部件装好。HiveLAN 只让主力电脑进另一台，反过来不行。
+- **Orca 派活。** 它是你说话的窗口。活从这里派出去，结果也回到这里。
+- **Codex 干活。** 它是真正动手的 AI，两台电脑上各有一个：主力电脑上的听你说、核对结果，另一台上的动手做。
+
+想看得更细，见[设计说明](docs/00-设计-v3.md)。
 
 <br>
 

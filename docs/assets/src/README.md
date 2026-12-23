@@ -8,18 +8,19 @@
 cd docs/assets/src
 python3 build.py          # 全部重新生成
 python3 hive_story.py     # 只生成主动画 hive-story.svg、英文版 hive-story-en.svg 和两者的深色版
-python3 who_for.py        # 只生成适合谁的 8 张（中英 × 桌面/手机 × 浅/深），start_steps.py、chat_demo.py 同理
+python3 who_for.py        # 只生成适合谁的 8 张（中英 × 桌面/手机 × 浅/深），start_steps.py、chat_demo.py、how_it_works.py 同理
 ```
 
 | 脚本 | 生成 |
 |---|---|
-| `hive_art.py` | 公共部件和线稿规范：颜色、线宽、字号、蜂巢格 `cell()`、蜜蜂 `bee()`、笔记本 `laptop()`、气泡；深色配色表 `DARK` 和 `dark_mode()`（不单独运行） |
+| `hive_art.py` | 公共部件和线稿规范：颜色、线宽、字号、蜂巢格 `cell()`、蜜蜂 `bee()`、笔记本 `laptop()`、气泡，原理图用的钥匙、门、包裹、一句话、路由器；深色配色表 `DARK` 和 `dark_mode()`（不单独运行） |
 | `marks.svgfrag` | Codex / Claude / Antigravity 图标片段，图标归各自所有者，仅用于标识 |
 | `hive_story.py` | `hive-story.svg` 主动画（20 秒一循环）；`hive-story-en.svg` 英文版（只换四步名和图例）；两张各有深色版 `*-dark.svg` |
 | `wordmark.py` | `wordmark-light.svg` / `wordmark-dark.svg` 字标 |
 | `who_for.py` | `who-for.svg` 适合谁（10 秒一循环）；`who-for-mobile.svg` 手机竖排版；英文版 `who-for-en.svg`、`who-for-en-mobile.svg`；以上 4 张各有深色版 `*-dark.svg` |
 | `start_steps.py` | `start-steps.svg` 开始三步（12 秒一循环）；`start-steps-mobile.svg` 手机版（三步竖排，每步左边步骤名、右边小笔记本）；英文版 `start-steps-en.svg`、`start-steps-en-mobile.svg`；以上 4 张各有深色版 `*-dark.svg` |
 | `chat_demo.py` | `chat-demo.svg` 对话演示（12 秒一循环）；`chat-demo-mobile.svg` 手机竖排版；英文版 `chat-demo-en.svg`、`chat-demo-en-mobile.svg`；以上 4 张各有深色版 `*-dark.svg` |
+| `how_it_works.py` | `how-it-works.svg` 原理（14 秒一循环）：Orca 派活、Tailscale 铺路、SSH 开门、Codex 干活；`how-it-works-mobile.svg` 手机版（两台电脑上下排）；英文版 `how-it-works-en.svg`、`how-it-works-en-mobile.svg`；以上 4 张各有深色版 `*-dark.svg` |
 | `buttons.py` | 首屏入口按钮 `btn-start.svg`、`btn-more.svg`、`btn-more-dark.svg`，英文版 `*-en.svg`（静态） |
 | `footer.py` | `footer-light.svg` / `footer-dark.svg` 页尾收尾图（静态） |
 | `social.py` | `src/social.svg` → `social.png` 社交预览图（1280×640） |
@@ -28,7 +29,7 @@ python3 who_for.py        # 只生成适合谁的 8 张（中英 × 桌面/手�
 
 ## 线稿规范
 
-辅助插图（适合谁、开始三步、对话演示、页尾）都按这一套画，数值写在 `hive_art.py` 顶部，脚本只引用常量，不自己写数字。主动画 `hive-story.svg` 是用户定稿的，不按这里改。
+辅助插图（适合谁、开始三步、对话演示、原理、页尾）都按这一套画，数值写在 `hive_art.py` 顶部，脚本只引用常量，不自己写数字。主动画 `hive-story.svg` 是用户定稿的，不按这里改。
 
 **颜色**（和主动画一致）
 
@@ -57,6 +58,7 @@ python3 who_for.py        # 只生成适合谁的 8 张（中英 × 桌面/手�
 - 蜂巢格只用在主动画、字标、“格内蜂”（工蜂头像、几台电脑并排）。
 - 蜜蜂两档：主角 `BEE_HERO`（缩放 1.5，约 80 宽，笔记本屏幕里唯一的角色）；格内 `BEE_SMALL`（缩放 1.0，约 55 宽，蜂巢格里、趴在屏幕角上）。格内蜂所在的格子缩放 0.72（半径约 46）。对话头像是格内蜂再缩到 0.78，放在直径 58 的蜂蜜色圆底里。
 - 任务气泡统一缩放 2.3；任务路线用蜂蜜色圆点虚线 + 小箭头。
+- 原理图例外：Codex 图标在那里只表示“干活的 Codex”，路上走的活画成 `message()`（窗口里那句话的缩小版），免得看成 Codex 自己跑过去；路多一层淡蜂蜜色路面，不加箭头。
 
 **字号阶梯**
 
@@ -68,7 +70,7 @@ python3 who_for.py        # 只生成适合谁的 8 张（中英 × 桌面/手�
 **深浅两版**
 
 - 透明底的图（字标、页尾）做深浅两版：深色版线条和字改成浅米，蜂巢格内底仍是米色（蜜蜂白肚子要有底色）。
-- 三张米色卡片图（适合谁、开始三步、对话演示）连同手机版、英文版，各出一张深色版 `*-dark.svg`（共 12 张）。四块米色面板连排在深色页面上像一串光斑，所以换成真正的深色版。
+- 四张米色卡片图（适合谁、开始三步、对话演示、原理）连同手机版、英文版，各出一张深色版 `*-dark.svg`（共 16 张）。四块米色面板连排在深色页面上像一串光斑，所以换成真正的深色版。
 - 主动画 `hive-story.svg` 的深色版 `hive-story-dark.svg`、`hive-story-en-dark.svg`（用户同意后加的）：构图、文字、动画逐帧不变，只换颜色，配色同上；中间那格最后由深蓝实底变成浅米实底。生成方法是 `hive_story.py` 里的 `dark()` 对浅色输出做替换，浅色版逐字节不变。
 - 深色版不另画：同一个 `build()` 在 `hive_art.dark_mode()` 里再跑一遍，`write()` 按 `DARK` 表换色、文件名加 `-dark`。不在深色模式时部件输出和原来一样，浅色版逐字节不变（改脚本后用 `shasum` 对比）。
 - 深色配色（`hive_art.py` 顶部 `DARK`）：
@@ -102,7 +104,7 @@ python3 who_for.py        # 只生成适合谁的 8 张（中英 × 桌面/手�
 
 **手机版（`*-mobile.svg`）**
 
-- 适合谁、开始三步、对话演示各有一张手机版，画布宽 600，内容竖着排。README 里用 `<picture>` 加 `<source media="(max-width: 600px)" srcset="…-mobile.svg?v=N" />`，窄屏自动换成手机版（已在真实 GitHub 页面上实测）；深色手机版见上面「深浅两版」。主动画不做手机版。
+- 适合谁、开始三步、对话演示、原理各有一张手机版，画布宽 600，内容竖着排。README 里用 `<picture>` 加 `<source media="(max-width: 600px)" srcset="…-mobile.svg?v=N" />`，窄屏自动换成手机版（已在真实 GitHub 页面上实测）；深色手机版见上面「深浅两版」。主动画不做手机版。
 - 手机版不重新画插画：同一个脚本里的同一套部件和动画，只是排法不同（插画按桌面坐标画好，再整体平移到手机卡片里），所以两版永远一致。
 - 图里字仍是 28：600 宽画布在 390 宽手机上缩到约 0.6 倍，字约 17px，能读。
 - 高度控制在手机上一屏以内（最高的开始三步约 600px）。
@@ -112,7 +114,7 @@ python3 who_for.py        # 只生成适合谁的 8 张（中英 × 桌面/手�
 
 - README_EN 用英文版插图：同一个脚本、同一套插画和动画，只换图里的字。中文图逐字节不变（改脚本后用 `shasum` 对比）。
 - 文案和 README_EN 的意思一致：适合谁的标签只写在图里；开始三步的步骤名是三个步骤标题的短写；对话 5 条按中文意译。`main-蜂王` 和卡名「示例卡-7Q2mK8」是真实程序里的名字，保持中文原样（英文里加引号）。
-- 英文字长，字号不变（仍是 28），放不下就分两行，卡片按需加高：适合谁、开始三步的标签都是两行；对话里“First task done”总是另起一行，手机版再把长消息拆成两行。
+- 英文字长，字号不变（仍是 28），放不下就分两行，卡片按需加高：适合谁、开始三步、原理的标签都是两行；对话里“First task done”总是另起一行，手机版再把长消息拆成两行。
 - 英文字宽用 `text_w_en()` 估算（Chrome 里实测的字宽表）；中文图仍用 `text_w()`，免得中文图跟着变。
 - 主动画英文版：构图、动画不动；四步名换成 Connect the hive / Add workers / Dispatch tasks / Crown the queen，图例换成英文。步骤条按英文字宽重排（圈、字、连线间距同中文版，底条变宽），图例框宽 196→200（再宽会盖住左上角还没飞进来的格子）。
 
