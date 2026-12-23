@@ -76,11 +76,13 @@ if [ "$1" = net ]; then
     tunnel tunnel --no-autoupdate --url tcp://127.0.0.1:8080
     cd "$out/hs" || exit 1
     for ((i=0; i<40; i++)); do
-        host=$(grep -Eo '[a-z0-9-]+\.trycloudflare\.com' "$out/tunnel.log" | grep -v '^api\.' | head -1)
+        # 分到的名字是四个词连起来的。日志里别的网址不能当成它。
+        host=$(grep -Eo '([a-z0-9]+-){3}[a-z0-9]+\.trycloudflare\.com' "$out/tunnel.log" | head -1)
         [ -z "$host" ] || break
         sleep 1
     done
-    [ -n "$host" ] || { cat "$out/tunnel.log"; fail "没开成临时通道"; }
+    cat "$out/tunnel.log"
+    [ -n "$host" ] || fail "没开成临时通道"
     net=100.64 # Tailscale 用的公共网段
     cat >config.yaml <<YAML
 server_url: $url

@@ -148,6 +148,11 @@ else
             (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags)
             values ('kTCCServiceAccessibility', 'com.stablyai.orca.computer-use', 0, 2, 4, 1, 'UNUSED', 0)" || fail "打开权限"
         osascript -e 'tell application "System Settings" to quit'; open "$app"
+        # 个别临时 Mac 的权限服务不认直接改的记录，真人点开关不会这样。重开它，它就会重新读。
+        for ((i=0; i<3; i++)); do
+            grep -q permission_denied <<<"$(control get-app-state)" || break
+            echo "这台临时 Mac 没认刚给的权限，重开权限服务"; sudo pkill -9 -x tccd; sleep 2
+        done
     fi
 
     step "照说明书替用户填表，保存，连接"
