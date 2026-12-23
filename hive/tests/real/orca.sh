@@ -15,7 +15,9 @@ act() {
         if [ -n "$number" ] && control "$what" --element-index "$number" "$@" >/dev/null; then sleep 1; return; fi
         sleep 1
     done
-    tree; fail "助手没能操作「${text}」"
+    # 连控件都看不到时，留下 Orca 的原话和桌面的样子
+    tree 2>/dev/null || control get-app-state | head -c 1500
+    shot 助手点不到; fail "助手没能操作「${text}」"
 }
 
 # 替用户点窗口里正好写着这几个字的按钮或选项。没有就不成功。
@@ -32,6 +34,7 @@ clip() { pbcopy; }
 # 对着最前面的窗口按 ⌘ 加一个字母
 command_key() { osascript -e "tell application \"System Events\" to keystroke \"$1\" using command down"; }
 return_key() { osascript -e 'tell application "System Events" to key code 36'; }
+shot() { screencapture -x "$out/shots/$1.png"; }
 front_orca() { open "$app"; sleep 1; }
 # 像用户那样双击打开。直接运行里面的程序会沿用自动检查的权限，看不到真实的样子。
 open_orca() { open "$app" --args --remote-debugging-port=9222 '--remote-allow-origins=*' || fail "打不开 Orca"; }
@@ -121,7 +124,7 @@ if [ "${MANUAL:-}" = 1 ]; then
         command_key v || fail "按 ⌘V"
         sleep 1
         [ -z "${WINDIR:-}" ] || { click 贴好了 || fail "小窗口没了"; continue; }
-        screencapture -x "$out/shots/手填-$field.png"
+        shot "手填-$field"
         [ "$(osascript -l JavaScript -e 'ObjC.import("CoreGraphics")
             // 从前往后数，菜单栏里的图标不算
             ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(17, 0)))
