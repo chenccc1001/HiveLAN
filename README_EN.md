@@ -45,6 +45,11 @@
 
 Codex on your main Mac is the **queen**. It hands out tasks and checks results. Codex on every other Mac is a **worker** that reports back when it's done.
 
+<p align="center">
+  <a href="https://chenccc1001.github.io/HiveLAN/hivelan-intro-en.mp4"><img src="docs/assets/video-cover-en.png?v=1" width="640" alt="Watch the intro: an old 8GB Mac puts two Mac minis to work, one rendering video and one running tests, and the results come back to the same chat." /></a><br />
+  <sub><a href="https://chenccc1001.github.io/HiveLAN/hivelan-intro-en.mp4">Watch the 25-second intro</a></sub>
+</p>
+
 <br>
 
 ## Start
