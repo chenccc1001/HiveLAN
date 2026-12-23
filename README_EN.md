@@ -46,10 +46,9 @@
 
 Codex on your main computer is the **queen**. It hands out tasks and checks results. Codex on every other computer is a **worker** that reports back when it's done.
 
-<p align="center">
-  <a href="https://chenccc1001.github.io/HiveLAN/hivelan-intro-en.mp4"><img src="docs/assets/video-cover-en.png?v=1" width="640" alt="Watch the intro: an old 8GB Mac puts two Mac minis to work, one rendering video and one running tests, and the results come back to the same chat." /></a><br />
-  <sub><a href="https://chenccc1001.github.io/HiveLAN/hivelan-intro-en.mp4">Watch the 25-second intro</a></sub>
-</p>
+<video src="https://github.com/user-attachments/assets/252e0d20-ece8-41f6-8794-4e66ea7521a4" controls></video>
+
+<p align="center"><sub>30-second intro. Tap the speaker icon for sound. If it won't play, reload the page.</sub></p>
 
 <br>
 

@@ -46,10 +46,9 @@
 
 主力电脑上的 Codex 是**蜂王**，负责派活、核对结果。其他电脑上的 Codex 是**工蜂**，做完就报回来。
 
-<p align="center">
-  <a href="https://chenccc1001.github.io/HiveLAN/hivelan-intro-zh.mp4"><img src="docs/assets/video-cover.png?v=1" width="640" alt="看介绍视频：一台 8GB 的旧 Mac 指挥两台 Mac mini，一台渲染视频，一台跑测试，结果回到原来的对话。" /></a><br />
-  <sub><a href="https://chenccc1001.github.io/HiveLAN/hivelan-intro-zh.mp4">看 25 秒介绍视频</a></sub>
-</p>
+<video src="https://github.com/user-attachments/assets/4fbb3eb4-14ee-4922-a31b-137ab240792a" controls></video>
+
+<p align="center"><sub>30 秒介绍。默认静音，点小喇叭打开声音。放不出来就刷新页面。</sub></p>
 
 <br>
 
