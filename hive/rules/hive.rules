@@ -1,7 +1,7 @@
 # HiveLAN 蜂王。安装时补入本机入口的完整路径。
 prefix_rule(
     pattern = ["/@HIVE_ENTRY@/hive", [
-        "init", "token", "invite", "add", "login", "fill", "practice", "list",
+        "init", "token", "connect", "invite", "add", "login", "fill", "practice", "list",
         "status", "progress", "remove", "update",
     ]],
     decision = "allow",

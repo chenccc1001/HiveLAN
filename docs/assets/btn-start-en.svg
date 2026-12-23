@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="272" height="52" viewBox="-6 0 272 52" role="img" aria-label="Connect another Mac">
-<title>Connect another Mac</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="272" height="52" viewBox="-6 0 272 52" role="img" aria-label="Connect a computer">
+<title>Connect a computer</title>
 <rect x="1.75" y="5.75" width="256.5" height="44.5" rx="12" fill="#1d2233"/>
 <rect x="1.75" y="1.75" width="256.5" height="44.5" rx="12" fill="#eda94a" stroke="#1d2233" stroke-opacity="1" stroke-width="1.5"/>
 <path d="M30 14L38.66 19V29L30 34L21.34 29V19Z" fill="#fffbf6" stroke="#1d2233" stroke-width="1.5" stroke-linejoin="round"/><path d="M25.5 24H34.5M30 19.5V28.5" stroke="#1d2233" stroke-width="1.8" stroke-linecap="round"/>
 <path d="M227 24H240M235 19L240 24L235 29" fill="none" stroke="#1d2233" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="133.5" y="29.76" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;PingFang SC&quot;, &quot;Hiragino Sans GB&quot;, &quot;Microsoft YaHei&quot;, &quot;Noto Sans CJK SC&quot;, &quot;Helvetica Neue&quot;, Arial, sans-serif" font-size="16" font-weight="600" fill="#1d2233">Connect another Mac</text>
+<text x="133.5" y="29.76" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;PingFang SC&quot;, &quot;Hiragino Sans GB&quot;, &quot;Microsoft YaHei&quot;, &quot;Noto Sans CJK SC&quot;, &quot;Helvetica Neue&quot;, Arial, sans-serif" font-size="16" font-weight="600" fill="#1d2233">Connect a computer</text>
 </svg>

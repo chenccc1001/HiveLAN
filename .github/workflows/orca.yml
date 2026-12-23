@@ -18,7 +18,8 @@ permissions:
   contents: read
 jobs:
   orca:
-    runs-on: macos-latest
+    # 苹果芯片的临时 Mac 常排不上，这项和芯片无关，用随时有的 Intel
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6

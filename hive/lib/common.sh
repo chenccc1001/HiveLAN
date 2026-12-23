@@ -4,6 +4,10 @@ say()  { printf '%s\n' "$*"; }
 warn() { printf '提示：%s\n' "$*" >&2; }
 die()  { printf '出错了：%s\n' "$*" >&2; exit 1; }
 
+# Windows 上用 Git 自带的 Bash 跑同一份程序，不同的地方在 windows.sh 里另外定义。
+# 新旧两版 Git 报的系统名不同，两个都要认。
+hive_on_windows() { [[ ${OSTYPE:-} = msys* || ${OSTYPE:-} = cygwin* ]]; }
+
 hive_home() { printf '%s\n' "${HIVE_HOME:-$HOME/.hive}"; }
 
 # Bash 3.2 异常退出时可能先释放局部变量，注册时就逐个转义并固定参数。
@@ -31,7 +35,10 @@ hive_stage() (
     for file in bin/hive VERSION; do
         [ ! -e "$file" ] || cp -p "$file" "$stage/old-${file##*/}" || exit 1
     done
-    if [ -d lib ]; then
+    if [ -d lib ] && [[ ${OSTYPE:-} = msys* || ${OSTYPE:-} = cygwin* ]]; then
+        mv lib "$stage/old-lib" || exit 1
+        mv "$stage/lib" lib || { mv "$stage/old-lib" lib; exit 1; }
+    elif [ -d lib ]; then
         # macOS 的 mv 不能覆盖非空目录。用系统自带的脚本桥调用 RENAME_SWAP，
         # 旧目录留到新入口和版本都回读成功为止。
         /usr/bin/osascript -l JavaScript -e '
@@ -120,6 +127,39 @@ worker_conf() {
     source "$file" || die "读取工蜂 $1 的配置失败。"
 }
 
+# 工蜂是不是 Windows。刚找到设备时就会记下来，连接时要用。
+worker_is_windows() { grep -Fqx OS=windows "$(hive_home)/workers/$1.conf" 2>/dev/null; }
+
+hive_size() { stat -f %z "$1"; }
+
+# 交给 Orca 的路径。Windows 上要换成 C:\ 开头的写法。
+hive_native_path() { printf '%s\n' "$1"; }
+hive_absolute() { [[ $1 = /* || $1 =~ ^[A-Za-z]:\\ ]]; }
+
+# 弹出带两个按钮的小窗口。点了指定的按钮才成功，点取消返回 1，窗口没能打开返回 2。
+hive_dialog() {
+    local button
+    button=$(osascript -e 'on run argv' \
+        -e 'button returned of (display dialog (item 4 of argv) with title (item 2 of argv) buttons {"取消", item 3 of argv} default button 2 giving up after (item 1 of argv as integer))' \
+        -e 'end run' "${4:-86400}" "$1" "$2" "$3" 2>/dev/null) || return 2
+    [ "$button" = "$2" ]
+}
+
+# 用不显示内容的格子请用户粘贴。点取消返回 1，窗口没能打开返回 2。
+hive_ask_secret() {
+    local reply rc
+    reply=$(osascript -e 'on run argv' -e 'text returned of (display dialog (item 1 of argv) default answer "" with hidden answer)' \
+        -e 'end run' "$1" 2>&1)
+    rc=$?
+    [ "$rc" != 0 ] || { printf '%s\n' "$reply"; return 0; }
+    if grep -Eq '[(]-128[)]|^-128$' <<<"$reply"; then return 1; fi
+    return 2
+}
+
+hive_paste_key() { if hive_on_windows; then echo Ctrl+V; else echo ⌘V; fi; }
+
+hive_open_url() { open "$1" >/dev/null 2>&1; }
+
 shell_quote() {
     local escaped
     escaped=${1//\'/\'\\\'\'}
@@ -157,6 +197,7 @@ hive_ssh_stdin() {
     if [ -n "${HIVE_SSH_SHIM:-}" ]; then
         set -- "$HIVE_SSH_SHIM" "$1" "$2"
     else
+        ! worker_is_windows "$1" || set -- "$1" "$(hive_windows_command "$2")" "${3:-}"
         set -- ssh -E "$(hive_home)/connection.log" -T -F "$(hive_home)/ssh_config" -o BatchMode=yes "hive-$1" -- "$2"
     fi
     if [ -n "$deadline" ]; then
@@ -168,6 +209,16 @@ hive_ssh_stdin() {
 
 hive_ssh() {
     hive_ssh_stdin "$@" </dev/null
+}
+
+# Windows 的 SSH 默认交给 cmd，会拆开引号和中文。整段脚本编码成一行，再交给那边的 Git Bash。
+# 标准输入留给要传的文件，不能拿来传脚本。
+hive_windows_command() {
+    local code
+    code=$(printf '%s' "$1" | base64 | tr -d '\r\n')
+    # cmd 一行最多 8191 个字符
+    (( ${#code} < 7900 )) || die "发给工蜂的命令太长。"
+    printf '"%%ProgramFiles%%\\Git\\bin\\bash.exe" -c "source <(echo %s|base64 -d)"' "$code"
 }
 
 remote_hive() {

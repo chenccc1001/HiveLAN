@@ -145,7 +145,7 @@ def build(lang="zh"):
 
 
 # ---- 英文版 who-for-en.svg（1200×428）：英文标签和 README_EN 的三条要点一致，太长就分两行，卡片加高 ----
-EN_LINES = [("Several Macs,", "one team"), ("Put an idle", "Mac to work"), ("Lighten your", "main Mac")]
+EN_LINES = [("Computers", "as one team"), ("Put an idle", "one to work"), ("Lighten your", "main one")]
 H_EN, CH_EN = 428, 368
 EN_LBL_Y, EN_PITCH = 326, 36
 DESC_EN = ("Three small cards. First: three honeycomb cells side by side, each with a bee, topped with the Codex, "

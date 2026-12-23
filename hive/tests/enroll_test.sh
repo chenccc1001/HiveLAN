@@ -97,6 +97,7 @@ if [ -e "$FIXTURE/duplicate" ]; then
     echo '{"Peer":{"one":{"HostName":"hive-a--61","TailscaleIPs":["hive-a"],"Online":true},"two":{"HostName":"hive-a--62","TailscaleIPs":["hive-b"],"Online":true}}}'
     exit 0
 fi
+[ ! -f "$FIXTURE/stopped" ] || { echo '{"BackendState":"Stopped","Peer":null}'; exit 0; }
 cat <<'JSON'
 {
   "Self":{"HostName":"hive-a--61","Online":true,"TailscaleIPs":["hive-self"]},
@@ -201,6 +202,20 @@ for path in "$HIVE_HOME"/secrets/*; do [ "$path" = "$token" ] || [ "$path" = "$c
 contains "$tmp/dialog" '另一台 Mac'
 contains "$tmp/dialog" '⌘ 空格搜“终端”'
 contains "$tmp/dialog" '⌘V'
+# Windows 的邀请是另一行，和 Mac 的分开存。
+ps1_sha=$(printf "%064d" 3)
+if hive invite a --windows >"$tmp/log" 2>&1; then fail "没有摘要仍发 Windows 邀请"; fi
+printf "HIVE_JOIN_PS1_SHA256=%s\n" "$ps1_sha" >>"$HIVE_HOME/config"
+hive invite a --windows >"$tmp/win" 2>&1 || fail "Windows 邀请"
+contains "$tmp/win" "/$rev/hive/join.ps1"
+contains "$tmp/win" "-eq '$ps1_sha'"
+contains "$tmp/win" "-File \$f -Name 'a' -QueenKey '$(cat "$HIVE_HOME/keys/queen_ed25519.pub")' -AuthKey 'fake-join-key'"
+contains "$tmp/win" '$f="$env:TEMP\hive-join.ps1"'
+[ "$(grep -c QueenKey "$tmp/win")" = 1 ] && [ "$(grep QueenKey "$tmp/win")" = "$(cat "$tmp/clipboard")" ] || fail "Windows 邀请不是完整的一行"
+contains "$tmp/dialog" 'Ctrl+V'
+contains "$tmp/dialog" 'PowerShell'
+hive invite a >"$tmp/log" 2>&1 && cmp "$tmp/log" "$tmp/invite" || fail "两种邀请串了"
+rm "$cache-windows"
 line=$(grep -F -- '--queen-key' "$tmp/invite")
 [ "$line" = "$(cat "$tmp/clipboard")" ] || fail "复制的邀请不完整"
 rm "$tmp/clipboard"
@@ -274,6 +289,10 @@ contains "$tmp/log" '3 分钟'
 contains "$tmp/log" '我先暂停等候'
 [ ! -e "$cache" ] || fail "上线后仍留着邀请"
 [ ! -e "$HIVE_HOME/workers/a.conf" ] && [ ! -s "$HIVE_HOME/ssh_config" ] || fail "首次连接失败没有撤回"
+touch "$tmp/stopped"
+BASH_ENV="$tmp/fast" hive add a >"$tmp/log" 2>&1
+[ "$?" = 1 ] && contains "$tmp/log" '主力电脑的 Tailscale 没连上' || fail "主力电脑没联网却一直等另一台"
+rm "$tmp/stopped"
 mv "$tmp/a/offline" "$tmp/online" || exit 1
 touch "$tmp/alone" "$tmp/a/late"
 echo 'sleep() { if [ -f "$FIXTURE/a/late" ]; then SECONDS=$((SECONDS + 550)); else SECONDS=$((SECONDS + 90)); fi; }' >"$tmp/fast"
@@ -358,6 +377,11 @@ contains "$tmp/log" '没能同步'
     "$remote/bin/hive" help >/dev/null || fail "回读错误没恢复旧版"
 hive add a >"$tmp/log" 2>&1 && cmp "$tmp/app/VERSION" "$remote/VERSION" || fail "前台重试更新"
 echo 0.10.2 >"$tmp/app/VERSION"
+# 一台离线时，另一台照常更新，结果不能报成全部成功。
+touch "$tmp/a/offline"
+if hive update >"$tmp/log" 2>&1; then fail "有一台没更新却报成功"; fi
+contains "$tmp/log" '已更新工蜂 b' && contains "$tmp/log" '更新 a 失败' && [ "$(cat "$remote/VERSION")" = 0.10.1 ] || fail "一台离线时的更新"
+rm "$tmp/a/offline"
 hive update || fail "更新"
 for name in a b; do cmp "$tmp/app/VERSION" "$tmp/$name/.hive/VERSION" || fail "版本"; done
 say "通过：查找设备、连接失败撤回、重复认领、单向连接、状态和更新"
@@ -373,6 +397,9 @@ contains "$keys" keep-me
 grep -q ' hive-queen$' "$keys".hive-bak-* || fail "移除前备份"
 touch "$tmp/b/offline"
 hive list >"$tmp/list" && contains "$tmp/list" '离线' || fail "离线状态"
+touch "$tmp/stopped"
+hive status b >"$tmp/list" && contains "$tmp/list" '主力电脑的 Tailscale 没连上' || fail "主力电脑没联网，却说工蜂离线"
+rm "$tmp/stopped"
 if hive remove b >"$tmp/log" 2>&1; then fail "离线误删"; fi
 [ -f "$HIVE_HOME/workers/b.conf" ] || fail "离线没有保留记录"
 hive remove b --force >"$tmp/log" 2>&1 || fail "强制移除"

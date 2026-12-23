@@ -14,7 +14,9 @@ trap cleanup EXIT
 
 apps=("$@")
 if [ "$#" = 0 ]; then
-    for chip in arm64 x64; do
+    # 本机能运行的那种放第一个，下面要用它读命令清单。
+    [ "$(uname -m)" = arm64 ] && chips='arm64 x64' || chips='x64 arm64'
+    for chip in $chips; do
         mkdir "$tmp/mnt-$chip"
         curl -qfsSL --retry 3 --connect-timeout 20 --max-time 900 -o "$tmp/$chip.dmg" \
             "https://github.com/stablyai/orca/releases/latest/download/orca-macos-$chip.dmg" &&
@@ -29,7 +31,7 @@ bad() { printf '不符：%s\n' "$*" >&2; failed=1; }
 
 # 用产品自己的函数读，只把应用位置换掉。
 source hive/lib/common.sh && source hive/lib/orca.sh || exit 2
-orca_app() { printf '%s\n' "$REAL_ORCA"; }
+orca_resources() { printf '%s/Contents/Resources\n' "$REAL_ORCA"; }
 for REAL_ORCA in "${apps[@]}"; do
     [ -d "$REAL_ORCA" ] || { bad "找不到 $REAL_ORCA"; continue; }
     echo "Orca $(defaults read "$REAL_ORCA/Contents/Info" CFBundleShortVersionString)"

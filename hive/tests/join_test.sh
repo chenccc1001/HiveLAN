@@ -3,7 +3,8 @@
 set -u -o pipefail
 source "$(dirname "$0")/helper.sh" || exit 1
 export LC_ALL=C HIVE_JOIN_DRYRUN=1
-script=$(cd "$(dirname "$0")/.." && pwd)/join.sh
+here=$(cd "$(dirname "$0")/.." && pwd) || exit 1
+script=$here/join.sh
 tmp=$(mktemp -d) || exit 1
 test_log=$tmp/out
 trap 'rm -rf "$tmp"' EXIT
@@ -330,8 +331,8 @@ invoke "${args[@]}" || fail '重装后台'
 grep -Fxq 'tailscaled install-system-daemon' "$log" || fail '服务无法启动时没有重装'
 echo '通过：已加载服务重启、未加载服务恢复、等待启动与失败后重装'
 
-echo hive-other >"$r/joined"
-reject 另一个名字 "${args[@]}"
+echo hive-b--686976652d61 >"$r/joined"
+reject '另一个名字（hive-b）' "${args[@]}"
 reset_root
 ARCH=x86_64 LOGIN_NAME=abcdefghijklmnopqrst invoke --name abcdefghijklmnop "${args[@]:2}" || fail 'Intel 演练'
 [[ $(cat "$r/joined") == hive-abcdefghijklmnop--6162636465666768696a6b6c6d6e6f7071727374 ]] || fail '最长设备名'
@@ -352,3 +353,17 @@ touch "$r/bootstrap"
 invoke "${args[@]}" || fail 'launchctl 回退'
 grep -q '^launchctl bootstrap' "$log" || fail '未尝试 bootstrap'
 echo '通过：已有其他设备名、launchctl、手动打开共享与复查'
+
+# PowerShell 把中文弯引号也当引号。单弯引号一律不用，双弯引号只能放在单引号里面。
+export LC_ALL=en_US.UTF-8
+PATH=/usr/bin:/bin
+for file in join.ps1 install.ps1; do
+    [ "$(head -c 3 "$here/$file")" = $'\xef\xbb\xbf' ] || fail "$file 开头要有 UTF-8 标记，不然中文 Windows 会读成乱码"
+    # shellcheck disable=SC1112
+    if grep -n '[‘’]' "$here/$file"; then fail "$file 里有单弯引号"; fi
+    if sed -E "s/#.*//; s/'[^']*'//g" "$here/$file" | grep -n '[“”]'; then fail "$file 的双弯引号没放在单引号里"; fi
+done
+for text in 'Git-2.56.1.2-64-bit.exe' 'Git-2.56.1.2-arm64.exe'; do
+    [ "$(grep -h "$text" "$here/join.ps1" "$here/install.ps1" | grep -Eo '[0-9a-f]{64}' | sort -u | wc -l)" -eq 1 ] || fail "两处 $text 的摘要不同"
+done
+echo "通过：Windows 脚本的编码、引号和 Git 摘要"

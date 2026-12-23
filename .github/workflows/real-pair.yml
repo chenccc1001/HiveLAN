@@ -1,0 +1,57 @@
+name: Mac 和 Windows 混着走一遍
+on:
+  # 两台电脑之间借 Cloudflare 的临时通道连通，它不归我们管，所以不拦发布。
+  schedule:
+    - cron: '13 2 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  net:
+    name: 临时控制服务器
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { persist-credentials: false }
+      - run: bash hive/tests/real/pair.sh net
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: net, path: '${{ runner.temp }}/real/got' }
+      - run: bash hive/tests/real/pair.sh net-wait
+  pair:
+    name: ${{ matrix.pair }} → ${{ matrix.role }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults: { run: { shell: bash } }
+    env:
+      PAIR: ${{ matrix.pair }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { pair: ww, role: queen, os: windows-2025 }
+          - { pair: ww, role: worker, os: windows-2025 }
+          - { pair: mw, role: queen, os: macos-26-intel }
+          - { pair: mw, role: worker, os: windows-2025 }
+          - { pair: wm, role: queen, os: windows-2025 }
+          - { pair: wm, role: worker, os: macos-26-intel }
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { persist-credentials: false }
+      - if: matrix.role == 'queen'
+        timeout-minutes: 10
+        run: bash hive/tests/real/pair.sh queen-1
+      - if: matrix.role == 'queen'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: 'invite-${{ matrix.pair }}', path: '${{ runner.temp }}/real/line' }
+      - if: matrix.role == 'queen'
+        timeout-minutes: 75
+        run: bash hive/tests/real/pair.sh queen-2
+      - if: matrix.role == 'worker'
+        run: bash hive/tests/real/pair.sh worker
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: 'shots-${{ matrix.pair }}-${{ matrix.role }}', path: '${{ runner.temp }}/real/shots', if-no-files-found: ignore }

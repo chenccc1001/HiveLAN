@@ -34,7 +34,7 @@ if (action === 'shot') {
 } else if (action === 'click') {
   const spot = await run(`(() => {
     for (const item of document.querySelectorAll(${JSON.stringify(only ?? 'button, [role=button], [role=radio], [role=option], label')})) {
-      const words = (item.innerText || item.ariaLabel || '').replace(/[^ A-Za-z\\u4e00-\\u9fff]/g, '').trim();
+      const words = (item.innerText || item.ariaLabel || '').replace(/[^ A-Za-z\\u4e00-\\u9fff]/g, '').trim().replace(/ *Ctrl$/, '');
       if (words !== ${JSON.stringify(argument)}) continue;
       item.scrollIntoView({ block: 'nearest' });
       const box = item.getBoundingClientRect(), x = box.x + box.width / 2, y = box.y + box.height / 2;

@@ -20,7 +20,7 @@ cp "$root/VERSION" "$WORKER/.hive/" || exit 1
 sed -E 's/n=[0-9]+ sha=[0-9a-f]{64}/n=$TEST_N sha=$TEST_SHA/' "$root/lib/depot.sh" >"$WORKER/.hive/lib/depot.sh"
 source "$WORKER/.hive/lib/depot.sh"
 cat >"$WORKER/.hive/lib/orca.sh" <<'SHIM'
-orca_app() { [ ! -e "$HOME/no-orca" ]; }
+orca_resources() { [ ! -e "$HOME/no-orca" ]; }
 orca_node_asset() {
     [ ! -e "$HOME/unsupported" ] || return 1
     version=1.2.3 sha=$NODE_ARCHIVE node_sha=$NODE_BIN
@@ -46,7 +46,8 @@ case "$2" in
             exit 255
         fi
         if [ -e "$HOME/forge" ]; then echo "https://auth.openai.com.invalid/codex/device XXXX-XXXXX"; exit; fi ;;
-    *receive*) if [ -e "$HOME/no-ack" ]; then cat >/dev/null; echo INVALID; exit; fi ;;
+    *receive*) if [ -e "$HOME/full" ]; then export PATH="$HOME/full:$PATH"; fi
+        if [ -e "$HOME/no-ack" ]; then cat >/dev/null; echo INVALID; exit; fi ;;
 esac
 exec /bin/bash -c "$2"
 SH
@@ -62,7 +63,7 @@ echo "$*" >>"$HOME/dialogs"
 case $* in
     *获取验证码*) [ ! -e "$HOME/blocked" ] || exit 1
         if [ -e "$HOME/cancel" ]; then echo 取消; else echo 获取验证码; fi ;;
-    *XXXX-XXXXX*复制并打开授权页*) echo 复制并打开授权页 ;;
+    *复制并打开授权页*XXXX-XXXXX*) echo 复制并打开授权页 ;;
     *) exit 1 ;;
 esac
 SH
@@ -84,6 +85,7 @@ echo "$3" >>"$HOME/downloads"
 case "$3" in
     *npmmirror*) echo bad >"$2" ;;
     *npmjs.org*)
+        [ ! -e "$HOME/full" ] || exit 23
         [ ! -e "$HOME/bad" ] || exit 22
         if [ ! -f "$2" ]; then head -c 9 "$HOME/archive" >"$2"; exit 18; fi
         [ "$(stat -f %z "$2")" = 9 ] || exit 1
@@ -145,12 +147,26 @@ for arch in arm64 x86_64; do
         (agents_install a)
         [ "$?" = 2 ] && [ ! -e "$HOME/downloads" ] || fail "没装 Orca 仍下载"
         unlink "$HOME/no-orca"
+        (agents_install a) 2>"$tmp/error"
+        [ "$?" = 2 ] && [ ! -e "$HOME/downloads" ] || fail "工蜂上有别的 Codex，应当先说明，不下载也不传"
+        contains "$tmp/error" 'mv ~/.local/bin/codex ~/.local/bin/codex-old'
+        expect keep "$(cat "$entry")"
+        unlink "$entry"
         touch "$HOME/bad"
         if (agents_install a) 2>"$tmp/error"; then fail "坏包通过"; fi
         unlink "$HOME/bad"
-        if (agents_install a) 2>"$tmp/error"; then fail "不同来源的同名文件被覆盖"; fi
-        grep -q '已有另一份' "$tmp/error" && expect keep "$(cat "$entry")" || fail "未保护同名文件"
-        unlink "$entry"
+        touch "$HOME/full"
+        (agents_install a) 2>"$tmp/error"
+        [ "$?" = 2 ] && contains "$tmp/error" '主力电脑存不下文件' || fail "主力电脑磁盘满时没说清楚"
+        unlink "$HOME/full"
+        # 工蜂存到一半，或解开时磁盘满了。
+        for step in cat tar; do
+            mkdir "$WORKER/full" && printf '#!/bin/bash\necho "No space left on device" >&2\nexit 1\n' >"$WORKER/full/$step" &&
+                chmod +x "$WORKER/full/$step" || exit 1
+            (agents_install a) 2>"$tmp/error"
+            [ "$?" = 2 ] && contains "$tmp/error" '工蜂存不下文件' && [ ! -e "$entry" ] || fail "工蜂磁盘满时没说清楚 $step"
+            rm -r "$WORKER/full"
+        done
         touch "$WORKER/no-ack"
         if (agents_install a); then fail "错误回执通过"; fi
         unlink "$WORKER/no-ack"

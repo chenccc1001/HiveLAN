@@ -1,27 +1,31 @@
-# 接入另一台 Mac，练习第一次分工
+# 接入另一台电脑，练习第一次分工
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="../docs/assets/start-steps-mobile-dark.svg?v=3" />
     <source media="(prefers-color-scheme: dark)" srcset="../docs/assets/start-steps-dark.svg?v=2" />
     <source media="(max-width: 600px)" srcset="../docs/assets/start-steps-mobile.svg?v=3" />
-    <img src="../docs/assets/start-steps.svg?v=5" width="100%" alt="在主力电脑发一句话，到另一台 Mac 粘贴一行邀请，再回主力电脑看蜂王第一次派活。" />
+    <img src="../docs/assets/start-steps.svg?v=5" width="100%" alt="在主力电脑发一句话，到另一台电脑粘贴一行邀请，再回主力电脑看蜂王第一次派活。" />
   </picture>
 </p>
 
 这页是[首页「开始」](../README.md#开始)三步的详细版。照首页做顺利的话不用看这页；哪一步卡住了，就来对应的一节找你看到的那句话。
 
-主力电脑上的 Codex 是**蜂王**，负责派活、核对结果。另一台 Mac 上的 Codex 是**工蜂**，做完就报回来。只接入自己管理、彼此信任的 Mac，原因见[接入后另一台 Mac 会开放什么](#接入后另一台-mac-会开放什么)。
+主力电脑上的 Codex 是**蜂王**，负责派活、核对结果。另一台电脑上的 Codex 是**工蜂**，做完就报回来。两台可以都是 Mac，都是 Windows，也可以一台一种。只接入自己管理、彼此信任的电脑，原因见[接入后另一台电脑会开放什么](#接入后另一台电脑会开放什么)。
 
-**本页：** [主力电脑发一句话](#主力电脑发一句话) · [另一台粘贴一行](#另一台粘贴一行) · [看第一次派活](#看第一次派活) · [接入后会开放什么](#接入后另一台-mac-会开放什么)
+**本页：** [主力电脑发一句话](#主力电脑发一句话) · [另一台粘贴一行](#另一台粘贴一行) · [看第一次派活](#看第一次派活) · [接入后会开放什么](#接入后另一台电脑会开放什么)
 
 <br>
 
 ## 主力电脑发一句话
 
-1. 两台 Mac 都是 macOS 13.5 或更新版本（看苹果菜单 →「关于本机」），都联网。是笔记本的话，插上电源、别合盖子。另一台用管理员账号登录（「系统设置 → 用户与群组」里，你的名字下面写着「管理员」），浏览器能打开 chatgpt.com。它要是靠代理软件上网，打开那个软件的「TUN」模式（也叫「虚拟网卡」或「增强模式」）。只开「系统代理」的话，网页能打开，工蜂的 Codex 却连不上。
-2. 只在主力电脑上安装 [Tailscale](https://tailscale.com/download/mac)，登录并连接。另一台不用自己装，接入时会自动装上。
-3. 下载 Orca（[Apple 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg) · [Intel 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg)，是哪种芯片看苹果菜单 →「关于本机」），打开下载的文件，把 Orca 拖进「应用程序」，再从那里打开。
+1. 两台电脑都联网。是笔记本的话，插上电源、别合盖子。
+   - **Mac** 要 macOS 13.5 或更新版本（看苹果菜单 →「关于本机」）。
+   - **Windows** 要 Windows 11，或 Windows 10 的 1809 以后版本（按 <kbd>Win</kbd> + <kbd>R</kbd>，输入 `winver` 回车就能看到）。
+
+   另一台要用管理员账号登录，浏览器能打开 chatgpt.com。它要是靠代理软件上网，打开那个软件的「TUN」模式（也叫「虚拟网卡」或「增强模式」）。只开「系统代理」的话，网页能打开，工蜂的 Codex 却连不上。
+2. 只在主力电脑上安装 Tailscale（[Mac 版](https://tailscale.com/download/mac) · [Windows 版](https://tailscale.com/download/windows)），登录并连接。另一台不用自己装，接入时会自动装上。
+3. 主力电脑是 Mac，就下载 Orca（[Apple 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg) · [Intel 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg)，是哪种芯片看苹果菜单 →「关于本机」），打开下载的文件，把 Orca 拖进「应用程序」，再从那里打开。是 Windows，就下载[这个安装程序](https://github.com/stablyai/orca/releases/latest/download/orca-windows-setup.exe)，双击安装，再从「开始」菜单打开。
 4. 第一次打开 Orca，选「聊天界面」，默认智能体选 Codex，其他几页点「继续」。接着点「安装 Codex」，装好后点「登录」，在打开的网页里用 ChatGPT 账号登录。
 5. 回到 Orca，点顶部的「Codex Chat」标签，旁边多出来的英文标签不用管。对 Codex 说「你好」，能收到回复就行。以后找不到这个聊天，就点顶部标签栏的「＋」→ Codex，选聊天，别选带「(CLI)」的。
 6. 把下面这句话发过去：
@@ -31,8 +35,8 @@
    ```
 
 7. 中途可能会请你批准，点允许就行。没问就不用管。
-8. 弹出「复制邀请」窗口时，点「复制邀请」，然后去另一台 Mac。两台登录同一个 Apple ID 时，到那边可以直接粘贴；不是的话，见下面「两台 Mac 不能互相粘贴」。
-9. 邀请从首次生成起一小时内有效，只能用一次。只给你自己的另一台 Mac 用，别发给别人。
+8. 弹出「复制邀请」窗口时，点「复制邀请」，然后去另一台电脑。两台都是 Mac，又登录同一个 Apple ID 时，到那边可以直接粘贴；不是的话，见下面「两台电脑不能互相粘贴」。
+9. 邀请从首次生成起一小时内有效，只能用一次。只给你自己的另一台电脑用，别发给别人。
 
 **看到「复制邀请」弹窗就对了。**
 
@@ -76,16 +80,16 @@
 </details>
 
 <details>
-<summary>另一台 Mac 已经装了 Tailscale</summary>
+<summary>另一台电脑已经装了 Tailscale</summary>
 
-先告诉主力电脑上的 Codex。接入程序发现另一台已装 Tailscale 时会停下，不会往下装。
+先告诉主力电脑上的 Codex。另一台是 Mac 时，接入程序发现已装 Tailscale 会停下，不会往下装。是 Windows 时，没登录过就直接用；已经登录了别的账号，会请你先退出登录。
 
 </details>
 
 <details>
-<summary>两台 Mac 不能互相粘贴</summary>
+<summary>两台电脑不能互相粘贴</summary>
 
-两台 Mac 没登录同一个 Apple ID 时，常会这样。主力电脑的对话里会单独列出整行邀请。把这一整行私下传到另一台 Mac，比如存成纯文本文件，用「隔空投送」或 U 盘传过去（这几种传法尚未实测）。别发到群里或公开的地方。传过去后复制整行，粘进「终端」。
+两台里有 Windows，或两台 Mac 没登录同一个 Apple ID 时，都会这样。主力电脑的对话里会单独列出整行邀请。把这一整行私下传到另一台，比如存成纯文本文件，用 U 盘传过去，两台 Mac 也可以用「隔空投送」（这几种传法尚未实测）。别发到群里或公开的地方。传过去后复制整行，粘进「终端」或「PowerShell」。
 
 </details>
 
@@ -93,16 +97,40 @@
 
 ## 另一台粘贴一行
 
+**另一台是 Mac：**
+
 1. 在另一台 Mac 按 <kbd>⌘</kbd> + <kbd>空格</kbd>，搜「终端」并打开。
 2. 按 <kbd>⌘</kbd> + <kbd>V</kbd> 粘贴整行邀请，按 <kbd>回车</kbd>。
 3. 看到「请输入这台 Mac 的开机密码：」时，输入这台 Mac 的开机密码，按 <kbd>回车</kbd>。输入时屏幕不会显示字符，这是正常的。
 4. 等它依次显示「正在下载连接程序……」「正在加入网络……」「正在打开远程登录……」。下载慢时会显示「还在下载连接程序，已等 … 秒。」
 5. 回主力电脑看进度。这个「终端」窗口可以关了。
 
-**终端显示「准备好了。回主力电脑看进度就行，这个窗口可以关了。」就对了。**
+**另一台是 Windows：**
+
+1. 点「开始」，搜 `PowerShell`，打开「Windows PowerShell」。
+2. 按 <kbd>Ctrl</kbd> + <kbd>V</kbd> 粘贴整行邀请，按 <kbd>回车</kbd>。
+3. 屏幕变暗，问「你要允许此应用对你的设备进行更改吗？」时，点「是」。
+4. 会多开一个窗口，在里面下载安装 Git、Tailscale 和远程登录，要几分钟。两个窗口都别关，装完它自己会关。
+5. 回主力电脑看进度。
+
+**显示「准备好了。回主力电脑看进度就行，这个窗口可以关了。」就对了。**
 
 <details>
-<summary>终端让你打开「远程登录」</summary>
+<summary>Windows 上显示了别的提示</summary>
+
+| 显示 | 怎么办 |
+|---|---|
+| 「没有得到允许，什么都没装。……」 | 刚才点了「否」。再粘贴一次邀请，问的时候点「是」。 |
+| 「装好 … 要重启一次。……」 | 重启这台电脑，再粘贴一次邀请。 |
+| 「邀请没下载好，请再粘贴一次。」 | 检查网络，再粘贴一次。 |
+| 「这台电脑的 Windows 太旧了。……」 | 在「设置 → Windows 更新」里更新，再粘贴一次。 |
+| 「这台电脑登录的是公司或学校账号……」 | Windows 不让这种账号远程登录。换这台电脑上的本地账号或个人微软账号。 |
+| 「这台电脑的 Tailscale 已经登录了别的名字或账号。……」 | 右键点屏幕右下角的 Tailscale 图标，选 Log out，再粘贴一次。 |
+
+</details>
+
+<details>
+<summary>Mac 的终端让你打开「远程登录」</summary>
 
 终端显示「请在“系统设置 → 通用 → 共享”打开“远程登录”，点旁边的 ⓘ，确认允许当前账号登录。」时：
 
@@ -113,7 +141,7 @@
 </details>
 
 <details>
-<summary>终端显示了别的提示</summary>
+<summary>Mac 的终端显示了别的提示</summary>
 
 | 终端显示 | 怎么办 |
 |---|---|
@@ -131,7 +159,7 @@
 <details>
 <summary>主力电脑的对话说「我先暂停等候」</summary>
 
-等另一台的「终端」显示「准备好了」，再回原来的对话说「继续」。没看到这句话就不用回复，Codex 会自己等。
+等另一台显示「准备好了」，再回原来的对话说「继续」。没看到这句话就不用回复，Codex 会自己等。
 
 </details>
 
@@ -142,7 +170,7 @@
 1. 回到主力电脑原来的对话。Codex 会自己等连接、传文件、检查工蜂的 Codex 登录，你不用操作。
 2. 另一台还没登录 Codex 时，会弹出「登录工蜂 Codex」，照下面折叠里的步骤做。已登录就不会弹。
 3. Codex 说「我来把工蜂 a 加到 Orca。」后，第一次会请你打开一项权限，照下面折叠里的步骤做，回来说「好了」。之后它会自己填好资料并连上。
-4. 只要求接入的话，到这里就结束了。要求了练习，Codex 会打开新对话「main-蜂王」，自动派一次练习：工蜂只看一眼练习文件夹，报回里面的文件名，不读内容。这次练习会用到工蜂那台 Mac 上登录的 Codex 账号额度。
+4. 只要求接入的话，到这里就结束了。要求了练习，Codex 会打开新对话「main-蜂王」，自动派一次练习：工蜂只看一眼练习文件夹，报回里面的文件名，不读内容。这次练习会用到工蜂那台电脑上登录的 Codex 账号额度。
 
 **看到「工蜂 a 找到了〈名字〉，第一次派活成功。」就对了。** a 是你的工蜂名，〈名字〉是随机生成的示例卡名，比如「示例卡-7Q2mK8」。
 
@@ -151,7 +179,7 @@
 
 1. 打开 [ChatGPT 安全设置](https://chatgpt.com/settings/security)，在「应用安全」里打开「设备代码登录」。已打开就跳过。
 2. 在弹窗点「获取验证码」，再点「复制并打开授权页」。
-3. 在网页里按 <kbd>⌘</kbd> + <kbd>V</kbd> 粘贴验证码，只确认自己发起的登录。
+3. 在网页里粘贴验证码（Mac 按 <kbd>⌘</kbd> + <kbd>V</kbd>，Windows 按 <kbd>Ctrl</kbd> + <kbd>V</kbd>），只确认自己发起的登录。
 
 </details>
 
@@ -167,7 +195,7 @@ Codex 要替你在 Orca 里填好工蜂的连接资料，为此需要一项系�
 <details>
 <summary>自己填 Orca 的连接资料</summary>
 
-不给权限，或者自动填写没成功时才会用到。屏幕上会有一个「填 Orca 的表格」小窗口，一直浮在最上面，挡住了就拖到旁边。它先教你打开表格，再一格一格带你填。每一格的内容都已经替你复制好，点一下那一格，按 <kbd>⌘</kbd> + <kbd>V</kbd> 就行。
+不给权限，或者自动填写没成功时才会用到。屏幕上会有一个「填 Orca 的表格」小窗口，一直浮在最上面，挡住了就拖到旁边。它先教你打开表格，再一格一格带你填。每一格的内容都已经替你复制好，点一下那一格再粘贴就行（Mac 按 <kbd>⌘</kbd> + <kbd>V</kbd>，Windows 按 <kbd>Ctrl</kbd> + <kbd>V</kbd>）。
 
 表格在 Orca 左下角的齿轮 →「设置」→「远程主机」（Remote hosts）→「SSH 远程主机」（SSH hosts）→「添加主机」。上面那个「添加服务器」不用点。界面是英文的话，按括号里的名称找。
 
@@ -184,33 +212,34 @@ Codex 要替你在 Orca 里填好工蜂的连接资料，为此需要一项系�
 <details>
 <summary>对话说「工蜂 a 还没连好，请先别开新窗口。」</summary>
 
-先别开新对话。确认另一台 Mac 开着、联网、没有睡着，也没有停在登录画面，再回原来的对话告诉 Codex。
+先别开新对话。确认另一台电脑开着、联网、没有睡着，也没有停在登录画面，再回原来的对话告诉 Codex。
 
 </details>
 
 <details>
 <summary>派出去五分钟了，还没有回报</summary>
 
-对「main-蜂王」说「怎么还没有回报」，它会去看工蜂停在哪里。要是说工蜂连不上网，先检查那台 Mac 的网络。靠代理软件上网的话，打开那个软件的「TUN」模式（也叫「虚拟网卡」或「增强模式」）。网络好了，工蜂会自己接着做，不用重新派。
+对「main-蜂王」说「怎么还没有回报」，它会去看工蜂停在哪里。要是说工蜂连不上网，先检查那台电脑的网络。靠代理软件上网的话，打开那个软件的「TUN」模式（也叫「虚拟网卡」或「增强模式」）。网络好了，工蜂会自己接着做，不用重新派。
 
 </details>
 
-以后在「main-蜂王」里[接着派活](../README.md#以后怎么用)。**项目文件不会自动同步**，要在工蜂上做事，先在那台 Mac 上准备好项目文件和工具，文件放哪里见下面。想再加一台，就说「再接入一台电脑」。
+以后在「main-蜂王」里[接着派活](../README.md#以后怎么用)。**项目文件不会自动同步**，要在工蜂上做事，先在那台电脑上准备好项目文件和工具，文件放哪里见下面。想再加一台，就说「再接入一台电脑」。
 
 <details>
-<summary>让另一台 Mac 不睡着，随时能派活</summary>
+<summary>让另一台电脑不睡着，随时能派活</summary>
 
-睡着的 Mac 接不到活。刚接入的两小时里，它不会自己睡着，之后照它原来的设置。
+睡着的电脑接不到活。刚接入的两小时里，它不会自己睡着，之后照它原来的设置。
 
 - **台式机，比如 Mac mini。** 在那台 Mac 打开「系统设置 → 能耗」，打开「显示器关闭时，防止自动进入睡眠」。屏幕照样会关。
 - **笔记本。** 打开「系统设置 → 电池」，点「选项…」，打开「使用电源适配器供电且显示器关闭时，防止自动进入睡眠」。要一直插着电源，合上盖子还是会睡。
+- **Windows。** 打开「设置 → 系统 → 电源」，把插电时的睡眠改成「从不」。笔记本别合盖子。
 
-（名称在 macOS 15 上核对过，别的版本可能略有不同。）
+（Mac 上的名称在 macOS 15 上核对过，别的版本可能略有不同。Windows 上的名称尚未在真机上核对。）
 
 </details>
 
 <details>
-<summary>工蜂说看不到文件，或者没有权限</summary>
+<summary>Mac 工蜂说看不到文件，或者没有权限</summary>
 
 工蜂是通过「远程登录」进去干活的，macOS 可能不让它看「桌面」「文稿」「下载」。先看看那台 Mac 的屏幕，有窗口问能不能访问文件夹，就点「允许」。没有窗口的话，两个办法选一个：
 
@@ -223,32 +252,33 @@ Codex 要替你在 Orca 里填好工蜂的连接资料，为此需要一项系�
 
 <br>
 
-## 接入后另一台 Mac 会开放什么
+## 接入后另一台电脑会开放什么
 
-一句话：**主力电脑能控制另一台 Mac，HiveLAN 不会让它反过来控制主力电脑。** 所以只接入自己管理、彼此信任的电脑。
+一句话：**主力电脑能控制另一台电脑，HiveLAN 不会让它反过来控制主力电脑。** 所以只接入自己管理、彼此信任的电脑。
 
-**另一台 Mac（工蜂）上会多出这些：**
+**另一台电脑（工蜂）上会多出这些：**
 
-- **「远程登录」被打开。** 这是 macOS 自带的功能（技术上叫 SSH），让别的电脑通过网络登录这台 Mac。
-- **主力电脑的钥匙。** 接入程序把主力电脑的一把钥匙加进这台 Mac 的登录名单。之后主力电脑不用密码就能登录它，在那里运行命令、读写文件。改名单前会先备份原来的名单。
-- **Tailscale 连接程序。** 装成后台程序，让两台 Mac 隔着路由器也能找到对方。这台 Mac 会加入你的 Tailscale 网络，Codex 还会关掉它的登录过期，免得过一段时间就断开。
-- **一份 Codex 和 HiveLAN 的小程序。** 工蜂的 Codex 登录也留在这台 Mac 上。终端的登录设置里会多一行，让新开的终端找得到 Codex，移除时会删掉。
-- **AI 在那里干活。** 派给工蜂的 Codex 在这台 Mac 上读写文件时，可能不会逐次询问你。
+- **「远程登录」被打开。** 这是系统自带的功能（技术上叫 SSH），让别的电脑通过网络登录这一台。Windows 上原来没装的话会装上，并且只允许从 Tailscale 网络进来。
+- **主力电脑的钥匙。** 接入程序把主力电脑的一把钥匙加进这台电脑的登录名单。之后主力电脑不用密码就能登录它，在那里运行命令、读写文件。改名单前会先备份原来的名单。
+- **Tailscale 连接程序。** 装成后台程序，让两台电脑隔着路由器也能找到对方。这台电脑会加入你的 Tailscale 网络，Codex 还会关掉它的登录过期，免得过一段时间就断开。
+- **一份 Codex 和 HiveLAN 的小程序。** 工蜂的 Codex 登录也留在这台电脑上。登录设置（Windows 上是当前账号的 PATH）里会多一项，让新开的窗口找得到 Codex，移除时会删掉。
+- **Git（只有 Windows）。** 没装过才会装，Orca 和 HiveLAN 都要用它。
+- **AI 在那里干活。** 派给工蜂的 Codex 在这台电脑上读写文件时，可能不会逐次询问你。
 - **头两小时不会自己睡着。** 方便传文件、登录和练习，之后照它原来的设置。
 
 **不会做的事：**
 
 - **工蜂之间不互相登录。** 每台工蜂只收到主力电脑的钥匙，没有登录其他工蜂的钥匙。
 - **不打开主力电脑的「远程登录」。** HiveLAN 也不给工蜂登录主力电脑的钥匙。
-- **密码和钥匙留在原处。** 另一台的开机密码只在它自己的「终端」里输入。Tailscale 管理钥匙只存在主力电脑上。
+- **密码和钥匙留在原处。** 另一台的密码只在它自己上面输入。Tailscale 管理钥匙只存在主力电脑上。
 
-**怎么移除一台 Mac：**
+**怎么移除一台电脑：**
 
 1. 等工蜂手上的任务结束。
-2. 在主力电脑对 Codex 说「请移除工蜂 a」，把 a 换成实际名称。Codex 会从那台 Mac 的登录名单里删掉主力电脑的钥匙，清除那里的 HiveLAN 设置，再删掉 Orca 里的那一行。项目文件会保留。
+2. 在主力电脑对 Codex 说「请移除工蜂 a」，把 a 换成实际名称。Codex 会从那台电脑的登录名单里删掉主力电脑的钥匙，清除那里的 HiveLAN 设置，再删掉 Orca 里的那一行。项目文件会保留。
 3. Tailscale 里的设备记录要自己删，在 [Tailscale 设备页](https://login.tailscale.com/admin/machines)。
-4. 移除不会关掉「远程登录」，也不会卸载 Tailscale。不再需要的话，到那台 Mac 的「系统设置 → 通用 → 共享」自己关掉「远程登录」。
-5. 那台 Mac 上的 Codex 登录也会留着。电脑要转给别人的话，先在「系统设置 → 通用 → 传输或还原」里抹掉所有内容和设置。
+4. 移除不会关掉「远程登录」，也不会卸载 Tailscale 和 Git。不再需要的话，Mac 到「系统设置 → 通用 → 共享」自己关掉「远程登录」；Windows 到「设置 → 系统 → 可选功能」移除「OpenSSH 服务器」。
+5. 那台电脑上的 Codex 登录也会留着。电脑要转给别人的话，先抹掉它：Mac 在「系统设置 → 通用 → 传输或还原」，Windows 在「设置 → 系统 → 恢复 → 重置此电脑」。
 
 用过旧版 HiveLAN 的话：旧版留下的权限（比如让工蜂互相登录的共用钥匙）不会自动撤销。怎么检查，见[尚未完成的安全改进](../docs/03-安全待办.md)。
 
@@ -257,12 +287,16 @@ Codex 要替你在 Orca 里填好工蜂的连接资料，为此需要一项系�
 <details>
 <summary>给 AI 助手的安装步骤（人不用看）</summary>
 
-先读 [蜂王操作说明](SKILL.md)。下行仍有占位符时停止。安装成功后立即读 `~/.agents/skills/hive/SKILL.md`，按它核实钥匙、需要时打开弹窗，再发邀请。
+先读 [蜂王操作说明](SKILL.md)。下面两行仍有占位符时停止。主力电脑是 Mac 就运行第一行，是 Windows 就在 PowerShell 里运行第二行。安装成功后立即读 `~/.agents/skills/hive/SKILL.md`，按它核实钥匙、需要时打开弹窗，再发邀请。
 
 ```bash
 ( d=$(mktemp -d) || exit 1; trap 'rm -rf "$d"' EXIT; u='https://github.com/chenccc1001/HiveLAN/releases/download/hive-0.3.1/hive-0.3.1.tar.gz'; for url in "https://gh-proxy.com/$u" "$u"; do if { curl -qfsSL --proto '=https' --connect-timeout 15 --max-time 180 -o "$d/pkg" "$url" && h=$(shasum -a 256 <"$d/pkg") && [ "${h%% *}" = 'c66e367309c801c2d756e5768f26f51ea95179ba4b32738aeec8fd8f14816bc6' ] && tar -xzf "$d/pkg" -C "$d"; } 2>>"$d/download.log"; then /bin/bash "$d/hive/install.sh"; exit $?; fi; done; echo '暂时没装上。请稍后说“重试安装”。' >&2; exit 1 )
 ```
 
+```powershell
+& { $ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol='Tls12'; $u='https://github.com/chenccc1001/HiveLAN/releases/download/hive-0.3.1/hive-0.3.1.tar.gz'; $d="$env:LOCALAPPDATA\Temp\hive-$([guid]::NewGuid())"; New-Item -ItemType Directory $d | Out-Null; foreach ($url in "https://gh-proxy.com/$u",$u) { try { Invoke-WebRequest $url -OutFile "$d\pkg" -UseBasicParsing -TimeoutSec 180 } catch { continue }; if ((Get-FileHash "$d\pkg" -Algorithm SHA256).Hash -eq '<SHA256>') { tar.exe -xzf "$d\pkg" -C $d; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$d\hive\install.ps1"; return } }; '暂时没装上。请稍后说“重试安装”。' }
+```
+
 </details>
 
-<sub>从安装到第一次派活，已在 GitHub 的临时 Mac 上自动走通，其中 AI 和 Tailscale 账号是模拟的。两台真 Mac 的全流程尚未实测。</sub>
+<sub>从安装到第一次派活，已在 GitHub 的临时 Mac 和 Windows 上自动走通，两种电脑混着接也试过，其中 AI 和 Tailscale 账号是模拟的。家里的真电脑上，全流程尚未实测。</sub>

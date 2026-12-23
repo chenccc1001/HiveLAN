@@ -16,7 +16,9 @@ if [ "${1:-}" = _worker ]; then
     export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 fi
 source "$HIVE_ROOT/lib/common.sh" || exit 1
-for module in agents depot enroll orca worker; do
+modules='agents depot enroll orca worker'
+if hive_on_windows; then modules="$modules windows"; fi
+for module in $modules; do
     # 按上面的清单动态加载，每个模块在 CI 中单独检查。
     # shellcheck source=/dev/null
     source "$HIVE_ROOT/lib/$module.sh" || die "加载模块失败，请重新安装 hive。"
@@ -29,7 +31,8 @@ cmd_help() {
 连接电脑
   init                        初始化蜂王，保留已有钥匙
   token                       在弹窗里粘贴授权信息
-  invite <工蜂名> [--new]     生成一小时内有效的一次性入网命令，--new 换一条新的
+  connect <工蜂名> [--windows]  依次发邀请、接入、登录，另一台是 Windows 时加 --windows
+  invite <工蜂名> [--new] [--windows]   生成一小时内有效的一次性入网命令，--new 换一条新的
   add <工蜂名>                等新电脑上线，连接并安装 Codex
   login <工蜂名>              登录工蜂上的 Codex
   fill <工蜂名>               用小窗口带着手填 Orca 的连接资料
@@ -48,7 +51,7 @@ if [ "$#" -gt 0 ]; then shift; fi
 case $command_name in
     help|-h|--help) cmd_help ;;
     _worker) worker_main "$@" ;;
-    init|token|invite|add|login|fill|practice|list|status|progress|remove|update)
+    init|token|connect|invite|add|login|fill|practice|list|status|progress|remove|update)
         "cmd_$command_name" "$@" ;;
     *) die "暂时不支持这个操作，请告诉我你想让哪台电脑做什么。" ;;
 esac

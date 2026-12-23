@@ -85,7 +85,7 @@ mkdir bin && cat >bin/osascript <<'SH' && cat >bin/pbcopy <<'SH2' || exit 1
 button="${@: -2:1}" text="${@: -1}"
 printf '%s｜%s\n' "$button" "$(cat clip 2>/dev/null)" >>steps
 [ "$button" != 贴好了 ] || grep -Fxq "$(cat clip)" <<<"$text" || echo 窗口里写的和剪贴板不同 >>steps
-[ "$(grep -c . steps)" != "${CANCEL:-}" ]
+if [ "$(grep -c . steps)" = "${CANCEL:-}" ]; then echo 取消; else echo "$button"; fi
 SH
 #!/bin/bash
 cat >clip
@@ -182,6 +182,9 @@ for field in '标签（Label）.*名称' '主机或别名（Host or alias）.*�
     grep -q "^| $field" "$root/SKILL.md" && grep -q "^| $field\|^| ${field%%.*} |" "$root/README.md" || fail "手填漏项 $field"
 done
 contains "$root/SKILL.md" 'hive invite a --new'
+for guide in SKILL.md MAIN.md; do contains "$root/$guide" "每个单引号写成 \`'\\''\`"; done
+contains "$root/SKILL.md" '另一个名字（hive-b）'
+contains "$root/SKILL.md" '工蜂上已有另一份 Codex'
 # Codex 默认只把名字和位置给 AI 看，说明文字不给，名字要一看就懂
 contains "$root/SKILL.md" 'name: hivelan-connect-worker-computers'
 contains "$root/SKILL.md" '只要求接入就到此为止，不派活'

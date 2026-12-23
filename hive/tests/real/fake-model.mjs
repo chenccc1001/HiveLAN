@@ -12,7 +12,10 @@ const log = (who, text) => {
   appendFileSync(logFile, line);
   process.stdout.write(line);
 };
-const quote = text => `'${text.replaceAll("'", "'\\''")}'`;
+// Windows 上的 Codex 用 PowerShell
+const windows = process.platform === 'win32';
+const quote = text => `'${text.replaceAll("'", windows ? "''" : "'\\''")}'`;
+const read = file => windows ? `Get-Content -Encoding UTF8 ${file}` : `cat ${file}`;
 const textOf = item => typeof item.content === 'string' ? item.content
   : (item.content ?? []).map(part => part.text ?? '').join('\n');
 
@@ -37,16 +40,18 @@ function queen(items) {
   const isReport = text => text.includes('worker_done');
   const asked = users.filter(text => !isReport(text)).length;
   const at = part => done.find(entry => entry.cmd.includes(part));
-  const record = at('.hive-orca-a.txt')?.output.trim().split('\n') ?? [];
+  const record = at('.hive-orca-a.txt')?.output.trim().split(/\r?\n/) ?? [];
   const [, environment, folder, card] = record;
   if (isReport(users.at(-1))) {
     log('蜂王', `收到回报：${users.at(-1).replace(/\s+/g, ' ').slice(0, 1200)}`);
     if (!card || !users.at(-1).includes(card)) return say(`回报里没有卡片名。交接记录是 ${JSON.stringify(record)}`);
     return say(asked === 1 ? `工蜂 a 找到了〈${card}〉，第一次派活成功。以后就在这里说想做什么。` : `工蜂 a 又找到了〈${card}〉。`);
   }
-  if (!done.length) return exec(['cat 入门指引.md', 'cat .hive-orca-a.txt', 'printenv ORCA_CLI_COMMAND || command -v orca',
-    ...(users.some(text => text.includes('只读练习')) ? [] : [`"$ORCA_CLI_COMMAND" chat rename --name main-蜂王 --json`])]);
-  const orca = at('printenv ORCA_CLI_COMMAND')?.output.trim();
+  if (!done.length) return exec([read('入门指引.md'), read('.hive-orca-a.txt'),
+    windows ? 'if ($env:ORCA_CLI_COMMAND) { $env:ORCA_CLI_COMMAND } else { (Get-Command orca).Source }' : 'printenv ORCA_CLI_COMMAND || command -v orca',
+    ...(users.some(text => text.includes('只读练习')) ? [] : [windows ? '& "$env:ORCA_CLI_COMMAND" chat rename --name main-蜂王 --json' : '"$ORCA_CLI_COMMAND" chat rename --name main-蜂王 --json'])]);
+  const path = at('ORCA_CLI_COMMAND')?.output.trim();
+  const orca = path && (windows ? `& ${quote(path)}` : path);
   if (!orca || !folder) return say(`缺资料，停。${JSON.stringify(done).slice(0, 600)}`);
   if (!at('host list')) {
     return exec([
@@ -65,12 +70,18 @@ function queen(items) {
   return say(`我请工蜂 a 看一眼练习文件夹。${start.at(-1).exit === 0 ? '' : '（派单没成功）'}`);
 }
 
+const briefing = /`(orca orchestration brief --dispatch \S+)`/;
 function worker(items, prompt) {
-  const done = results(items);
-  if (!done.length) return exec("find . -maxdepth 1 -type f -exec basename {} ';'");
-  const files = done[0].output.trim().split('\n').join('、');
+  // 工蜂是 Windows 时，Orca 只给一条命令，让工蜂自己去领任务。
+  const brief = prompt.match(briefing)?.[1];
+  const all = results(items), got = all.find(entry => entry.cmd === brief);
+  if (brief && !got) return exec(brief);
+  if (got) prompt = got.output;
+  const done = all.filter(entry => entry !== got);
+  if (!done.length) return exec(windows ? 'Get-ChildItem -File -Name' : "find . -maxdepth 1 -type f -exec basename {} ';'");
+  const files = done[0].output.trim().split(/\r?\n/).join('、');
   const template = prompt.match(/^\s*(\S.*orchestration send .*--type worker_done .*--outcome succeeded)\s*$/m)?.[1];
-  if (!template) return say(`说明里没有回报用的命令。${files}`);
+  if (!template) return say(`说明里没有回报用的命令。${files}\n${prompt.slice(0, 6000)}`);
   const command = template.replace("'<short status>'", quote('列完了'))
     .replace(/--body '<[^']*>'/, `--body ${quote(`第一层的普通文件有：${files}。没有别的发现。没有剩下的事。`)}`);
   const sent = done.filter(entry => entry.cmd.includes('worker_done'));
@@ -84,7 +95,7 @@ const permissions = new Set();
 function decide(input) {
   const users = input.filter(item => item.type === 'message' && item.role === 'user').map(textOf)
     .filter(text => !/^<(environment_context|user_instructions)|^# AGENTS\.md/.test(text.trim()));
-  const prompt = users.find(text => text.includes('--type worker_done'));
+  const prompt = users.find(text => text.includes('--type worker_done') || briefing.test(text));
   // 新开的聊天没说自己是谁，要靠 Codex 自动带上那个文件夹里的 AGENTS.md。
   const known = input.some(item => /^# AGENTS\.md[^]*main-蜂王/.test(textOf(item).trim()));
   const who = prompt ? '工蜂' : known || users.some(text => text.includes('只读练习')) ? '蜂王' : '其他';
@@ -106,6 +117,7 @@ function decide(input) {
   }
   if (never) for (const entry of step.exec ?? []) entry.escalate = false;
   if (step.say) log(who, `说：${step.say}`);
+  if (who === '其他') log(who, `收到：${users.join(' ⏎ ').replace(/\s+/g, ' ').slice(0, 1500)}`);
   return step;
 }
 
@@ -135,7 +147,7 @@ for (const { cmd, escalate } of ${JSON.stringify(step.exec)}) {
       r = await tools.write_stdin({ session_id: r.session_id, chars: '', yield_time_ms: 30000 }); output += r.output;
     }
     // 太长会被 Codex 从中间截断，读不回来。
-    all.push({ cmd, exit: r.exit_code ?? '还在跑', output: output.slice(0, 2500) });
+    all.push({ cmd, exit: r.exit_code ?? '还在跑', output: output.slice(0, cmd.includes('orchestration brief') ? 20000 : 2500) });
   } catch (error) { all.push({ cmd, exit: 'x', output: String(error) }); }
 }
 text('RESULT ' + JSON.stringify(all));`,

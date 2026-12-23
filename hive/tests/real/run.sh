@@ -19,20 +19,10 @@ node=$(realpath "$(command -v node)") && python=$(realpath "$(command -v python3
 app=/Applications/Orca.app
 step() { printf '\n===== %s（第 %s 秒）\n' "$*" "$SECONDS"; }
 get() { curl -qfsSL --retry 3 --connect-timeout 20 "$@"; }
+# 像重启过一样，结束另一个账号的所有程序。
+restart_bee() { sudo pkill -KILL -u bee; }
 on_bee() { ssh -F "$HOME/.hive/ssh_config" -o BatchMode=yes hive-a -- "$1"; }
-# 替用户点弹窗里的按钮。给了第二个参数，就先填进输入框。
-click() {
-    local fill='' i
-    [ -z "${2:-}" ] || fill="set value of text field 1 of window 1 to \"$2\""
-    for ((i=0; i<30; i++)); do
-        ! osascript -e 'tell application "System Events"' -e 'tell (first process whose name is "osascript")' \
-            -e "$fill" -e "click button \"$1\" of window 1" -e 'end tell' -e 'end tell' >/dev/null 2>"$out/click.log" || return 0
-        sleep 1
-    done
-    echo "没等到弹窗里的「$1」：$(cat "$out/click.log")"
-    pkill -f 'display dialog'
-    return 1
-}
+source "$here/mac.sh" || exit 1
 defaults write -g AppleLanguages -array zh-Hans-CN
 
 if [ "${FRESH:-}" = 1 ]; then

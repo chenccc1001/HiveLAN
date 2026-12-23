@@ -46,7 +46,7 @@ admin() {
 parse_args() {
     local name_re='^[a-z0-9][a-z0-9-]{0,15}$'
     local key_re='^ssh-ed25519 [A-Za-z0-9+/]{68} hive-queen$'
-    local auth_re='^tskey[-][A-Za-z0-9_-]+$'
+    local auth_re='^[a-z]+key-[A-Za-z0-9_-]+$'
     local url_re='^https://[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]+)?(/[a-zA-Z0-9._~%+/-]*)?$'
     local seen=' '
     name='' queen_key='' authkey='' version='' base=''
@@ -205,7 +205,7 @@ check_network() {
     current=$(plutil -extract Self.HostName raw -o - "$work/status" 2>/dev/null) || return
     [[ -n $current ]] || return
     [[ $current == "$hostname" ]] ||
-        die "这台电脑已经用另一个名字加入了，请回主力电脑，把这句话告诉 Codex。"
+        die "这台电脑已经用另一个名字（${current%--*}）加入了，请回主力电脑，把这句话告诉 Codex。"
     network=joined
 }
 

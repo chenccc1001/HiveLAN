@@ -1,0 +1,2 @@
+# 脚本要在 Mac 的 Bash 里运行，在 Windows 上取出来时也保持同样的换行
+* text=auto eol=lf

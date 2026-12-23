@@ -40,7 +40,7 @@ printf 'hive-a/example\n%s\n' "$REV" >hive/SOURCE
 COPYFILE_DISABLE=1 tar -czf "$LAB/hive.tar.gz" -T hive/build/runtime-files.txt hive/SOURCE ||
     fail "生成安装包"
 cd "$LAB/src" && tar -xzf "$LAB/hive.tar.gz" || fail "解开安装包"
-[ ! -e hive/tests ] && [ ! -e hive/build ] && [ ! -e hive/windows ] || fail "安装包包含开发文件"
+[ ! -e hive/tests ] && [ ! -e hive/build ] || fail "安装包包含开发文件"
 
 # 在首次安装前生成两种机型的假包。只改临时副本中的固定值，仍走完整校验。
 depot="$LAB/src/hive/lib/depot.sh"

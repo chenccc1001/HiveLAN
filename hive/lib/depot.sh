@@ -1,18 +1,20 @@
 # shellcheck shell=bash
 # 蜂王按工蜂的机型准备软件。节点间只传文件和校验信息，不在工蜂上下载。
 asset() {
-    local cpu path
+    local cpu path platform=darwin
     version=0.179.0 n=0 node_sha=- label=Codex
     # target 随归档信息一起返回，由 worker.sh 读取。
     # shellcheck disable=SC2034
     case $1 in
         codex-arm64) cpu=arm64 target=aarch64-apple-darwin n=146070789 sha=0877c27c872a62c2eddf45f7d55653fea678608c65bf58393450a11d54eaf93f ;;
         codex-x86_64) cpu=x64 target=x86_64-apple-darwin n=157476698 sha=435e2cfd63a5e50002163291f85cc0652fd6891bede8051c634fabd685caf02a ;;
+        codex-win-x86_64) platform=win32 cpu=x64 target=x86_64-pc-windows-msvc n=171569812 sha=af7baa2ba1106e278cb26da29cb6e3f9b7fc8d358e6ed5363aa3a50313889799 ;;
+        codex-win-arm64) platform=win32 cpu=arm64 target=aarch64-pc-windows-msvc n=159453228 sha=78c8dd03e47f78c1c2dd9009924627018a6eb4d9ba5754e0943cad83e6dcbecd ;;
         node-arm64|node-x86_64) label="Orca 组件"; orca_node_asset "${1#node-}" || return 1 ;;
         *) return 1 ;;
     esac
     if [ "$node_sha" = - ]; then
-        path="@openai/codex/-/codex-$version-darwin-$cpu.tgz"
+        path="@openai/codex/-/codex-$version-$platform-$cpu.tgz"
         urls="https://registry.npmmirror.com/$path https://registry.npmjs.org/$path"
     fi
     part="$(hive_home)/cache/$sha.part"
@@ -30,12 +32,20 @@ progress() {
         printf '%s\n' "$2${3:+，$3%。}" >"$tmp" && mv -f "$tmp" "$dir/$1"
 }
 
+# 退出码 2 表示已经说明原因，外层不再让用户去检查网络。
+_disk_full() {
+    printf '出错了：%s存不下文件，多半是磁盘满了。请清出 1 GB 以上的空间，再告诉我“重试”。\n' "$1" >&2
+    exit 2
+}
+
 cmd_progress() {
     [ "$#" = 1 ] && valid_name "$1" || die "请告诉我要查看哪台电脑。"
     cat "$(hive_home)/progress/$1" 2>/dev/null || die "还没有工蜂 $1 的添加记录。"
 }
 
+# 按 Ctrl-C 停不掉后台的 curl。先停它再放锁，免得重试时两个下载往同一个文件里写。
 _depot_cleanup() {
+    [ -z "${2:-}" ] || { kill "$2" && wait "$2"; } 2>/dev/null
     rm -f "$1.headers"
     hive_unlock "$1.lock"
 }
@@ -71,9 +81,10 @@ depot_get() (
             curl -qfsSL --proto '=https' --http1.1 --connect-timeout 15 --speed-time 20 --speed-limit 1024 \
                 -C - -D "$file.headers" -o "$part" "$url" 2>>"$(hive_home)/download.log" &
             pid=$!
+            hive_on_exit _depot_cleanup "$file" "$pid"
             while kill -0 "$pid" 2>/dev/null; do
                 sleep 1
-                size=$(stat -f %z "$part" 2>/dev/null) || continue
+                size=$(hive_size "$part" 2>/dev/null) || continue
                 total=$n
                 if [ "$total" = 0 ] && [ -f "$file.headers" ]; then
                     total=$(awk 'tolower($1)=="content-length:"{n=$2} tolower($1)=="content-range:"{sub(/^.*\//,"",$3); n=$3} END{print n+0}' "$file.headers")
@@ -81,6 +92,8 @@ depot_get() (
                 [[ $total =~ ^[1-9][0-9]{0,10}$ ]] && (( size <= total )) && progress "$1" "正在下载工蜂要用的 ${label}" "$((size*100/total))"
             done
             wait "$pid"; rc=$?
+            hive_on_exit _depot_cleanup "$file"
+            (( rc != 23 )) || _disk_full 主力电脑
             [ -f "$part" ] || continue
             if hash=$(shasum -a 256 <"$part") && [ "${hash%% *}" = "$sha" ]; then
                 mv -f "$part" "$file" && rm -f "${parts[@]}" && echo "$file"; return
@@ -101,10 +114,11 @@ push_asset() (
     set -o pipefail
     local off file reply done=no
     asset "$2" || return 1
-    off=$(remote_hive "$1" offset "$2" "$version" "$sha" "$node_sha" </dev/null) || return 1
+    off=$(remote_hive "$1" offset "$2" "$version" "$sha" "$node_sha" </dev/null) || return
     [ "$off" != READY ] || return 0
     [[ $off =~ ^(0|[1-9][0-9]{0,10})$ ]] || return 1
-    file=$(depot_get "$1" "$2") && n=$(stat -f %z "$file") && (( n > 0 )) || return 1
+    file=$(depot_get "$1" "$2") || return
+    n=$(hive_size "$file") && (( n > 0 )) || return 1
     if (( off > n )); then
         off=$(remote_hive "$1" offset "$2" "$version" "$sha" "$node_sha" "$n" </dev/null) || return 1
         [ "$off" = 0 ] || return 1
@@ -119,7 +133,7 @@ push_asset() (
             else progress "$1" "正在给工蜂 $1 传 ${label}" "$((10#$reply*100/n))"; fi
         done
         [ "$done" = yes ]
-    )
+    ) || return "$((PIPESTATUS[1] == 2 ? 2 : 1))"
 )
 
 # offset 与 receive 共用：键、版本、包摘要、程序摘要。核实超长时附总长度，接收时附起点和总长度。
@@ -134,7 +148,7 @@ worker_asset() (
     part="$(hive_home)/cache/$sha.part"
     mkdir -p "${part%/*}" || return 1
     size=0
-    if [ -f "$part" ]; then size=$(stat -f %z "$part") || return 1; fi
+    if [ -f "$part" ]; then size=$(hive_size "$part") || return 1; fi
     if [ "$#" = 5 ]; then
         [[ $5 =~ ^[1-9][0-9]{0,10}$ ]] || return 1
         if (( size > $5 )); then
@@ -143,17 +157,20 @@ worker_asset() (
         fi
     fi
     if [ "$#" -le 5 ]; then
-        if "worker_${kind}_ready" "$1" >&2; then echo READY
-        else echo "$size"; fi
+        if "worker_${kind}_ready" "$1" >&2; then echo READY; return 0; fi
+        # 传之前就查，免得传完一百多 MB 才说装不了。
+        [ "$kind" != codex ] || worker_codex_own || return
+        echo "$size"
         return 0
     fi
     [[ $size = "$off" && $n = "$6" && $n =~ ^[1-9][0-9]{0,10}$ ]] && (( size <= n )) || return 1
-    ( while sleep 1 && kill -0 $$ 2>/dev/null; do stat -f %z "$part" || exit; done ) &
+    ( while sleep 1 && kill -0 $$ 2>/dev/null; do hive_size "$part" || exit; done ) &
     pid=$!
     cat >>"$part"; rc=$?
     kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
-    size=$(stat -f %z "$part") && echo "$size" || return 1
-    (( rc == 0 && size >= n )) || return 1
+    (( rc == 0 )) || _disk_full 工蜂
+    size=$(hive_size "$part") && echo "$size" || return 1
+    (( size >= n )) || return 1
     if (( size != n )) || ! hash=$(shasum -a 256 <"$part") || [ "${hash%% *}" != "$sha" ]; then
         rm -f "$part"; die "收到的文件不完整，请重试。"
     fi

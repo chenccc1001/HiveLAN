@@ -1,9 +1,9 @@
 """首屏的两个入口按钮（画出来的按钮图，替代 <kbd> 拼的按钮）。
 
-btn-start.svg      主按钮「接入另一台 Mac」：蜂蜜色实底、深蓝字，左边一个带加号的小蜂巢格，右边一个箭头。
+btn-start.svg      主按钮「接入另一台电脑」：蜂蜜色实底、深蓝字，左边一个带加号的小蜂巢格，右边一个箭头。
 btn-more.svg       次按钮「看看能做什么」：米色底、深蓝描边，右边一个向下的箭头（跳到页面下面）。
 btn-more-dark.svg  次按钮深色版：深蓝底、浅米描边和字（深色页面上米色按钮太亮，会抢主按钮）。
-*-en.svg           英文版：Connect another Mac / See what it can do。
+*-en.svg           英文版：Connect a computer / See what it can do。
 
 尺寸按 1:1 像素画（README 里写 height="52"）：按钮本体高 46，下面 4 像素是深蓝"硬阴影"，
 和线稿插图一样是实线、不模糊。字号 17（英文 16，词更长），系统字体，所以不用嵌字体。
@@ -25,8 +25,8 @@ FONT = ('-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;PingFang
         '&quot;Helvetica Neue&quot;, Arial, sans-serif')
 
 TEXT = {
-    "zh": {"start": "接入另一台 Mac", "more": "看看能做什么", "fs": 17, "w": 212},
-    "en": {"start": "Connect another Mac", "more": "See what it can do", "fs": 16, "w": 260},
+    "zh": {"start": "接入另一台电脑", "more": "看看能做什么", "fs": 17, "w": 212},
+    "en": {"start": "Connect a computer", "more": "See what it can do", "fs": 16, "w": 260},
 }
 
 

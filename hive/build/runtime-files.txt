@@ -1,5 +1,7 @@
 hive/install.sh
+hive/install.ps1
 hive/join.sh
+hive/join.ps1
 hive/MAIN.md
 hive/SKILL.md
 hive/VERSION
@@ -10,5 +12,6 @@ hive/lib/common.sh
 hive/lib/depot.sh
 hive/lib/enroll.sh
 hive/lib/orca.sh
+hive/lib/windows.sh
 hive/lib/worker.sh
 hive/rules/hive.rules

@@ -42,3 +42,29 @@ mode=reset
 depot_get a test >/dev/null || fail "不支持续传时未重试"
 [ "$(tail -2 "$tmp/log")" = "$(printf 'first 2\nfirst 0')" ] || fail "断点清理失败"
 echo "通过：同源优先续传、不同来源隔离和不支持续传时重试"
+
+# 按 Ctrl-C 只停得掉前台，后台的下载也要跟着停，不然重试时两个下载会写坏同一个文件。
+rm -rf "$HIVE_HOME/cache"
+cat >"$tmp/slow.sh" <<'SH'
+source "$1/lib/common.sh" && source "$1/lib/depot.sh" || exit 1
+asset() { sha=$SHA part="$HIVE_HOME/cache/$SHA.part" urls=only n=6 label=练习; }
+curl() {
+    local i
+    while [ "$1" != -o ]; do shift; done
+    for ((i=$(stat -f %z "$2" 2>/dev/null || echo 0) + 1; i<=6; i++)); do printf "$i" >>"$2"; /bin/sleep 0.7; done
+}
+depot_get a test
+SH
+SHA=$(printf 123456 | shasum -a 256) && SHA=${SHA%% *} || exit 1
+export SHA
+set -m
+/bin/bash "$tmp/slow.sh" "$root" >/dev/null 2>&1 &
+pid=$!
+for ((i=0; i<200; i++)); do [ ! -s "$(echo "$HIVE_HOME"/cache/*.part)" ] || break; /bin/sleep 0.1; done
+kill -INT -- "-$pid"
+wait "$pid" 2>/dev/null
+set +m
+[ ! -e "$HIVE_HOME/cache/$SHA" ] && [ ! -e "$HIVE_HOME/cache/$SHA.lock" ] || fail "没在下载中途停下，或没放开锁"
+/bin/bash "$tmp/slow.sh" "$root" >"$tmp/out" 2>&1 || { cat "$tmp/out"; fail "停下后重试写坏了文件"; }
+[ "$(cat "$HIVE_HOME/cache/$SHA")" = 123456 ] || fail "重试的内容"
+echo "通过：Ctrl-C 后下载跟着停，重试接着下"

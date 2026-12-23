@@ -192,7 +192,7 @@ def build(lang="zh"):
 
 
 # ---- 英文版 start-steps-en.svg（1200×424）：步骤名和 README_EN 的三个步骤标题一致，太长分两行 ----
-EN_LABELS = [("Send a message", "on your main Mac"), ("Paste one line", "on the other Mac"),
+EN_LABELS = [("Send a message", "on the main one"), ("Paste one line", "on the other one"),
              ("Watch the first", "task start")]
 H_EN, EN_LY = 424, 362
 DESC_EN = ("Three laptops light up in turn. Step 1, “Send a message on your main Mac”: on the main Mac (a queen "

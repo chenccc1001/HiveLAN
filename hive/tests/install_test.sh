@@ -18,7 +18,7 @@ fake=$HOME/Applications/Tailscale.app/Contents/MacOS/Tailscale
 mkdir -p "$repo/hive/bin" "$repo/hive/lib" "${fake%/*}" "$CODEX_HOME/rules" "$HOME/hive/repos" || fail "准备目录"
 touch "$HOME/hive/repos/keep" "$CODEX_HOME/rules/other.rules" || fail "保留文件"
 cd "$repo" || fail "切换目录"
-cp -R "$src/install.sh" "$src/join.sh" "$src/rules" "$src/SKILL.md" "$src/VERSION" "$src/TS_VERSION" hive/ || fail "复制安装包"
+cp -R "$src/install.sh" "$src/join.sh" "$src/join.ps1" "$src/rules" "$src/SKILL.md" "$src/VERSION" "$src/TS_VERSION" hive/ || fail "复制安装包"
 cp "$src/lib/common.sh" hive/lib/ || fail "复制公共函数"
 cat >>hive/lib/common.sh <<'STUB'
 tailscale_cli() { echo "$HOME/Applications/Tailscale.app/Contents/MacOS/Tailscale"; }
@@ -105,7 +105,7 @@ grep -Fq '先读 [hive/SKILL.md]' "$src/../SKILL.md" || fail "仓库入口未指
 grep -Fq "给 AI 助手：请先读 [hive/SKILL.md](hive/SKILL.md)" "$src/../README.md" || fail "首页缺少给助手的指引"
 if grep -Eq 'HIVE-JOIN-OK|hive (token|add|send|update)|把令牌交给' "$src/README.md"; then fail "仍有旧接入流程"; fi
 grep -Fq '中途可能要你点几次批准，之后再去另一台电脑' "$skill" || fail "未预告批准"
-grep -Fq "'$entry' invite a && '$entry' add a && '$entry' login a" "$skill" || fail "没有在离开前一起申请批准"
+grep -Fxq "'$entry' connect a" "$skill" || fail "没有在离开前一起申请批准"
 if grep -Fq "'$entry' progress a" "$skill"; then fail "仍需单独查进度"; fi
 grep -Fq "所有 hive 命令都在沙箱外运行" "$skill" || fail "未说明执行环境"
 grep -Fq "$ORCA_CLI_COMMAND" "$rule" || fail "未替换 Orca 入口"
@@ -138,6 +138,16 @@ cmp "$work/before" "$root/config" || fail "无效地址损坏原设置"
 [ ! -e "$HOME/git-called" ] || fail "安装时调用了 Git"
 mv hive/MAIN.md "$work/tutorial"
 cmp "$work/tutorial" "$root/MAIN.md" || fail "教程依赖解压目录"
+printf 'hive-a/example\n%s\n' "$revision" >hive/SOURCE
+mv "$work/tutorial" hive/MAIN.md
+CODEX_HOME="$HOME/other codex" expect_failure "上次安装时的 Codex 目录"
+# 换过用户名，个人文件夹搬了家，也能重装，说明书和规则换成新位置。
+old=$HOME
+export HOME="$work/new home" CODEX_HOME="$work/new home/custom codex"
+mv "$old" "$HOME" && run_install >/dev/null || fail "个人文件夹搬家后不能重装"
+grep -Fq "$HOME/.local/bin/hive" "$HOME/.agents/skills/hive/SKILL.md" && grep -Fq "$HOME/.local/bin/hive" "$CODEX_HOME/rules/hive.rules" &&
+    grep -Fq KEEP=yes "$HOME/.hive/config" || fail "搬家后的安装"
+mv "$HOME" "$old" && export HOME=$old CODEX_HOME="$old/custom codex" && run_install >/dev/null || fail "搬回原处"
 echo "通过：无需 Git、来源检查、安装、教程、完整路径、权限、重复安装和下载地址"
 if command -v codex >/dev/null 2>&1; then
     codex --version || fail "Codex 版本"
@@ -152,7 +162,7 @@ if command -v codex >/dev/null 2>&1; then
             [ "$result" = '{"matchedRules":[]}' ] || fail "误放行 $*"
         fi
     }
-    for sub in init token invite add login fill practice list status progress remove update; do
+    for sub in init token connect invite add login fill practice list status progress remove update; do
         check_policy miss hive "$sub"
         check_policy allow "$entry" "$sub"
     done

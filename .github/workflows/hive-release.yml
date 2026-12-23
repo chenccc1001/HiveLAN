@@ -34,7 +34,9 @@ jobs:
           [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           tag="hive-$version"
           [[ $GITHUB_REF_TYPE != tag || $GITHUB_REF_NAME == "$tag" ]]
-          curl -fsSL --retry 3 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/hive/join.sh" | cmp - hive/join.sh
+          for file in join.sh join.ps1; do
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/hive/$file" | cmp - "hive/$file"
+          done
           printf '%s\n' "$GITHUB_REPOSITORY" "$GITHUB_SHA" >hive/SOURCE
           tar -czf "$tag.tar.gz" -T hive/build/runtime-files.txt hive/SOURCE
           sha256sum "$tag.tar.gz" | tee -a "$GITHUB_STEP_SUMMARY"
