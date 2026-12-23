@@ -35,11 +35,12 @@ keys() { ps "Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.SendKey
 command_key() { keys "^$1"; }
 return_key() { keys '{ENTER}'; }
 clip() { ps "Set-Clipboard -Value ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('$(base64 -w0)')))"; }
-# 登录时打开的浏览器没人关，第一次运行的欢迎窗口会盖住 Orca。临时电脑自己的黑窗口也会盖住它，一起缩到任务栏。
+# 登录时打开的浏览器没人关，第一次运行的欢迎窗口会盖住 Orca。临时电脑自己的黑窗口也会盖住它，缩到任务栏。
+# 别的窗口不能动：带着手填的小窗口要一直浮在 Orca 上面。
 front_orca() { raw taskkill.exe /F /T /IM msedge.exe >/dev/null 2>&1; ps "Add-Type -Name Front -Namespace Win -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr h, int n); [DllImport(\"user32.dll\")] public static extern void keybd_event(byte k, byte s, uint f, IntPtr e);
         [DllImport(\"user32.dll\")] public static extern bool SetCursorPos(int x, int y); [DllImport(\"user32.dll\")] public static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);'
     \$all = Get-Process | Where-Object { \$_.MainWindowHandle -ne 0 }
-    \$all | Where-Object Name -ne Orca | ForEach-Object { [Win.Front]::ShowWindow(\$_.MainWindowHandle, 6) | Out-Null }
+    \$all | Where-Object Name -eq WindowsTerminal | ForEach-Object { [Win.Front]::ShowWindow(\$_.MainWindowHandle, 6) | Out-Null }
     \$h = (\$all | Where-Object Name -eq Orca | Select-Object -First 1).MainWindowHandle
     # 系统不让后台程序抢到最前面，先按一下 Alt 就可以
     [Win.Front]::keybd_event(18, 0, 0, 0); [Win.Front]::keybd_event(18, 0, 2, 0); [Win.Front]::SetForegroundWindow(\$h) | Out-Null
