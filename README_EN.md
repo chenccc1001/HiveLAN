@@ -95,7 +95,7 @@ The first time, Codex needs a Tailscale key so it can create invitations. Open t
 
 Codex then asks whether the other computer is a Mac or a Windows PC. If you're asked for approval along the way, allow it.
 
-When the invitation window opens, click「复制邀请」(Copy invitation) and go to the other computer. If both are Macs signed in to the same Apple Account (Apple ID), you have about two minutes to paste it there. Otherwise, see “Nothing pastes” in the next step. The invitation works once, expires in an hour, and is only for your own computer.
+When the invitation window opens, click「复制邀请」(Copy invitation). If both are Macs signed in to the same Apple Account (Apple ID), go to the other one and paste it within about two minutes. Otherwise, don't walk over yet: “Nothing pastes” in the next step shows how to take the invitation with you. The invitation works once, expires in an hour, and is only for your own computer.
 
 **You're on track when you see the「复制邀请」window.**
 
