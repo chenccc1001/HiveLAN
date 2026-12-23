@@ -15,118 +15,176 @@ out=$RUNNER_TEMP/real
 [ -z "${WINDIR:-}" ] || out=$(cygpath -m "$out")
 mkdir -p "$out/shots" "$out/hs" "$out/pkg" "$out/ts" "$out/bin" "$out/got" || exit 1
 export out short=sk
+trio_seal() { "$node" "$here/trio-seal.mjs" "$@"; }
 node=$(command -v node) python=$(command -v python3 || command -v python)
 step() { printf '\n===== %s（第 %s 秒）\n' "$*" "$SECONDS"; }
-get() { curl -qfsSL --retry 3 --connect-timeout 20 "$@"; }
-# 最多运行几秒，两种电脑都能用
-bounded() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+get() { curl -qfsSL --retry 3 --connect-timeout 20 --max-time 180 --retry-max-time 240 "$@"; }
+# 最多运行几秒，两种电脑都能用。gh 和 tailscale 自己不理会到点的信号，由外面这层来停
+bounded() {
+    perl -e 'my $t = shift; my $p = fork // die; exec @ARGV unless $p; $SIG{ALRM} = sub { kill 9, $p };
+        alarm $t; waitpid $p, 0; exit($? & 127 ? 142 : $? >> 8)' "$@"
+}
 # 等另一台电脑交出的文件，最多等几秒。
 await() {
     local end=$((SECONDS + $2))
-    until gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "$1" -D "$out/got" 2>/dev/null; do
+    until bounded 20 gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "$1-${GITHUB_RUN_ATTEMPT:-1}" -D "${4:-$out/got}" 2>/dev/null; do
         [ "$SECONDS" -lt "$end" ] || fail "没等到 $1"
         [ -z "${3:-}" ] || busy "$3" || fail "那台电脑已经停了，没等到 $1"
         sleep 5
     done
 }
-# 名字里带某几个字的几台里，还有没跑完的
-busy() {
-    [ -n "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=50" \
-        -q ".jobs[]|select((.name|test(\"$1\")) and .status != \"completed\")|.name" 2>/dev/null)" ]
+# GitHub 查不到状态时继续等，免得把 API 短暂掉线当成那台电脑已经停了。
+job_status() {
+    bounded 20 gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/${GITHUB_RUN_ATTEMPT:-1}/jobs?per_page=50" \
+        -q ".jobs[]|select(.name|test(\"$1\"))|.status" 2>/dev/null
 }
+busy() {
+    local status
+    status=$(job_status "$1") || return 0
+    [ -z "$status" ] || grep -qvx completed <<<"$status"
+}
+
+if [ "$1" = trio-key ]; then
+    trio_seal key "$out/private.pem" "$out/public.pem" || fail "生成临时接收公钥"
+    exit
+fi
 
 # 临时通道。控制服务器那头开，其他几台各在本机开一个入口，都当它是 127.0.0.1:8080。
 url=http://127.0.0.1:8080
 arch=arm64; [ "$(uname -m)" = arm64 ] || arch=amd64
-tunnel() {
-    local v=https://github.com/cloudflare/cloudflared/releases/download/2026.12.2 file="$out/bin/cloudflared" sha
+get_tunnel() {
+    local v=https://github.com/cloudflare/cloudflared/releases/download/2026.12.2 sha
+    tunnel_bin="$out/bin/cloudflared"
     case $(uname -s) in
-        Linux) sha=758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2 && get -o "$file" "$v/cloudflared-linux-amd64" ;;
+        Linux) sha=758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2 && get -o "$tunnel_bin" "$v/cloudflared-linux-amd64" ;;
         Darwin) sha=9a01239dc2fbdb1af4b7ea7230db612069ae2e6a2ca4466ee70e18b04b7156e3
             [ "$arch" = arm64 ] || sha=f64432dc7b116f78f70853900cc2bb2fd8bc2d9b38acd704b23dcdce2cacfa97
-            get -o "$file.tgz" "$v/cloudflared-darwin-$arch.tgz" ;;
-        *) sha=6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264 && file="$file.exe" && get -o "$file" "$v/cloudflared-windows-amd64.exe" ;;
-    esac && [ "$(cat "$file.tgz" "$file" 2>/dev/null | shasum -a 256 | cut -d' ' -f1)" = "$sha" ] || fail "下载临时通道"
-    [ ! -f "$file.tgz" ] || tar -xzf "$file.tgz" -C "$out/bin"
-    chmod +x "$file"
-    nohup "$file" "$@" >"$out/tunnel.log" 2>&1 </dev/null &
+            get -o "$tunnel_bin.tgz" "$v/cloudflared-darwin-$arch.tgz" ;;
+        *) sha=6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264 && tunnel_bin="$tunnel_bin.exe" && get -o "$tunnel_bin" "$v/cloudflared-windows-amd64.exe" ;;
+    esac && [ "$(cat "$tunnel_bin.tgz" "$tunnel_bin" 2>/dev/null | shasum -a 256 | cut -d' ' -f1)" = "$sha" ] || tunnel_failure "无法下载或校验临时通道工具"
+    [ ! -f "$tunnel_bin.tgz" ] || tar -xzf "$tunnel_bin.tgz" -C "$out/bin" || tunnel_failure "无法解包临时通道工具"
+    chmod +x "$tunnel_bin" || tunnel_failure "临时通道工具不能运行"
+}
+tunnel_failure() {
+    echo "::error::测试环境：Cloudflare 临时通道故障。$*" >&2
+    tail -n 8 "$out"/tunnel*.log "$out"/probe*.log 2>/dev/null |
+        sed -E 's/[a-z0-9.-]+\.trycloudflare\.com/<临时通道>/g; s/([0-9]{1,3}\.){3}[0-9]{1,3}/<地址>/g'
+    exit 1
 }
 # 临时网址刚开出来，常常好几分钟都查不到。它和临时通道的总入口在同一处，直接把总入口的地址记进这台电脑的 hosts。
 remember() {
     local ip
-    ip=$(curl -qfsS --retry 5 -m 10 -H 'accept: application/dns-json' 'https://1.1.1.1/dns-query?name=api.trycloudflare.com&type=A' | grep -Eo '"data":"[0-9.]+"' | head -1 | tr -dc 0-9.)
-    [ -n "$ip" ] || fail "查不到临时通道的地址"
+    ip=$(curl -qfsS --retry 2 --retry-max-time 12 -m 5 -H 'accept: application/dns-json' 'https://1.1.1.1/dns-query?name=api.trycloudflare.com&type=A' | grep -Eo '"data":"[0-9.]+"' | head -1 | tr -dc 0-9.)
+    [ -n "$ip" ] || tunnel_failure "查不到临时通道的地址"
     if [ -n "${WINDIR:-}" ]; then printf '\r\n%s %s\r\n' "$ip" "$1" >>"$(cygpath "$WINDIR")/System32/drivers/etc/hosts"
-    else echo "$ip $1" | sudo tee -a /etc/hosts >/dev/null; fi || fail "记不下临时网址"
+    else echo "$ip $1" | sudo tee -a /etc/hosts >/dev/null; fi || tunnel_failure "记不下临时网址"
 }
-# 等 $1 秒内能连上控制服务器
+# 给健康检查一个总时限，单次请求超时也计入。
+healthy() { [[ $(curl -qfsS -m 4 "$1/health" 2>/dev/null) = *'"status":"pass"'* ]]; }
 reach() {
-    local i
-    for ((i=0; i<$1; i++)); do
-        ! curl -qfsS -m 5 "$url/health" 2>/dev/null || { echo; return; }
-        sleep 1
+    local end=$((SECONDS + $2))
+    while [ "$SECONDS" -lt "$end" ]; do
+        healthy "$1" && return 0
+        sleep 2
     done
-    tail -20 "$out/tunnel.log"; fail "连不上控制服务器"
+    return 1
 }
 
 if [ "$1" = net ]; then
     get -o "$out/hs/headscale" https://github.com/juanfont/headscale/releases/download/v0.29.8/headscale_0.29.8_linux_amd64 &&
         sha256sum -c <<<"4f55dc066924bdc234a4b300c7330df4fbd89d42ba180176b6335d4a3c19759b  $out/hs/headscale" || fail "下载"
     chmod +x "$out/hs/headscale"
-    tunnel tunnel --no-autoupdate --url tcp://127.0.0.1:8080
     cd "$out/hs" || exit 1
-    for ((i=0; i<40; i++)); do
-        # 分到的名字是四个词连起来的。日志里别的网址不能当成它。
-        host=$(grep -Eo '([a-z0-9]+-){3}[a-z0-9]+\.trycloudflare\.com' "$out/tunnel.log" | head -1)
-        [ -z "$host" ] || break
-        sleep 1
-    done
-    cat "$out/tunnel.log"
-    [ -n "$host" ] || fail "没开成临时通道"
-    net=100.64 # Tailscale 用的公共网段
-    cat >config.yaml <<YAML
-server_url: $url
-listen_addr: 127.0.0.1:8080
-grpc_listen_addr: 127.0.0.1:50443
-noise: { private_key_path: noise.key }
-prefixes: { v4: $net.0.0/10, v6: fd7a:115c:a1e0::/48 }
-derp: { urls: [https://controlplane.tailscale.com/derpmap/default] }
-database: { type: sqlite, sqlite: { path: db.sqlite } }
-dns: { magic_dns: false, override_local_dns: false }
-policy: { mode: file, path: policy.json }
-unix_socket: hs.sock
-disable_check_updates: true
-YAML
-    # 四组互相看不见，工蜂都能叫 a
-    printf '{"acls":[%s]}' "$(for u in ww mw wm mm; do printf '{"action":"accept","src":["%s@"],"dst":["%s@:*"]},' $u $u; done | sed 's/,$//')" >policy.json
+    # shellcheck source=hive/tests/real/pair-network.sh
+    source "$here/pair-network.sh"
+    groups=()
+    case ${REAL_SUITE:-all} in
+        trio) groups=(trio) ;;
+        pair) groups=(ww mw wm mm) ;;
+        *) groups=(ww mw wm mm trio) ;;
+    esac
+    headscale_config "$url" "${groups[@]}" || fail "写控制服务器配置"
     nohup ./headscale serve -c config.yaml >serve.log 2>&1 &
-    sleep 4
-    echo "$host" >"$out/got/host"
-    reach 10
-    for u in ww mw wm mm; do
-        ./headscale -c config.yaml users create $u >/dev/null || { cat serve.log; fail "建用户"; }
-        id=$(./headscale -c config.yaml users list -o json | jq ".[]|select(.name==\"$u\").id")
-        for who in queen worker; do
-            ./headscale -c config.yaml preauthkeys create --user "$id" --expiration 1h | tail -1 >"$out/got/$u-$who" || fail "发入网钥匙"
+    reach "$url" 15 || { tail -20 serve.log; fail "测试用的 Headscale 没启动"; }
+    get_tunnel
+    step "从外面验证临时通道"
+    # 临时网址的路由见过等十六分钟才生效。换网址时让前一条继续等，哪个先通就用哪个。
+    end=$((SECONDS + 1020))
+    selected=
+    origins=() probes=() hosts=()
+    for ((attempt=1; attempt<=3; attempt++)); do
+        tunnel_log="$out/tunnel-$attempt.log"
+        options=(tunnel --no-autoupdate --url tcp://127.0.0.1:8080)
+        [ "$attempt" -ne 2 ] || options+=(--protocol http2)
+        nohup "$tunnel_bin" "${options[@]}" >"$tunnel_log" 2>&1 </dev/null &
+        origins[$attempt]=$!
+        for ((i=0; i<20; i++)); do
+            host=$(grep -Eo '([a-z0-9]+-){3}[a-z0-9]+\.trycloudflare\.com' "$tunnel_log" | head -1)
+            [ -z "$host" ] || break
+            kill -0 "${origins[$attempt]}" 2>/dev/null || break
+            sleep 1
         done
+        [ -n "$host" ] || continue
+        hosts[$attempt]=$host
+        remember "$host"
+        nohup "$tunnel_bin" access tcp --hostname "$host" --url "127.0.0.1:$((8080 + attempt))" >"$out/probe-$attempt.log" 2>&1 </dev/null &
+        probes[$attempt]=$!
+        if reach "http://127.0.0.1:$((8080 + attempt))" 15; then
+            selected=$attempt
+            break
+        fi
+        [ "$attempt" -eq 3 ] || echo "第 $attempt 条临时通道还没通，另开一条一起等"
+    done
+    while [ -z "$selected" ] && [ "$SECONDS" -lt "$end" ]; do
+        live=0
+        for i in "${!probes[@]}"; do
+            kill -0 "${origins[$i]}" "${probes[$i]}" 2>/dev/null || continue
+            live=1
+            if healthy "http://127.0.0.1:$((8080 + i))"; then selected=$i; break; fi
+        done
+        [ "$live" = 1 ] || break
+        [ -n "$selected" ] || sleep 2
+    done
+    for i in "${!origins[@]}"; do
+        [ -z "${probes[$i]:-}" ] || kill "${probes[$i]}" 2>/dev/null
+        [ "$i" = "$selected" ] || kill "${origins[$i]}" 2>/dev/null
+    done
+    [ -n "$selected" ] || tunnel_failure "各条通道都没能从外面连上控制服务器"
+    echo "${hosts[$selected]}" >"$out/got/host"
+    step "临时通道已通过检查"
+    for u in "${groups[@]}"; do
+        ./headscale -c config.yaml users create "$u" >/dev/null || fail "创建临时网络账号"
+        id=$(./headscale -c config.yaml users list -o json | jq ".[]|select(.name==\"$u\").id")
+        roles=(queen worker) keydir="$out/got"
+        [ "$u" != trio ] || { roles=(queen a b a-retry b-retry); keydir="$out"; }
+        for who in "${roles[@]}"; do
+            ./headscale -c config.yaml preauthkeys create --user "$id" --expiration 1h | tail -1 >"$keydir/$u-$who" || fail "发入网钥匙"
+        done
+        if [ "$u" = trio ]; then
+            await trio-public-queen 180 '^trio → queen$' "$out"
+            tar -cf "$out/trio-keys" -C "$out" trio-queen trio-a trio-b trio-a-retry trio-b-retry &&
+                trio_seal seal "$out/public.pem" "$out/trio-keys" "$out/got/trio-keys.sealed" || fail "加密临时入网钥匙"
+        fi
     done
     exit
 fi
 if [ "$1" = net-wait ]; then
-    sleep 60
-    while busy '→'; do sleep 15; done
-    cut -c1-220 "$out/hs/serve.log" | tail -60
+    while busy '→'; do sleep 10; done
+    [ "${REAL_SUITE:-all}" = trio ] || cut -c1-220 "$out/hs/serve.log" | tail -60
     exit 0
 fi
 
 # PAIR 是 ww、mw、wm、mm，前一个字母是主力电脑，后一个是另一台。
 queen=${PAIR%?} worker=${PAIR#?}
+[ "$PAIR" != trio ] || { queen=w; worker=w; }
 if [ "$1" != queen-2 ]; then
-    await net 240 临时控制服务器
+    get_tunnel
+    step "等临时控制服务器验证通道"
+    await net 1200 临时控制服务器
     remember "$(cat "$out/got/host")"
-    tunnel access tcp --hostname "$(cat "$out/got/host")" --url 127.0.0.1:8080
-    # 临时通道有时开得慢，见过要等十六分钟的
-    reach 1500
+    nohup "$tunnel_bin" access tcp --hostname "$(cat "$out/got/host")" --url 127.0.0.1:8080 >"$out/tunnel.log" 2>&1 </dev/null &
+    step "从这台电脑检查临时通道"
+    reach "$url" 240 || tunnel_failure "这台电脑连不上已验证的控制服务器"
 fi
 ts=$(cat "$repo/hive/TS_VERSION")
 tailscale_exe="${PROGRAMFILES:-}/Tailscale/tailscale.exe"
@@ -136,11 +194,16 @@ if [ "$1" = worker ]; then source "$here/pair-worker.sh"; exit; fi
 
 # 向 Tailscale 后台要邀请、关登录过期，这两样没有账号，由替身回答。其余照常下载。
 cat >"$out/shim.sh" <<SH
+source '$here/pair-network.sh'
 curl() {
     case \${!#} in
         https://api.tailscale.com/*/devices) cat >/dev/null
-            printf '{"devices":[{"hostname":"%s","nodeId":"node1"}]}\n200\n' "\$(tailscale status --json | sed -n 's/.*"HostName": "\(hive-a-[^"]*\)".*/\1/p' | head -1)" ;;
-        https://api.tailscale.com/*/keys) cat >/dev/null; printf '{"key":"%s"}\n200\n' "\$(cat '$out/got/$PAIR-worker')" ;;
+            if [ '$PAIR' = trio ]; then
+                tailscale status --json | '$node' '$here/trio-devices.mjs'
+                return
+            fi
+            printf '{"devices":[{"addresses":["%s"]},{"hostname":"%s","nodeId":"node1"}]}\n200\n' "\$(tailscale ip -4)" "\$(tailscale status --json | sed -n 's/.*"HostName": "\(hive-a-[^"]*\)".*/\1/p' | head -1)" ;;
+        https://api.tailscale.com/*/keys) cat >/dev/null; headscale_invite_reply '$out/got/$PAIR-'"\${TRIO_BEE:-worker}" ;;
         https://api.tailscale.com/*) cat >/dev/null; printf '{}\n200\n' ;;
         *) command curl "\$@" ;;
     esac
@@ -150,7 +213,27 @@ SH
 export BASH_ENV="$out/shim.sh"
 hive() { if [ -n "${WINDIR:-}" ]; then powershell.exe -NoProfile -Command "& \"\$env:USERPROFILE\\.local\\bin\\hive.cmd\" $*; exit \$LASTEXITCODE"; else "$HOME/.local/bin/hive" "$@"; fi; }
 
+hive_launcher() {
+    hive="$HOME/.local/bin/hive"
+    [ -z "${WINDIR:-}" ] || { printf '#!/bin/bash\nMSYS2_ARG_CONV_EXCL="*" exec cmd.exe /d /c "%s" "$@"\n' "$(cygpath -w "$HOME/.local/bin/hive.cmd")" >"$out/bin/hive"; chmod +x "$out/bin/hive"; hive="$out/bin/hive"; }
+}
+
+remove_bee() {
+    local handle
+    step "移除工蜂 $1"
+    for handle in $(orca terminal list --environment "$E" --json | field '*[t["handle"] for t in r["terminals"]]'); do
+        orca terminal close --environment "$E" --terminal "$handle" --json >/dev/null || fail "关不掉工蜂上的终端"
+    done
+    orca environment stop --environment "$E" --yes --json >"$out/stop" && orca host rm --host "ssh:$H" --json >>"$out/stop" ||
+        { [ "$PAIR" = trio ] || cat "$out/stop"; fail "Orca 没有退出那台电脑"; }
+    "$hive" remove "$1" || fail "移除"
+}
+
 if [ "$1" = queen-1 ]; then
+    if [ "$PAIR" = trio ]; then
+        trio_seal open "$out/private.pem" "$out/got/trio-keys.sealed" "$out/trio-keys" &&
+            tar -xf - -C "$out/got" <"$out/trio-keys" || fail "解开临时入网资料"
+    fi
     step "主力电脑入网，装 Orca"
     if [ -n "${WINDIR:-}" ]; then
         ts=$(sed -n "s/^ *\$version = '\(1\..*\)'$/\1/p" "$repo/hive/join.ps1")
@@ -167,7 +250,8 @@ if [ "$1" = queen-1 ]; then
         defaults write -g AppleLanguages -array zh-Hans-CN
     fi
     bounded 120 "${login[@]}" up --login-server="$url" --auth-key="$(cat "$out/got/$PAIR-queen")" --hostname="queen-$PAIR" --timeout=90s ${WINDIR:+--unattended} || {
-        "${login[@]}" status; bounded 10 "${login[@]}" debug daemon-logs; fail "主力电脑没能入网"; }
+        if [ "$PAIR" != trio ]; then "${login[@]}" status; bounded 10 "${login[@]}" debug daemon-logs; fi
+        fail "主力电脑没能入网"; }
 
     step "和发布时一样打包，安装主力电脑"
     (cd "$repo" && printf '%s\n' "$GITHUB_REPOSITORY" "$GITHUB_SHA" >hive/SOURCE &&
@@ -178,13 +262,14 @@ if [ "$1" = queen-1 ]; then
     fi
     bash "$out/pkg/hive/install.sh" || fail "安装"
     [ -n "${WINDIR:-}" ] || sudo rm -rf /Applications/Tailscale.app
-    if [ -n "${WINDIR:-}" ]; then
-        grep -n 'hive.cmd' "$HOME/.agents/skills/hive/SKILL.md" | head -3; cat "$HOME/.local/bin/hive.cmd"; head -5 "$HOME/.codex/rules/hive.rules"
-    fi
     step "授权，发邀请"
     export HIVE_WIN_LOG="$out/win.log"
     if [ -n "${WINDIR:-}" ]; then click 确定 fake-token & else click 好 fake-token & fi
     hive token && grep -qx fake-token "$HOME/.hive/secrets/tailscale_api_token" || { cat "$out/win.log" 2>/dev/null; fail "授权"; }
+    if [ "$PAIR" = trio ]; then
+        source "$here/trio.sh" invite
+        exit
+    fi
     [ -z "${WINDIR:-}" ] || { (sleep 6; shot 复制邀请) & }
     click 复制邀请 &
     if [ "$worker" = w ]; then hive invite a --windows; else hive invite a; fi | tr -d '\r' >"$out/invite" || fail "邀请"
@@ -194,16 +279,28 @@ if [ "$1" = queen-1 ]; then
 fi
 
 # 主力电脑第二段
-# GitHub 的 Mac 常要排队。那台还没开机，就不开始等它粘贴邀请。
-for ((i=0; i<200; i++)); do
-    grep -qE 'in_progress|completed' <<<"$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=50" \
-        -q ".jobs[]|select(.name == \"$PAIR → worker\")|.status" 2>/dev/null)" && break
-    sleep 15
-done
-step "接入"
 [ -n "${WINDIR:-}" ] || app=/Applications/Orca.app
 export ORCA_CLI_COMMAND="${ORCA_CLI_COMMAND:-/Applications/Orca.app/Contents/Resources/bin/orca}" LC_ALL="${LC_ALL:-en_US.UTF-8}"
-hive add a || { sort "$HOME/.hive/connection.log" | uniq -c | tail -20; cat "$HOME"/.hive/workers/*.conf "$HOME/.hive/ssh_config" "$HOME/.hive/keys/queen_ed25519.pub"; grep -o "hive-queen" "$out/line";  fail "接入"; }
+if [ "$PAIR" = trio ]; then
+    source "$here/trio.sh" run
+    exit
+fi
+# GitHub 的 Mac 还在排队时先走主力电脑自己的欢迎页，不让接入提前超时。
+(
+    for ((i=0; i<120; i++)); do
+        case $(job_status "^$PAIR → worker$") in
+            in_progress) break ;;
+            completed) fail "接入前另一台 GitHub 电脑已停止，请查看它的日志" ;;
+        esac
+        sleep 10
+    done
+    [ "$i" -lt 120 ] || fail "测试环境：GitHub 没有及时分到另一台电脑"
+    step "接入"
+    hive add a || { sort "$HOME/.hive/connection.log" | uniq -c | tail -20; fail "接入"; }
+) &
+adding=$!
+source "$here/orca.sh" prepare
+wait "$adding" || exit 1
 hive list
 # 让测试也能用蜂王连工蜂的那几个函数
 source "$HOME/.hive/lib/common.sh"; [ -z "${WINDIR:-}" ] || source "$HOME/.hive/lib/windows.sh"
@@ -228,20 +325,24 @@ wait "$logging" || { tail -5 "$out/hint"; fail "登录"; }
 label=$(sed -n 's/^名称：//p' "$out/hint" | tr -d '\r')
 address=$(sed -n 's/^电脑地址：//p' "$out/hint" | tr -d '\r')
 key=$(sed -n 's/^钥匙文件位置：//p' "$out/hint" | tr -d '\r')
-echo "${label}｜${#address}｜$key"
 [ -n "$label" ] && [ -n "$address" ] && [ -f "$key" ] || fail "没拿到三项连接资料"
-hive="$HOME/.local/bin/hive"
-[ -z "${WINDIR:-}" ] || { printf '#!/bin/bash\nMSYS2_ARG_CONV_EXCL="*" exec cmd.exe /d /c "%s" "$@"\n' "$(cygpath -w "$HOME/.local/bin/hive.cmd")" >"$out/bin/hive"; chmod +x "$out/bin/hive"; hive="$out/bin/hive"; }
+hive_launcher
 MANUAL=${MANUAL:-}
 # Windows 指挥 Mac 时不用电脑操控，跟着小窗口自己填
 [ "$PAIR" != wm ] || MANUAL=1
-source "$here/orca.sh"
+source "$here/orca.sh" prepared
 
-step "移除工蜂"
-for handle in $(orca terminal list --environment "$E" --json | field '*[t["handle"] for t in r["terminals"]]'); do
-    orca terminal close --environment "$E" --terminal "$handle" --json >/dev/null || fail "关不掉工蜂上的终端"
-done
-orca environment stop --environment "$E" --yes --json >"$out/stop" && orca host rm --host "ssh:$H" --json >>"$out/stop" ||
-    { cat "$out/stop"; fail "Orca 没有退出那台电脑"; }
-"$hive" remove a || fail "移除"
+step "照入门指引把一个文件夹送过去，再取回来"
+mkdir -p "$out/送 过去/里面" && echo 甲乙丙 >"$out/送 过去/里面/一 份.txt" || fail "准备要送的文件"
+copy() {
+    if [ -n "${WINDIR:-}" ]; then
+        [ "$(ps "scp -F \"\$env:USERPROFILE\.hive\ssh_config\" -rp '$1' '$2'; if (!\$LASTEXITCODE) { 'ok' }" | tail -1)" = ok ]
+    else scp -F ~/.hive/ssh_config -rp "$1" "$2"; fi || { tail -c 1500 "$out/ps.log"; fail "没有送到或取回"; }
+}
+copy "$out/送 过去" "hive-a:${W##*[\\/]}/第 1 次"
+copy "hive-a:${W##*[\\/]}/第 1 次" "$out/取 回来"
+cmp "$out/送 过去/里面/一 份.txt" "$out/取 回来/里面/一 份.txt" || fail "取回的文件不一样"
+echo "送过去又取回来，内容一样"
+
+remove_bee a
 printf '\n主力电脑全部通过，共 %s 秒\n' "$SECONDS"

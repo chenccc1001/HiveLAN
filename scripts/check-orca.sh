@@ -1,5 +1,5 @@
 #!/bin/bash
-# 拿真的 Orca 核对我们依赖的三样东西：Node 清单、说明书里的命令、设置页的文字。
+# 拿真的 Orca 核对 Node 清单、命令、派单说明和界面文字。
 # 测试里的假 Orca 只能证明代码自洽，Orca 几乎每天更新，得靠这个脚本发现它变了。
 # 用法：bash scripts/check-orca.sh [Orca.app 的位置...]   不带参数就下载两种芯片的最新版。
 set -u -o pipefail
@@ -45,13 +45,23 @@ for REAL_ORCA in "${apps[@]}"; do
     done
 done
 
-# 命令和文字只看一份，两种芯片相同。这条命令只读本地清单，不启动 Orca。
+# 命令、技能和文字只看一份，两种芯片相同。不启动 Orca，只使用临时目录。
 REAL_ORCA=${apps[0]}
-env -i HOME="$tmp" PATH=/usr/bin:/bin ORCA_USER_DATA_PATH="$tmp/data" \
-    "$REAL_ORCA/Contents/Resources/bin/orca" agent-context --json >"$tmp/commands.json" ||
+isolated_orca() {
+    env -i HOME="$tmp" PATH=/usr/bin:/bin ORCA_USER_DATA_PATH="$tmp/data" \
+        "$REAL_ORCA/Contents/Resources/bin/orca" "$@"
+}
+isolated_orca agent-context --json >"$tmp/commands.json" ||
     bad "读不到 Orca 的命令清单"
+isolated_orca skills get orca-computer-use >/dev/null || bad "打不开电脑操控说明"
+isolated_orca skills get orchestration >/dev/null || bad "打不开派单说明"
+isolated_orca skills get orchestration --reference placement-and-remote >/dev/null || bad "打不开远程派活说明"
+isolated_orca skills install --skill orchestration --agent codex >/dev/null &&
+    [ -s "$tmp/.agents/skills/orchestration/SKILL.md" ] || bad "Codex 的派单说明没有装到技能目录"
+[ -x "$REAL_ORCA/Contents/Resources/Orca Computer Use.app/Contents/MacOS/orca-computer-use-macos" ] ||
+    bad "找不到打开辅助功能权限时要用的 Orca Computer Use"
 python3 -I - "$REAL_ORCA/Contents/Resources/app.asar.unpacked/out" "$tmp/commands.json" \
-    hive/SKILL.md hive/MAIN.md hive/README.md <<'PY' || failed=1
+    hive/SKILL.md hive/MAIN.md hive/README.md README.md <<'PY' || failed=1
 import glob, json, re, shlex, sys
 out, commands, *guides = sys.argv[1:]
 bad = []
@@ -61,6 +71,18 @@ known = {c['command']: set(c['flags']) for c in json.load(open(commands))['comma
 used = set()
 for body in text.values():
     used.update(re.findall(r'`(orca [^`]+)`', body) + re.findall(r'^(orca .+)$', body, re.M))
+# 自动填写和恢复另有几条表格里的操作和实测命令，正文没有写成长命令。
+computer = ' --environment local --app Orca --no-screenshot --json'
+used.update([
+    'orca computer click --element-index 1' + computer,
+    'orca computer set-value --element-index 1 --value example' + computer,
+    'orca computer perform-secondary-action --element-index 1 --action Expand' + computer,
+    'orca computer hotkey --key CmdOrCtrl+,' + computer,
+    'orca environment forget --environment example --yes --json',
+    'orca orchestration brief --dispatch example',
+    'orca orchestration send --from example --type worker_done --subject example --body example --task-id example --dispatch-id example --outcome succeeded',
+    'orca agent send orca_session_id:example example --environment local --json',
+])
 for line in sorted(used):
     words = shlex.split(line)[1:]
     name = next((' '.join(words[:n]) for n in (3, 2, 1) if ' '.join(words[:n]) in known), None)
@@ -96,7 +118,25 @@ for zh, en, where in labels:
     if zh not in text['hive/SKILL.md']:
         bad.append(f'说明书没提到“{zh}”')
 
-print(f'  核对了 {len(used)} 条命令、{len(labels)} 处界面文字')
+other_labels = {
+    '.components.onboarding.agentSurface.chat.label': '聊天界面',
+    '.components.onboarding.flow.actions.continue': '继续',
+    '.components.managed-runtime.install': '安装 Codex',
+    '.components.managed-runtime.failedTitle': '无法安装 Codex',
+    '.components.managed-runtime.tryAgain': '重试',
+    '.components.native-chat.signInNotice.signIn': '登录',
+    '.components.native-chat.state.empty.title': '开始与 Codex 聊天',
+    '.dashboard.sidebar.projects': '项目',
+    '.auto.components.sidebar.SidebarSettingsHelpMenu.a428c25998': '设置',
+    '.auto.components.settings.RuntimeHostAccessForm.addServer': '添加服务器',
+    '.auto.components.settings.SshTargetForm.dc1dc52aaa': '用户名',
+}
+for key, zh in other_labels.items():
+    label = re.sub(r'\{\{(?:agent|value0)\}\}', 'Codex', str(chinese.get(key)))
+    if label != zh:
+        bad.append(f'界面找不到“{zh}”（{key}）')
+
+print(f'  核对了 {len(used)} 条命令、{len(labels) + len(other_labels)} 处界面文字')
 for item in bad:
     print('不符：' + item, file=sys.stderr)
 sys.exit(bool(bad))

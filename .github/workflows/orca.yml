@@ -1,4 +1,4 @@
-name: 用真的 Orca 核对
+name: 用真的 Orca 和 Codex 核对
 on:
   # Orca 更新很勤，每周一自动核对一次。失败时 GitHub 会发邮件。
   schedule:
@@ -6,10 +6,19 @@ on:
   push:
     branches: ['**']
     paths:
+      - README.md
+      - hive/install.sh
+      - hive/lib/depot.sh
       - hive/lib/orca.sh
+      - hive/lib/worker.sh
+      - hive/lib/windows.sh
+      - hive/rules/hive.rules
       - hive/SKILL.md
       - hive/MAIN.md
+      - hive/README.md
+      - hive/tests/real/**
       - scripts/check-orca.sh
+      - scripts/check-codex.sh
       - .github/workflows/orca.yml
   workflow_dispatch:
   # 发布前也跑这一份
@@ -27,3 +36,6 @@ jobs:
           persist-credentials: false
       - name: 下载最新版 Orca 并核对
         run: /bin/bash scripts/check-orca.sh
+      - name: 下载最新版 Codex 并核对
+        if: ${{ !cancelled() }}
+        run: /bin/bash scripts/check-codex.sh

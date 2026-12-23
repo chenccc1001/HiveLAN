@@ -34,9 +34,63 @@ const results = items => outputs(items).flatMap(text => {
 const taskSpec = `只列出当前文件夹第一层的普通文件名，原样回报。不要读内容、进子目录、写文件或转派。
 Placement: 工蜂 a, the user named it.`;
 
+function trioQueen(items, users) {
+  const done = results(items);
+  const jobPattern = /(?:^|\s)([ab]-[0-4])(?=\s|$)/g;
+  const at = part => done.findLast(entry => entry.cmd.includes(part));
+  const request = users.findLast(text => text.includes('HiveLAN trio:') && !text.includes('worker_done'));
+  const jobs = [...(request.split('HiveLAN trio:').at(-1).matchAll(jobPattern))].map(match => match[1]);
+  const reports = users.filter(text => text.includes('worker_done')).flatMap(text =>
+    [...text.matchAll(/多机任务 ([ab]-[0-4]) 文件：([^。\r\n]+)。/g)]);
+  const alreadySaid = items.filter(item => item.type === 'message' && item.role === 'assistant').map(textOf).join('\n');
+  // 只核对这次点名的工蜂，a 暂时离线时不拦发给 b 的任务。
+  const bees = [...new Set(jobs.map(job => job[0]))];
+  const pending = reports.filter(([, job]) => !alreadySaid.includes(`回报 ${job}：`));
+  const names = [...new Set([...bees, ...pending.map(([, job]) => job[0])])];
+  if (!names.length) return say('main-蜂王 已准备好。');
+  const record = name => at(`.hive-orca-${name}.txt`)?.output.trim().split(/\r?\n/);
+  if (names.some(name => !record(name)) || !at('ORCA_CLI_COMMAND')) {
+    return exec([...names.map(name => read(`.hive-orca-${name}.txt`)),
+      'if ($env:ORCA_CLI_COMMAND) { $env:ORCA_CLI_COMMAND } else { (Get-Command orca).Source }']);
+  }
+  if (pending.length) return say(pending.map(([, job, files]) => {
+    const card = record(job[0])[3];
+    log('蜂王', `收到多机回报 ${job}：${files}`);
+    return files === card ? `回报 ${job}：${card}` : `回报 ${job} 的卡名对不上：${files}`;
+  }).join('\n'));
+  const starts = jobs.map(job => at(`HiveLAN trio job ${job}`));
+  if (starts.some(Boolean)) {
+    return say(starts.every(entry => entry?.exit === 0) ? '已派出本批任务。' : '有任务没有派成。');
+  }
+  const orca = `& ${quote(at('ORCA_CLI_COMMAND').output.trim())}`;
+  const validation = bees.map(name => {
+    const [host, environment, folder] = record(name);
+    const path = quote(folder);
+    return [
+      `$h = (${orca} host list --json | ConvertFrom-Json).result.hosts | Where-Object { $_.kind -eq 'ssh' -and $_.id -eq '${host}' -and $_.name -eq '工蜂 ${name}' }`,
+      `$e = (${orca} environment list --json | ConvertFrom-Json).result.environments | Where-Object { $_.orcadDeployment.sshTargetId -eq '${host}' -and $_.id -eq '${environment}' }`,
+      `$s = (${orca} status --environment '${environment}' --json | ConvertFrom-Json).result.runtime.reachable`,
+      `$w = (${orca} repo list --environment '${environment}' --json | ConvertFrom-Json).result.repos | Where-Object path -eq ${path}`,
+      `if (@($h).Count -ne 1 -or @($e).Count -ne 1 -or !$s -or @($w).Count -ne 1) { exit 1 }`,
+    ].join('\n');
+  }).join('\n');
+  // 每一组都重新核对列表和目录。这批命令来自同一轮工具调用。
+  const check = validation + `\nWrite-Output 'trio check ${jobs.join(' ')}'`;
+  const checked = done.find(entry => entry.cmd === check);
+  if (!checked) return exec(check, true);
+  if (checked.exit !== 0) return say('派单前核对工蜂失败。');
+  log('蜂王', `同批派单 ${jobs.join(' ')}`);
+  return { ...exec(jobs.map(job => {
+    const [, environment, folder] = record(job[0]);
+    const spec = `HiveLAN trio job ${job}。只列出第一层的普通文件名，原样回报。\nPlacement: 工蜂 ${job[0]}, the user named it.`;
+    return `${orca} orchestration worker-start --on ${quote(environment)} --worktree ${quote(`path:${folder}`)} --agent codex --spec ${quote(spec)} --json`;
+  }), true), parallel: true };
+}
+
 function queen(items) {
   const done = results(items);
   const users = items.filter(item => item.type === 'message' && item.role === 'user').map(textOf);
+  if (users.some(text => text.includes('HiveLAN trio:'))) return trioQueen(items, users);
   const isReport = text => text.includes('worker_done');
   const asked = users.filter(text => !isReport(text)).length;
   const at = part => done.find(entry => entry.cmd.includes(part));
@@ -78,12 +132,15 @@ function worker(items, prompt) {
   if (brief && !got) return exec(brief);
   if (got) prompt = got.output;
   const done = all.filter(entry => entry !== got);
+  const trio = prompt.match(/HiveLAN trio job ([ab]-[0-4])/);
+  if (!done.length && trio) return exec('Start-Sleep -Seconds 12; Get-ChildItem -File -Name');
   if (!done.length) return exec(windows ? 'Get-ChildItem -File -Name' : "find . -maxdepth 1 -type f -exec basename {} ';'");
   const files = done[0].output.trim().split(/\r?\n/).join('、');
   const template = prompt.match(/^\s*(\S.*orchestration send .*--type worker_done .*--outcome succeeded)\s*$/m)?.[1];
   if (!template) return say(`说明里没有回报用的命令。${files}\n${prompt.slice(0, 6000)}`);
+  const report = trio ? `多机任务 ${trio[1]} 文件：${files}。` : `第一层的普通文件有：${files}。`;
   const command = template.replace("'<short status>'", quote('列完了'))
-    .replace(/--body '<[^']*>'/, `--body ${quote(`第一层的普通文件有：${files}。没有别的发现。没有剩下的事。`)}`);
+    .replace(/--body '<[^']*>'/, `--body ${quote(`${report}没有别的发现。没有剩下的事。`)}`);
   const sent = done.filter(entry => entry.cmd.includes('worker_done'));
   // 真模型也是先直接跑，被沙箱拦下才请求批准。
   if (!sent.length) return exec(command);
@@ -116,7 +173,7 @@ function decide(input) {
     log(who, `沙箱 ${mode}，${never ? '从不询问' : '需要时询问'}`);
   }
   if (never) for (const entry of step.exec ?? []) entry.escalate = false;
-  if (step.say) log(who, `说：${step.say}`);
+  if (step.say) for (const line of step.say.split('\n')) log(who, `说：${line}`);
   if (who === '其他') log(who, `收到：${users.join(' ⏎ ').replace(/\s+/g, ' ').slice(0, 1500)}`);
   return step;
 }
@@ -138,8 +195,8 @@ createServer((request, response) => {
     const id = `fake_${++count}`;
     const item = step.say ? { type: 'message', id: `msg_${id}`, role: 'assistant', content: [{ type: 'output_text', text: step.say }] } : {
       type: 'custom_tool_call', id: `ctc_${id}`, call_id: `call_${id}`, namespace: 'functions', name: 'exec',
-      input: `const all = [];
-for (const { cmd, escalate } of ${JSON.stringify(step.exec)}) {
+      input: `const commands = ${JSON.stringify(step.exec)};
+async function run({ cmd, escalate }) {
   try {
     let r = await tools.exec_command({ cmd, yield_time_ms: 30000, ...(escalate ? { sandbox_permissions: 'require_escalated', justification: '要联系工蜂，可以吗？' } : {}) });
     let output = r.output;
@@ -147,9 +204,12 @@ for (const { cmd, escalate } of ${JSON.stringify(step.exec)}) {
       r = await tools.write_stdin({ session_id: r.session_id, chars: '', yield_time_ms: 30000 }); output += r.output;
     }
     // 太长会被 Codex 从中间截断，读不回来。
-    all.push({ cmd, exit: r.exit_code ?? '还在跑', output: output.slice(0, cmd.includes('orchestration brief') ? 20000 : 2500) });
-  } catch (error) { all.push({ cmd, exit: 'x', output: String(error) }); }
+    return { cmd, exit: r.exit_code ?? '还在跑', output: output.slice(0, cmd.includes('orchestration brief') ? 20000 : 2500) };
+  } catch (error) { return { cmd, exit: 'x', output: String(error) }; }
 }
+const all = [];
+if (${Boolean(step.parallel)}) all.push(...await Promise.all(commands.map(run)));
+else for (const entry of commands) all.push(await run(entry));
 text('RESULT ' + JSON.stringify(all));`,
     };
     response.writeHead(200, { 'content-type': 'text/event-stream' });

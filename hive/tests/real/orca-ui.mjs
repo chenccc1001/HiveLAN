@@ -33,15 +33,20 @@ if (action === 'shot') {
   writeFileSync(`${process.env.out}/shots/${argument}.png`, Buffer.from(data, 'base64'));
 } else if (action === 'click') {
   const spot = await run(`(() => {
+    let cover;
     for (const item of document.querySelectorAll(${JSON.stringify(only ?? 'button, [role=button], [role=radio], [role=option], label')})) {
       const words = (item.innerText || item.ariaLabel || '').replace(/[^ A-Za-z\\u4e00-\\u9fff]/g, '').trim().replace(/ *Ctrl$/, '');
       if (words !== ${JSON.stringify(argument)}) continue;
       item.scrollIntoView({ block: 'nearest' });
       const box = item.getBoundingClientRect(), x = box.x + box.width / 2, y = box.y + box.height / 2;
-      if (item.contains(document.elementFromPoint(x, y))) return { x, y };
+      const top = document.elementFromPoint(x, y);
+      if (item.contains(top)) return { x, y };
+      cover = top ? top.outerHTML.slice(0, 200) : '窗口的边';
     }
+    return { cover };
   })()`);
-  if (!spot) throw new Error(`没有「${argument}」可以点`);
+  if (spot.cover) throw new Error(`「${argument}」被挡住了：${spot.cover}`);
+  if (!spot.x) throw new Error(`没有「${argument}」可以点`);
   for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
     await call('Input.dispatchMouseEvent', { type, ...spot, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
   }

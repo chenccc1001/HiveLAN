@@ -22,6 +22,7 @@ get() { curl -qfsSL --retry 3 --connect-timeout 20 "$@"; }
 # 像重启过一样，结束另一个账号的所有程序。
 restart_bee() { sudo pkill -KILL -u bee; }
 on_bee() { ssh -F "$HOME/.hive/ssh_config" -o BatchMode=yes hive-a -- "$1"; }
+# shellcheck source=tests/real/mac.sh
 source "$here/mac.sh" || exit 1
 defaults write -g AppleLanguages -array zh-Hans-CN
 
@@ -86,7 +87,7 @@ cat >"$out/bin/curl" <<SH
 #!/bin/bash
 case \${!#} in
     https://api.tailscale.com/*/devices) cat >/dev/null
-        printf '{"devices":[{"hostname":"%s","nodeId":"node1"}]}\n200\n' "\$(cat /var/tmp/hive-joined 2>/dev/null)" ;;
+        printf '{"devices":[{"addresses":["%s"]},{"hostname":"%s","nodeId":"node1"}]}\n200\n' "\$('$out/bin/tailscale' ip -4)" "\$(cat /var/tmp/hive-joined 2>/dev/null)" ;;
     https://api.tailscale.com/*/keys) cat >/dev/null; printf '{"key":"$prefix-auth-%s"}\n200\n' "\$(openssl rand -hex 12)" ;;
     https://api.tailscale.com/*) cat >/dev/null; printf '{}\n200\n' ;;
     *) exec /usr/bin/curl "\$@" ;;

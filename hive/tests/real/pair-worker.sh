@@ -9,11 +9,20 @@ if [ -n "${WINDIR:-}" ]; then
     raw reg.exe add 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' /v ConsentPromptBehaviorAdmin /t REG_DWORD /d 0 /f >/dev/null
     pw="Hv1!$(openssl rand -hex 8)"
     account=张三
-    [ "$queen" = w ] || account='John Smith'
+    [[ $queen = w && ${TRIO_BEE:-} != b ]] || account='John Smith'
     ps "New-LocalUser '$account' -Password (ConvertTo-SecureString '$pw' -AsPlainText -Force) | Out-Null; Add-LocalGroupMember -SID S-1-5-32-545 -Member '$account'"
 fi
-await "invite-$PAIR" 2700 "$PAIR.*queen"
-line=$(cat "$out/got/line")
+if [ "$PAIR" = trio ]; then
+    await invite-trio 1200 '^trio → queen$'
+    trio_seal open "$out/private.pem" "$out/got/invite-$TRIO_BEE.sealed" "$out/invite" || fail "解开邀请"
+    { IFS= read -r paste_at; IFS= read -r line; } <"$out/invite" || fail "读取邀请"
+    # 让 GitHub 把钥匙换成星号，后面就能照常打印那台电脑上的话
+    key=${line#*-AuthKey \'}
+    echo "::add-mask::${key%%\'*}"
+else
+    await "invite-$PAIR" 2700 "$PAIR.*queen"
+    line=$(cat "$out/got/line")
+fi
 step "粘贴邀请"
 if [ -n "${WINDIR:-}" ]; then
     # 用那个账号打开 PowerShell。系统限制了命令长度，先存成文件。
@@ -28,10 +37,28 @@ if [ -n "${WINDIR:-}" ]; then
     run_as who 'whoami; $env:USERPROFILE; $PSVersionTable.PSVersion.ToString()'
     bee_home=$(sed -n 2p "$out/who.log" | tr -d '\r')
     # 先当普通账号，应当马上说清楚，什么都不装
-    run_as refused "$line"; grep -q '不是管理员' "$out/refused.log" || fail "没拦下普通账号"
+    if [ "$PAIR" != trio ]; then
+        run_as refused "$line"; grep -q '不是管理员' "$out/refused.log" || fail "没拦下普通账号"
+    fi
     ps "Add-LocalGroupMember -SID S-1-5-32-544 -Member '$account'"
+    if [ "$PAIR" = trio ]; then
+        run_as auth "$(cat <<'PS'
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.codex" | Out-Null
+[IO.File]::WriteAllText("$env:USERPROFILE\.codex\auth.json", '{"auth_mode":"apikey","OPENAI_API_KEY":"sk-fake"}')
+PS
+)"
+        [ -s "$(cygpath "$bee_home")/.codex/auth.json" ] || fail "没有准备替身登录"
+        while [ "$(date +%s)" -lt "$paste_at" ]; do sleep 1; done
+        delay=$(($(date +%s) - paste_at))
+        [ "$delay" -le 10 ] || fail "没有在约定时刻粘贴邀请（晚了 $delay 秒）"
+        echo "工蜂 $TRIO_BEE 在约定时刻后 $delay 秒粘贴邀请"
+    fi
     run_as join "$line"
-    [ -f "$(cygpath "$bee_home")/.hive/role" ] || { tail -c 1500 "$out/ps.log"; "$tailscale_exe" status --json --peers=false | head -30; reach 5; bounded 10 "$tailscale_exe" debug daemon-logs 2>&1 | tail -5; ps 'Get-ChildItem "$env:ProgramData\Tailscale\Logs" -Filter *.txt | Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content -Tail 70'; ps 'Get-Service sshd, Tailscale | Format-Table Name, Status'; fail "没能加入"; }
+    if [ "$PAIR" = trio ]; then
+        grep -q '准备好了' "$out/join.log" && [ -f "$(cygpath "$bee_home")/.hive/role" ] ||
+            { reach "$url" 5 || tunnel_failure "工蜂 $TRIO_BEE 加入时通道断开"; fail "工蜂 $TRIO_BEE 没显示准备好了"; }
+    fi
+    [ -f "$(cygpath "$bee_home")/.hive/role" ] || { reach "$url" 5 || tunnel_failure "Windows 加入时临时通道已断开"; tail -c 1500 "$out/ps.log"; "$tailscale_exe" status --json --peers=false | head -30; bounded 10 "$tailscale_exe" debug daemon-logs 2>&1 | tail -5; ps 'Get-ChildItem "$env:ProgramData\Tailscale\Logs" -Filter *.txt | Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content -Tail 70'; ps 'Get-Service sshd, Tailscale | Format-Table Name, Status'; fail "没能加入"; }
     ps 'Get-NetFirewallRule -Name HiveLAN-SSH, OpenSSH-Server-In-TCP -ErrorAction SilentlyContinue | Format-Table Name, Enabled'
 else
     # 第一次钥匙是假的，装好以后加入失败。再把入网地址换成临时服务器，照原样粘贴一次。
@@ -46,8 +73,8 @@ role="$bee_home/.hive/role"
 step "加入了，等主力电脑用完"
 sleep 30
 while [ -f "$role" ] && busy "$PAIR.*queen"; do sleep 10; done
-if [ -s "$out/model.log" ]; then cut -c1-300 "$out/model.log"; fi
-if [ -n "${WINDIR:-}" ] && [ -e "$role" ]; then
+if [ "$PAIR" != trio ] && [ -s "$out/model.log" ]; then cut -c1-300 "$out/model.log"; fi
+if [ "$PAIR" != trio ] && [ -n "${WINDIR:-}" ] && [ -e "$role" ]; then
     ps 'Get-WinEvent -LogName OpenSSH/Operational -MaxEvents 25 | ForEach-Object Message'
 fi
 step "核对移除干净：HiveLAN 的文件和主力电脑的钥匙都没了"
