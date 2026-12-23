@@ -46,7 +46,7 @@
 
 主力电脑上的 Codex 是**蜂王**，负责派活、核对结果。其他电脑上的 Codex 是**工蜂**，做完就报回来。
 
-<video src="https://github.com/user-attachments/assets/4fbb3eb4-14ee-4922-a31b-137ab240792a" controls></video>
+https://github.com/user-attachments/assets/7329d40d-ef99-45eb-9590-93d2e2ba5b53
 
 <p align="center"><sub>30 秒介绍。默认静音，点小喇叭打开声音。放不出来就刷新页面。</sub></p>
 

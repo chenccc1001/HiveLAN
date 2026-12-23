@@ -46,7 +46,7 @@
 
 Codex on your main computer is the **queen**. It hands out tasks and checks results. Codex on every other computer is a **worker** that reports back when it's done.
 
-<video src="https://github.com/user-attachments/assets/252e0d20-ece8-41f6-8794-4e66ea7521a4" controls></video>
+https://github.com/user-attachments/assets/73b24490-56d0-468c-b76d-c425997f7335
 
 <p align="center"><sub>30-second intro. Tap the speaker icon for sound. If it won't play, reload the page.</sub></p>
 
