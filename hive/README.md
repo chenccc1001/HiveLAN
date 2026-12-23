@@ -294,7 +294,7 @@ Codex 要替你在 Orca 里填好工蜂的连接资料，为此需要一项系�
 ```
 
 ```powershell
-& { $ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol='Tls12'; $u='https://github.com/chenccc1001/HiveLAN/releases/download/hive-0.4.0/hive-0.4.0.tar.gz'; $d="$env:LOCALAPPDATA\Temp\hive-$([guid]::NewGuid())"; New-Item -ItemType Directory $d | Out-Null; foreach ($url in "https://gh-proxy.com/$u",$u) { try { Invoke-WebRequest $url -OutFile "$d\pkg" -UseBasicParsing -TimeoutSec 180 } catch { continue }; if ((Get-FileHash "$d\pkg" -Algorithm SHA256).Hash -eq '6b2eb2b13aed992cbc5f92ab68acda01eb9dfd6c0302b710fda1957ecf21f502') { tar.exe -xzf "$d\pkg" -C $d; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$d\hive\install.ps1"; return } }; '暂时没装上。请稍后说“重试安装”。' }
+& { $ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol='Tls12'; $u='https://github.com/chenccc1001/HiveLAN/releases/download/hive-0.4.0/hive-0.4.0.tar.gz'; $d="$env:LOCALAPPDATA\Temp\hive-$([guid]::NewGuid())"; New-Item -ItemType Directory $d | Out-Null; foreach ($url in "https://gh-proxy.com/$u",$u) { try { Invoke-WebRequest $url -OutFile "$d\pkg" -UseBasicParsing -TimeoutSec 180 } catch { continue }; if ((Get-FileHash "$d\pkg" -Algorithm SHA256).Hash -eq '6b2eb2b13aed992cbc5f92ab68acda01eb9dfd6c0302b710fda1957ecf21f502') { & "$env:SystemRoot\System32\tar.exe" -xzf "$d\pkg" -C $d; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$d\hive\install.ps1"; return } }; '暂时没装上。请稍后说“重试安装”。' }
 ```
 
 </details>
