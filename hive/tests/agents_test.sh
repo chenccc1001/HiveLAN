@@ -38,7 +38,9 @@ set -u
 [ "$1" = a ] && [ ! -e "$WORKER/offline" ] || exit 255
 export HOME="$WORKER" HIVE_HOME="$WORKER/.hive"
 case "$2" in
-    *codex-login-poll*) if [ -e "$HOME/drop-poll" ]; then rm "$HOME/drop-poll"; exit 255; fi ;;
+    *codex-login-poll*)
+        if [ -e "$HOME/drop-poll" ]; then mv "$HOME/drop-poll" "$HOME/drop-poll-again"; exit 255; fi
+        if [ -e "$HOME/drop-poll-again" ]; then rm "$HOME/drop-poll-again"; exit 255; fi ;;
     *codex-login-start*)
         if [ -e "$HOME/drop-start" ]; then
             rm "$HOME/drop-start"
@@ -63,7 +65,8 @@ echo "$*" >>"$HOME/dialogs"
 case $* in
     *获取验证码*) [ ! -e "$HOME/blocked" ] || exit 1
         if [ -e "$HOME/cancel" ]; then echo 取消; else echo 获取验证码; fi ;;
-    *复制并打开授权页*XXXX-XXXXX*) echo 复制并打开授权页 ;;
+    *复制并打开授权页*XXXX-XXXXX*)
+        if [ -e "$HOME/cancel-copy" ]; then echo 取消; else echo 复制并打开授权页; fi ;;
     *) exit 1 ;;
 esac
 SH
@@ -127,6 +130,8 @@ entry="$WORKER/.local/bin/codex"
 dir="$WORKER/.hive/opt/codex/current"
 mkdir -p "${entry%/*}"
 echo keep >"$entry"
+# 下载只读本地小文件，缩短等待替身退出的轮询间隔。
+sleep() { /bin/sleep 0.05; }
 for arch in arm64 x86_64; do
     echo "ARCH=$arch" >"$HIVE_HOME/workers/a.conf"
     echo OS=darwin >>"$HIVE_HOME/workers/a.conf"
@@ -143,15 +148,21 @@ for arch in arm64 x86_64; do
         NODE_ARCHIVE=$(digest "$HOME/node") && NODE_BIN=$(digest "$WORKER/fake") || exit 1
     export TEST_N TEST_SHA NODE_ARCHIVE NODE_BIN
     if [ "$arch" = arm64 ]; then
-        touch "$HOME/no-orca"
+        touch "$HOME/no-orca" "$WORKER/offline"
         (agents_install a)
         [ "$?" = 2 ] && [ ! -e "$HOME/downloads" ] || fail "没装 Orca 仍下载"
-        unlink "$HOME/no-orca"
+        rm "$HOME/no-orca" "$WORKER/offline"
         (agents_install a) 2>"$tmp/error"
         [ "$?" = 2 ] && [ ! -e "$HOME/downloads" ] || fail "工蜂上有别的 Codex，应当先说明，不下载也不传"
-        contains "$tmp/error" 'mv ~/.local/bin/codex ~/.local/bin/codex-old'
+        contains "$tmp/error" 'mv -n ~/.local/bin/codex ~/.local/bin/codex-old'
         expect keep "$(cat "$entry")"
-        unlink "$entry"
+        echo earlier >"$entry-old"
+        (agents_install a) 2>"$tmp/error"
+        [ "$?" = 2 ] || fail "已有备份时仍安装"
+        move=$(sed -n 's/.*运行 \(mv .*\) ，再告诉.*/\1/p' "$tmp/error")
+        [ -n "$move" ] && HOME="$WORKER" /bin/bash -c "$move" || fail "不能按提示改名"
+        expect earlier "$(cat "$entry-old")"
+        [ ! -e "$entry" ] && grep -qx keep "$entry-old-"* || fail "原来的 Codex 没有另存"
         touch "$HOME/bad"
         if (agents_install a) 2>"$tmp/error"; then fail "坏包通过"; fi
         unlink "$HOME/bad"
@@ -176,7 +187,9 @@ for arch in arm64 x86_64; do
             fail "损坏的整包通过"
         fi
         [ ! -e "$part" ] || fail "损坏的整包未清除"
-        head -c 20 "$HOME/archive" | remote_hive a receive codex-arm64 0.179.0 "$TEST_SHA" - 0 "$TEST_N" >"$tmp/log" && fail "短包通过"
+        { head -c 20 "$HOME/archive"; /bin/sleep 1.6; } |
+            remote_hive a receive codex-arm64 0.179.0 "$TEST_SHA" - 0 "$TEST_N" >"$tmp/log" && fail "短包通过"
+        [ "$(grep -cx 20 "$tmp/log")" -ge 2 ] || fail "慢速传输中途没有报字节数"
         expect 20 "$(remote_hive a offset codex-arm64 0.179.0 "$TEST_SHA" -)"
         expect 20 "$(remote_hive a offset codex-arm64 0.179.0 "$TEST_SHA" - "$TEST_N")"
         head -c "$((TEST_N+1))" /dev/zero >"$WORKER/.hive/cache/$NODE_ARCHIVE.part"
@@ -200,7 +213,11 @@ agents_install a || exit 1
 expect "$before" "$(cat "$HOME/downloads")"
 [ ! -e "$WORKER/downloads" ] || fail "工蜂发起下载"
 case $(cmd_progress a) in *文件已传完*) ;; *) fail "没有传输进度" ;; esac
+mv "$dir" "$dir.saved" && mkdir "$dir" || exit 1
+if agents_install a >/dev/null 2>&1; then fail "新入口打不开却报安装成功"; fi
+rm -r "$dir" && mv "$dir.saved" "$dir" || exit 1
 expect not_logged_in "$(agents_status a)"
+unset -f sleep
 echo "通过：缺应用就停、清单读不懂只提醒、双架构、坏包换源、保护旧文件、回执、断点续传、补装和缓存"
 
 # 这里只验证何时把工蜂交给 Orca，具体连接资料由 Orca 测试核对。
@@ -218,6 +235,7 @@ for action in blocked cancel; do
     touch "$HOME/$action"
     if (cmd_login a) >"$tmp/error" 2>&1; then fail "没有确认却登录"; fi
     contains "$tmp/error" "https://chatgpt.com/settings/security"
+    [ "$action" != blocked ] || contains "$tmp/error" "请在聊天里告诉我，‘设备代码登录’打开了没有"
     [ ! -e "$WORKER/starts" ] || fail "用户没确认就发码"
     rm "$HOME/$action"
 done
@@ -237,14 +255,18 @@ expect "https://auth.openai.com/codex/device XXXX-XXXXX" "$(remote_hive a codex-
 [ ! -e "$WORKER/.hive/login/output" ] || fail "转发后仍保留临时验证码"
 expect pending "$(remote_hive a codex-login-poll)"
 expect "https://auth.openai.com/codex/device XXXX-XXXXX" "$(remote_hive a codex-login-start)"
-sleep 6
+for ((i=0; i<60; i++)); do
+    [ -e "$WORKER/.hive/login/code" ] || break
+    /bin/sleep 0.1
+done
 expect failed "$(remote_hive a codex-login-poll)"
 [ ! -e "$WORKER/.hive/login/code" ] || fail "登录结束未清理验证码"
 unlink "$WORKER/fail"
 echo "通过：后台等待、重复登录互斥、失败后释放锁"
 
-touch "$WORKER/drop-start" "$WORKER/drop-poll"
+rm "$WORKER/.hive/VERSION" && touch "$WORKER/drop-start" "$WORKER/drop-poll" || exit 1
 cmd_login a >"$tmp/login" || fail "登录失败"
+cmp "$root/VERSION" "$WORKER/.hive/VERSION" || fail "登录前未同步工蜂程序"
 expect "https://auth.openai.com/codex/device XXXX-XXXXX" "$(cat "$WORKER/lost")"
 [ ! -e "$WORKER/drop-poll" ] && [ ! -e "$WORKER/.hive/login/code" ] || fail "未恢复轮询或未清理验证码"
 awk '/设备代码登录/ {ready=1} /XXXX-XXXXX/ {if (!ready || $0!="XXXX-XXXXX") exit 1; count++}
@@ -254,6 +276,7 @@ expect a "$(cat "$tmp/hints")"
 expect logged_in "$(agents_status a)"
 expect XXXX-XXXXX "$(cat "$HOME/clipboard")"
 contains "$HOME/dialogs" "复制并打开授权页"
+contains "$HOME/dialogs" "按 ⌘V 粘贴"
 before=$(cat "$HOME/dialogs")
 cmd_login a >"$tmp/again" || exit 1
 expect "$before" "$(cat "$HOME/dialogs")"
@@ -261,10 +284,16 @@ if grep -Eq 'XXXX-XXXXX|设备代码登录' "$tmp/again"; then fail "已登录�
 expect "$(printf 'a\na')" "$(cat "$tmp/hints")"
 expect https://auth.openai.com/codex/device "$(cat "$HOME/browser")"
 expect 3 "$(grep -c start "$WORKER/starts")"
+# 助手一次续读可能同时拿到验证码和等待提示，此时复制弹窗已经关闭。
+contains "$tmp/login" '正在等待授权'
+contains "$root/SKILL.md" '“正在等待授权”时弹窗已关闭'
+absent "$root/SKILL.md" '一见验证码就单列'
 echo "通过：设备码转发、蜂王打开浏览器、轮询成功、已登录跳过"
 
 # 推进蜂王的计时器，避免真实等待 15 分钟。
-for result in pending failed offline; do
+for result in cancel pending failed offline copy-fail; do
+    [ "$result" != cancel ] || touch "$HOME/cancel-copy"
+    [ "$result" != copy-fail ] || touch "$HOME/copy-fail"
     if (
         remote_hive() {
             case "$2" in
@@ -275,13 +304,19 @@ for result in pending failed offline; do
                     if [ "$result" = pending ] && (( SECONDS >= 1800 )); then echo failed; else echo "$result"; fi ;;
             esac
         }
-        sleep() { SECONDS=$((SECONDS + 900)); }
+        sleep() { [ "$result" != pending ] || [ "$1" = 3 ] || fail "等待授权时轮询过快"; SECONDS=$((SECONDS + 900)); }
         cmd_login a
     ) >"$tmp/error" 2>&1; then fail "登录未完成却返回成功"; fi
     case $result in
+        cancel)
+            contains "$tmp/error" "已暂停登录"
+            absent "$tmp/error" "请手动复制"
+            absent "$tmp/error" "正在等待授权"
+            rm "$HOME/cancel-copy" ;;
         pending) grep -q '已超时.*旧码作废.*重新发起登录' "$tmp/error" || fail "未提示超时" ;;
         failed) grep -q '登录失败.*旧码作废.*重新发起登录' "$tmp/error" || fail "未提示失败" ;;
         offline) grep -q '连接暂时断了，请先别填码' "$tmp/error" || fail "未提示断线" ;;
+        copy-fail) contains "$tmp/error" '请手动复制上面的验证码，打开授权页粘贴'; rm "$HOME/copy-fail" ;;
     esac
     if grep -q 'hive login' "$tmp/error"; then fail "提示中不应出现内部命令"; fi
 done

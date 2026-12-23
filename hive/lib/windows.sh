@@ -54,23 +54,26 @@ hive_copy() {
         if ((Get-Clipboard -Raw) -ceq \$t) { 'ok' }" | tr -d '\r')" = ok ]
 }
 
-# 一直浮在最上面的小窗口。第四项给了秒数，到时自己关掉。
+# 一直浮在最上面的小窗口。第四项给了秒数，到时自己关掉。带人填表时靠右上角，不盖住要填的格子。
 _win_window() {
     _win_ps "Add-Type -AssemblyName System.Windows.Forms, System.Drawing
         [Windows.Forms.Application]::EnableVisualStyles()
         \$f = New-Object Windows.Forms.Form -Property @{ Text = $(_win_text "$1"); TopMost = \$true; AutoSize = \$true
             AutoSizeMode = 'GrowAndShrink'; StartPosition = 'CenterScreen'; FormBorderStyle = 'FixedDialog'; MaximizeBox = \$false; MinimizeBox = \$false
-            Font = New-Object Drawing.Font('Microsoft YaHei UI', 10); Padding = New-Object Windows.Forms.Padding(16) }
-        \$p = New-Object Windows.Forms.FlowLayoutPanel -Property @{ FlowDirection = 'TopDown'; AutoSize = \$true; WrapContents = \$false }
-        \$p.Controls.Add((New-Object Windows.Forms.Label -Property @{ Text = $(_win_text "$3"); AutoSize = \$true
-            MaximumSize = New-Object Drawing.Size(460, 0); Margin = New-Object Windows.Forms.Padding(3, 3, 3, 16) }))
-        \$b = New-Object Windows.Forms.TextBox -Property @{ Width = 440; UseSystemPasswordChar = \$true }
+            BackColor = 'White'; Font = New-Object Drawing.Font('Microsoft YaHei UI', 11) }
+        \$p = New-Object Windows.Forms.FlowLayoutPanel -Property @{ FlowDirection = 'TopDown'; AutoSize = \$true; WrapContents = \$false
+            Padding = New-Object Windows.Forms.Padding(16) }
+        \$p.Controls.Add((New-Object Windows.Forms.Label -Property @{ Text = $(_win_text "$3"); AutoSize = \$true; UseMnemonic = \$false
+            MaximumSize = New-Object Drawing.Size(500, 0); Margin = New-Object Windows.Forms.Padding(3, 3, 3, 16) }))
+        \$b = New-Object Windows.Forms.TextBox -Property @{ Width = 480; UseSystemPasswordChar = \$true }
         if ('${5:-}') { \$p.Controls.Add(\$b) }
         \$r = New-Object Windows.Forms.FlowLayoutPanel -Property @{ AutoSize = \$true; Anchor = 'Right'; FlowDirection = 'LeftToRight' }
         \$no = New-Object Windows.Forms.Button -Property @{ Text = '取消'; AutoSize = \$true; DialogResult = 'Cancel' }
         \$ok = New-Object Windows.Forms.Button -Property @{ Text = $(_win_text "$2"); AutoSize = \$true; DialogResult = 'OK' }
         \$r.Controls.AddRange(@(\$no, \$ok)); \$p.Controls.Add(\$r); \$f.Controls.Add(\$p)
         \$f.AcceptButton = \$ok; \$f.CancelButton = \$no
+        if ('${beside:-}') { \$f.Add_Load({ \$a = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+            \$f.Location = New-Object Drawing.Point((\$a.Right - \$f.Width - 16), (\$a.Top + 16)) }) }
         \$f.Add_Shown({ \$f.Activate(); if ('${5:-}') { \$b.Focus() } else { \$ok.Focus() } })
         if (${4:-0}) { \$t = New-Object Windows.Forms.Timer -Property @{ Interval = ${4:-0} * 1000 }; \$t.Add_Tick({ \$f.Close() }); \$t.Start() }
         if (\$f.ShowDialog() -eq 'OK') { 'ok' + \$b.Text } else { 'no' }" | tr -d '\r'
@@ -91,7 +94,8 @@ hive_open_url() { _win_ps "Start-Process $(_win_text "$1")"; }
 # 后台继续跑一段 Bash。SSH 断开时系统会结束它名下的所有程序，要请系统另外启动才留得住。
 hive_detach() {
     local code
-    code=$(printf '%s' "$1" | base64 -w0)
+    # shellcheck disable=SC2016 # 到那边再展开
+    code=$(printf 'HOME=$(cygpath "$USERPROFILE")\n%s' "$1" | base64 -w0)
     [ "$(_win_ps "\$s = ([wmiclass]'Win32_ProcessStartup').CreateInstance(); \$s.ShowWindow = 0
         ([wmiclass]'Win32_Process').Create($(_win_text "\"$(cygpath -w /)\\bin\\bash.exe\" -c \"source <(echo $code|base64 -d)\""), \$env:USERPROFILE, \$s).ReturnValue" |
         tr -d '\r')" = 0 ]
@@ -121,7 +125,7 @@ _win_path() {
 
 worker_codex_path() {
     # shellcheck disable=SC2034 # asset 会一起填好这些
-    local target sha version n node_sha label urls part
+    local target sha version n node_sha label urls
     asset codex-win-x86_64 && _win_codex_bin "$version"
 }
 

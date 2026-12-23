@@ -36,8 +36,6 @@ verify_admin() {
 admin() {
     if ! run sudo -n true 2>/dev/null; then
         say "请再输入一次这台 Mac 的开机密码并按回车。" >&3  # 3 号是终端输出，调用处可能把 1、2 丢弃
-        local tty=/dev/tty
-        [[ -z $root ]] || tty=$root/confirm
         verify_admin <"$tty" || return 1
     fi
     run sudo -n "$@"
@@ -48,10 +46,11 @@ parse_args() {
     local key_re='^ssh-ed25519 [A-Za-z0-9+/]{68} hive-queen$'
     local auth_re='^[a-z]+key-[A-Za-z0-9_-]+$'
     local url_re='^https://[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]+)?(/[a-zA-Z0-9._~%+/-]*)?$'
+    local incomplete="邀请不完整，请回主力电脑重新复制整条邀请。"
     local seen=' '
     name='' queen_key='' authkey='' version='' base=''
     while (( $# )); do
-        [[ $# -ge 2 && $seen != *" $1 "* ]] || die "邀请不完整，请回主力电脑重新复制整条邀请。"
+        [[ $# -ge 2 && $seen != *" $1 "* ]] || die "$incomplete"
         seen="$seen$1 "
         case $1 in
             --name) name=$2 ;;
@@ -59,17 +58,16 @@ parse_args() {
             --authkey) authkey=$2 ;;
             --ts-version) version=$2 ;;
             --release-base) base=${2%/} ;;
-            *) die "邀请不完整，请回主力电脑重新复制整条邀请。" ;;
+            *) die "$incomplete" ;;
         esac
         shift 2
     done
     [[ $name =~ $name_re ]] || die "工蜂名请用 1 到 16 个小写字母、数字或短横线，不能以短横线开头。"
-    if [[ ! $queen_key =~ $key_re ]] || ! printf '%s\n' "$queen_key" | ssh-keygen -lf - >/dev/null 2>&1; then
-        die "邀请不完整，请回主力电脑重新复制整条邀请。"
-    fi
-    [[ $authkey =~ $auth_re ]] || die "邀请不完整，请回主力电脑重新复制整条邀请。"
+    [[ $queen_key =~ $key_re ]] || die "$incomplete"
+    printf '%s\n' "$queen_key" | ssh-keygen -lf - >/dev/null 2>&1 || die "$incomplete"
+    [[ $authkey =~ $auth_re ]] || die "$incomplete"
     [[ $version == 1.106.7 ]] || die "这条邀请已不适用，请回主力电脑，请 Codex 换一条邀请。"
-    [[ $base =~ $url_re ]] || die "邀请不完整，请回主力电脑重新复制整条邀请。"
+    [[ $base =~ $url_re ]] || die "$incomplete"
 }
 
 preflight() {
@@ -94,6 +92,9 @@ preflight() {
         die "这是主力电脑，请到另一台电脑上粘贴邀请。"
     [[ ! -e $root/Applications/Tailscale.app && ! -e $home/Applications/Tailscale.app ]] ||
         die "这台电脑已装了 Tailscale，不能同时使用两种连接程序。请先回主力电脑，把这句话告诉 Codex。"
+    # Homebrew 装的 Tailscale，在 Intel 和 Apple 芯片上放在不同的地方。
+    [[ ! -L $cli && ! -L ${cli}d && ! -e $root/opt/homebrew/bin/tailscale ]] ||
+        die "这台电脑已有其他连接程序。为免覆盖，请先回主力电脑，把这句话告诉 Codex。"
 }
 
 stop_timer() {
@@ -121,24 +122,21 @@ repeat_every() {
     done
 }
 
-download_status() {
-    say "还在下载连接程序，已等 $((SECONDS - $1)) 秒。" >&3
-}
-
-confirm() {
-    # 标准输入是 curl 送来的脚本，交互只能读终端。
-    local tty=/dev/tty
-    [[ -z $root ]] || tty=$root/confirm
-    IFS= read -r <"$tty" || die "没收到确认，请完成设置后再粘贴一次邀请。"
+phase_status() {
+    say "还在$1，已等 $((SECONDS - $2)) 秒。" >&3
 }
 
 download() {
-    local file=$1 expected=$2 url="$base/tailscale-$version/$1" source actual
-    for source in "https://gh-proxy.com/$url" "$url"; do
-        run curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 20 \
-            --max-time 300 -o "$work/$file" "$source" || continue
-        actual=$(shasum -a 256 "$work/$file") || continue
-        [[ ${actual%% *} == "$expected" ]] && return 0
+    local file=$1 expected=$2 url="$base/tailscale-$version/$1" source actual http rc
+    # 太慢或断开就换地址，接着已下载的部分。
+    for source in "https://gh-proxy.com/$url" "$url" "https://gh-proxy.com/$url" "$url"; do
+        http=$(run curl -q -fsSL --proto '=https' --proto-redir '=https' -C - --connect-timeout 20 \
+            --speed-time 30 --speed-limit 8192 -w '%{http_code}' -o "$work/$file" "$source"); rc=$?
+        (( rc != 23 )) || die "这台电脑存不下连接程序。请清理出一些磁盘空间，再粘贴一次邀请。"
+        [[ -f $work/$file ]] || continue
+        actual=$(shasum -a 256 "$work/$file") && [[ ${actual%% *} == "$expected" ]] && return 0
+        # 只是断线就留着接着下。下完了却不对，或服务器不支持接着下，就从头来。
+        [[ $rc != 0 && $rc != 33 && $rc != 36 && $http != 416 ]] || rm -f "$work/$file"
     done
     die "连接程序没能完整下载。请检查网络后，再粘贴一次邀请。"
 }
@@ -168,27 +166,29 @@ resume_tailscale() {
 
 install_tailscale() {
     local archive="tailscaled-$version-darwin-$arch.tar.gz" expected
-    [[ ! -L $cli && ! -L ${cli}d ]] ||
-        die "这台电脑已有其他连接程序。为免覆盖，请先回主力电脑，把这句话告诉 Codex。"
     resume_tailscale && return 0
     case $arch in
         arm64) expected=c36ff64c620c0c25c59ffdc64ced813e6f66127020772e215f73932768bc92f8 ;;
         amd64) expected=a54f2f62358022851cfba8d0eaa6999842aa9dd90ff77d632bfd51f79e567659 ;;
     esac
     # 安装输出进诊断文件，只有进度直接发给终端。换源时继续累计时间。
-    say "正在下载连接程序……" >&3
-    repeat_every 15 download_status "$SECONDS" & reporter=$!
+    say "正在下载连接程序，可能要几分钟……" >&3
+    repeat_every 15 phase_status 下载连接程序 "$SECONDS" & reporter=$!
     download "$archive" "$expected"
     stop_timer "$reporter"
     reporter=''
-    tar -xzf "$work/$archive" -C "$work" || die "连接程序打不开。请回主力电脑，对 Codex 说‘加入失败’。"
-    [[ -f $work/tailscale && -f $work/tailscaled && ! -L $work/tailscale && ! -L $work/tailscaled ]] ||
-        die "连接程序打不开。请回主力电脑，对 Codex 说‘加入失败’。"
+    tar -xzf "$work/$archive" -C "$work" && [[ -f $work/tailscale && -f $work/tailscaled ]] ||
+        die "下载的连接程序打不开。请回主力电脑，把这句话告诉 Codex。"
     if ! admin mkdir -p "$root/usr/local/bin" ||
         ! admin install -m 755 "$work/tailscale" "$cli" ||
         ! admin "$work/tailscaled" install-system-daemon; then
         die "没能安装连接程序，请用管理员账号再试一次。"
     fi
+}
+
+same_name() {
+    [[ $1 == "$hostname" ]] ||
+        die "这台电脑已经用另一个名字（${1%--*}）加入了，请回主力电脑，把这句话告诉 Codex。"
 }
 
 # 只查本机，不把其他设备的名字认成本机，也不打印登录链接。
@@ -198,14 +198,19 @@ check_network() {
     state=$(backend_state) || return
     case $state in
         NeedsLogin) network=login; return ;;
+        # 用户自己点过“断开”时，重新连上即可。先核对名字，不然贴错电脑会把它改名。
+        # 实测：带了 --timeout，就得把名字也写上。断开后重启过的话，状态里没有名字，只能从设置里读。
+        Stopped)
+            current=$(admin "$cli" debug prefs | plutil -extract Hostname raw -o - -) || return
+            same_name "$current"
+            admin "$cli" up --hostname="$hostname" --timeout=20s >/dev/null; return ;;
         Running) ;;
         *) return ;;
     esac
     # 同名设备的 DNS 名可能带编号，只有 HostName 对应入网时设置的名字。
     current=$(plutil -extract Self.HostName raw -o - "$work/status" 2>/dev/null) || return
     [[ -n $current ]] || return
-    [[ $current == "$hostname" ]] ||
-        die "这台电脑已经用另一个名字（${current%--*}）加入了，请回主力电脑，把这句话告诉 Codex。"
+    same_name "$current"
     network=joined
 }
 
@@ -222,20 +227,22 @@ await_network() {
 }
 
 join_network() {
-    local network
+    local network said
     await_network
-    [[ $network != joined ]] || return 0
     if [[ $network == login ]]; then
         # 邀请命令本身仍含钥匙。子进程只收到文件路径，钥匙通过管道传递，不落盘。
         # 成不成都以状态为准。钥匙无效时仍是未登录，马上就停。
-        if printf '%s\n' "$authkey" | admin "$cli" up --auth-key=file:/dev/stdin --hostname="$hostname" --timeout=90s >/dev/null 2>&1; then
+        if said=$(printf '%s\n' "$authkey" | admin "$cli" up --auth-key=file:/dev/stdin --hostname="$hostname" --timeout=90s 2>&1); then
             await_network
         else
             await_network 30
+            # 钥匙不对会马上报错。等满时间的是连不上 Tailscale，换邀请没有用。
+            [[ $network == joined || $said != *'timeout waiting'* ]] ||
+                die "这台电脑连不上 Tailscale。请检查它的网络，靠代理软件上网的话，打开它的「TUN」模式，再把刚才的邀请粘贴一次。"
         fi
-        [[ $network != joined ]] || return 0
     fi
-    die "这台电脑还没加入。请回主力电脑，对 Codex 说‘加入失败’，它会换一条邀请给你。"
+    [[ $network != waiting ]] || die "等了很久还没连上网络。请检查这台电脑的网络，再粘贴一次邀请。"
+    [[ $network == joined ]] || die "这台电脑还没加入。请回主力电脑，对 Codex 说‘加入失败’，它会换一条邀请给你。"
 }
 
 remote_on() {
@@ -255,33 +262,28 @@ enable_remote() {
     run open 'x-apple.systempreferences:com.apple.Sharing-Settings.extension' >/dev/null || :
     say '请在“系统设置 → 通用 → 共享”打开“远程登录”，点旁边的 ⓘ，确认允许当前账号登录。'
     say '再回到这台电脑刚才粘贴邀请的“终端”窗口，按回车。'
-    confirm
+    IFS= read -r <"$tty" || die "没收到确认，请完成设置后再粘贴一次邀请。"
     remote_on || die '远程登录还没打开。请在“系统设置 → 通用 → 共享”打开“远程登录”，再粘贴一次邀请。'
 }
 
 authorize() {
-    local dir="$home/.ssh" file="$home/.ssh/authorized_keys" backup rc
+    local save_error="没能保存远程登录设置。请回主力电脑，把这句话告诉 Codex。"
+    local dir="$home/.ssh" file="$home/.ssh/authorized_keys" backup
     umask 077
     [[ ! -L $dir && ! -L $file ]] || die "原有的登录设置有异常。为免改错，请先回主力电脑，把这句话告诉 Codex。"
-    if ! mkdir -p "$dir" || ! chmod 700 "$dir"; then
-        die "没能保存登录设置。请回主力电脑，对 Codex 说‘加入失败’。"
-    fi
+    mkdir -p "$dir" && chmod 700 "$dir" || die "$save_error"
     if [[ -e $file ]]; then
         [[ -f $file && -O $file ]] || die "原有的登录设置有异常。为免改错，请先回主力电脑，把这句话告诉 Codex。"
-        chmod 600 "$file" || die "没能保存登录设置。请回主力电脑，对 Codex 说‘加入失败’。"
-        grep -Fxq "$queen_key" "$file"
-        rc=$?
-        if (( rc == 0 )); then return; fi
-        (( rc == 1 )) || die "没能保存登录设置。请回主力电脑，对 Codex 说‘加入失败’。"
+        chmod 600 "$file" || die "$save_error"
+        grep -Fxq "$queen_key" "$file" && return 0
+        [ "$?" = 1 ] || die "$save_error"
         backup="$file.hive-bak-$(date +%Y%m%d-%H%M%S)"
         (set -C; cat "$file" >"$backup") || die "没能备份原有的登录设置，请检查剩余磁盘空间后再试。"
         if [[ -s $file && -n $(tail -c 1 "$file") ]]; then
-            printf '\n' >>"$file" || die "没能保存登录设置。请回主力电脑，对 Codex 说‘加入失败’。"
+            printf '\n' >>"$file" || die "$save_error"
         fi
     fi
-    if ! printf '%s\n' "$queen_key" >>"$file" || ! chmod 600 "$file"; then
-        die "没能保存登录设置。请回主力电脑，对 Codex 说‘加入失败’。"
-    fi
+    printf '%s\n' "$queen_key" >>"$file" && chmod 600 "$file" || die "$save_error"
 }
 
 main() {
@@ -291,6 +293,8 @@ main() {
     export LC_ALL=C
     PATH=/usr/bin:/bin:/usr/sbin:/sbin
     umask 022
+    # 标准输入指向 /dev/null，重新验证密码和手动确认都从终端读。演练用临时文件代替。
+    local tty=/dev/tty
     root='' home=${HOME:-} keeper='' reporter='' work=''
     case ${HIVE_JOIN_DRYRUN:-0} in
         1)
@@ -298,6 +302,7 @@ main() {
             [[ $root == /* && $root != / && -d $root/mock && -d $root/home ]] ||
                 die "演练需要单独准备测试文件夹。"
             home=$root/home
+            tty=$root/confirm
             say "演练模式，只使用临时目录和假命令。"
             ;;
         0) [[ -z ${HIVE_JOIN_ROOT:-} && $home == /* ]] || die "请检查主目录和演练设置。" ;;
@@ -317,7 +322,10 @@ main() {
     repeat_every 45 run sudo -n -v >&2 & keeper=$!
     install_tailscale >&2
     say "正在加入网络……"
+    repeat_every 15 phase_status 加入网络 "$SECONDS" & reporter=$!
     join_network
+    stop_timer "$reporter"
+    reporter=''
     unset authkey
     say "正在打开远程登录……"
     enable_remote

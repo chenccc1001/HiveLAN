@@ -31,7 +31,11 @@ for ((i=0; i<8; i++)); do
 done
 wait
 [ "$(cat "$tmp/acquired")" = acquired ] || fail "回收旧锁后未能互斥"
+if (hive_lock "$lock"); then fail "活跃进程持锁却能再次取得锁"; fi
 hive_unlock "$lock" && [ ! -d "$lock" ] || fail "释放锁"
+mkdir "$lock" && perl -e 'exit !utime(time - 30, time - 30, $ARGV[0])' "$lock" || exit 1
+if (hive_lock "$lock"); then fail "刚建的空锁可能还没登记持有者"; fi
+rmdir "$lock" || exit 1
 say "通过：并发回收旧锁、互斥和释放"
 if (load_config) 2>"$tmp/error"; then fail "没有配置也通过了"; fi
 grep -q '设置主力电脑' "$tmp/error" || fail "缺少初始化提示"
@@ -85,3 +89,33 @@ actual=$(printf 'stdin' | remote_hive a receive "$arg" '') || fail "远程执行
 expected=$(printf '<%s>\n' _worker receive "$arg" ''; printf 'stdin')
 [ "$actual" = "$expected" ] || fail "特殊字符转义"
 say "通过：公共函数、参数校验、JSON、SSH 参数和标准输入"
+
+ln -s "$root/bin/hive" "$tmp/bin/absolute" && ln -s absolute "$tmp/bin/relative" || exit 1
+for entry in absolute relative; do
+    "$tmp/bin/$entry" help >"$tmp/out" && contains "$tmp/out" 'hive <命令>' || fail "链接入口不可用"
+done
+if "$root/bin/hive" status a b >"$tmp/out" 2>&1; then fail "入口丢掉了命令参数"; fi
+contains "$tmp/out" '请一次只指定一台'
+
+# 只测试 Windows Bash 对路径和窗口结果的处理。PowerShell 用替身。
+(
+    source "$root/lib/windows.sh" || exit 1
+    export PROGRAMFILES="$tmp/Program Files" LOCALAPPDATA="$tmp/local"
+    cygpath() { printf '%s\n' "${@: -1}"; }
+    mkdir -p "$PROGRAMFILES/Tailscale" "$PROGRAMFILES/Orca" || exit 1
+    cp "$tmp/bin/tailscale" "$PROGRAMFILES/Tailscale/tailscale.exe" && touch "$PROGRAMFILES/Orca/Orca.exe" || exit 1
+    [ "$(tailscale_cli)" = "$PROGRAMFILES/Tailscale/tailscale.exe" ] || fail "找不到 Windows 连接程序"
+    [ "$(orca_resources)" = "$PROGRAMFILES/Orca/resources" ] || fail "找不到按默认位置安装的 Orca"
+    asset() { [ "$1" = codex-win-x86_64 ] && version=1.2.3; }
+    [ "$(worker_codex_path)" = "$HIVE_HOME/opt/codex/1.2.3/bin" ] || fail "工蜂找不到已装的 Codex"
+    _win_ps() {
+        case $1 in
+            *'Get-Clipboard -Raw'*) printf 'ok\r\n' ;;
+            *'$f.AcceptButton = $ok;'*) printf 'no\r\n' ;;
+            *) return 1 ;;
+        esac
+    }
+    hive_copy $'甲\r\n乙' || fail "应读回完整的 Windows 剪贴板内容"
+    hive_dialog 窗口 确认 提示
+    [ "$?" = 1 ] || fail "Windows 取消时应返回取消"
+) || exit 1

@@ -2,7 +2,7 @@
 set -u
 umask 077
 
-# 安装时入口可能是指向 ~/.hive/bin/hive 的软链接。
+# 通过软链接启动时，要从实际入口所在的目录加载模块。
 entry=${BASH_SOURCE[0]}
 while [ -L "$entry" ]; do
     target=$(readlink "$entry") || exit 1
@@ -38,8 +38,8 @@ cmd_help() {
   fill <工蜂名>               用小窗口带着手填 Orca 的连接资料
   practice <工蜂名> <连接编号> <环境编号>   准备练习文件夹
   list                        查看所有工蜂的在线和登录状态
-  status [工蜂名]             查看负载
-  remove <工蜂名> [--force]   移除工蜂，保留项目（离线时可强制本地移除）
+  status [工蜂名]             查看在线、登录和程序版本
+  remove <工蜂名> [--force]   移除工蜂，保留项目（加 --force 只删主力电脑上的记录）
   update                      把本机的 hive 同步给工蜂
   progress <工蜂名>           查看添加进度
   help                        显示帮助

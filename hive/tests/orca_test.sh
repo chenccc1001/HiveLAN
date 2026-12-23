@@ -82,22 +82,30 @@ echo "通过：两种架构、清单校验、重复安装、损坏缓存和连�
 # 手填的小窗口。替身记下每一步的按钮、当时剪贴板里的内容和窗口里的文字。
 mkdir bin && cat >bin/osascript <<'SH' && cat >bin/pbcopy <<'SH2' || exit 1
 #!/bin/bash
+[ -z "${BLOCKED:-}" ] || exit 1
 button="${@: -2:1}" text="${@: -1}"
+[ "$button" != 已点连接 ] || printf '%s\n' "$text" >last-step
 printf '%s｜%s\n' "$button" "$(cat clip 2>/dev/null)" >>steps
 [ "$button" != 贴好了 ] || grep -Fxq "$(cat clip)" <<<"$text" || echo 窗口里写的和剪贴板不同 >>steps
 if [ "$(grep -c . steps)" = "${CANCEL:-}" ]; then echo 取消; else echo "$button"; fi
 SH
 #!/bin/bash
 cat >clip
+[ -z "${CHANGED:-}" ] || echo changed >clip
 SH2
 printf '#!/bin/bash\ncat clip\n' >bin/pbpaste
 chmod +x bin/* || exit 1
 fill() { rm -f steps clip; PATH="$tmp/bin:$PATH" "$root/bin/hive" fill "$@"; }
 printf '%s\n' '打开了｜' '贴好了｜工蜂 a' '贴好了｜worker-a@100.x.y.z' "贴好了｜$HIVE_HOME/keys/queen_ed25519" \
-    "连接了｜$HIVE_HOME/keys/queen_ed25519" >expected
+    "已点连接｜$HIVE_HOME/keys/queen_ed25519" >expected
 fill a >out && cmp expected steps && contains out '工蜂 a 的连接资料填完了' || fail "手填的步骤"
+contains last-step '“返回应用”（Back to app），回到聊天'
 if CANCEL=3 fill a >out 2>err; then fail "取消后还往下走"; fi
 [ "$(grep -c . steps)" = 3 ] && [ ! -s out ] && contains err '继续填' || fail "取消手填"
+if BLOCKED=1 fill a >out 2>err; then fail "弹窗被拦仍报完成"; fi
+[ ! -e clip ] && contains err '请回到聊天，让我列出三项连接资料，照着填' || fail "弹窗被拦后缺少手填办法"
+if CHANGED=1 fill a >out 2>err; then fail "剪贴板变了仍报完成"; fi
+[ "$(grep -c . steps)" = 1 ] && contains err '没能复制连接资料' || fail "剪贴板变了仍请人粘贴"
 if fill 2>/dev/null || fill 没有 2>/dev/null; then fail "接受错误的工蜂名"; fi
 echo "通过：手填的五步按顺序来，要贴的已经复制好，取消就停"
 
@@ -108,7 +116,7 @@ export HIVE_SSH_SHIM="$tmp/shim"
 cat >"$HIVE_SSH_SHIM" <<'SH'
 #!/bin/bash
 if [[ $2 == *工蜂练习* && -n ${BAD:-} ]]; then printf '%s\n' "$BAD"; exit; fi
-if [[ $2 == 'if [ -e '* && -n ${DROP:-} ]]; then exit 255; fi
+if [[ $2 == 'if [ '* && -n ${DROP:-} ]]; then exit 255; fi
 HOME="$HOME/$1" /bin/zsh -fc "$2"
 SH
 chmod +x "$HIVE_SSH_SHIM" && mkdir "$HOME/a" "$HOME/b" || exit 1
@@ -144,6 +152,9 @@ if DROP=1 practice b ssh-b env-b 2>/dev/null; then fail "连不上也当成准�
 for A in a b; do
     cmp "expected-$A" "$Q/.hive-orca-$A.txt" || fail "记录不符"
 done
+rm "$Q/入门指引.md"
+practice b ssh-b env-b >again && cmp out again && cmp "$root/MAIN.md" "$Q/入门指引.md" &&
+    cmp expected-a "$Q/.hive-orca-a.txt" || fail "只删了教程，却丢了原来的练习目录和其他工蜂"
 echo 用户改过的教程 >"$Q/入门指引.md"
 echo 用户改过的 >"$Q/AGENTS.md"
 
@@ -164,6 +175,8 @@ renew ssh-b2 env-b2 '工蜂那边重装过'
 [ "$(ls -A "$old")" = "$kept" ] || fail "动了旧文件夹"
 rm -r "$W"
 renew ssh-b2 env-b2 '工蜂上的文件夹删了'
+rm "$W/$card" && mkdir "$W/$card" || exit 1
+renew ssh-b2 env-b2 '卡片变成同名文件夹'
 for bad in '其他文件' ''; do
     printf '%s\n' ssh-b2 env-b2 "$W" "$bad" >"$record"
     renew ssh-b2 env-b2 '记录坏了'
@@ -174,6 +187,9 @@ cmp expected-a "$Q/.hive-orca-a.txt" && [ "$(cat "$Q/入门指引.md" "$Q/AGENTS
 rm -r "$Q"
 practice a ssh-a env-a >again || fail "蜂王的文件夹删了，没能重新准备"
 [[ $(head -1 again) != "$Q" ]] && cmp "$root/MAIN.md" "$(head -1 again)/入门指引.md" || fail "没有新的蜂王文件夹"
+rm -r "$(head -1 again)" "$HIVE_HOME/practice-path"
+practice a ssh-a env-a >one & practice b ssh-b env-b >two; wait "$!" && [ -s two ] && [ "$(head -1 one)" = "$(head -1 two)" ] &&
+    [ -f "$(head -1 one)/.hive-orca-a.txt" ] && [ -f "$(head -1 one)/.hive-orca-b.txt" ] || fail "同时准备两台，各建了一个蜂王文件夹"
 echo "通过：两台工蜂各有一张空卡，名字只记在蜂王，重试沿用，旧资料用不上就另备一份"
 
 grep -Fq '.hive-orca-a.txt' "$root/MAIN.md" && grep -Fq 'orcadDeployment.sshTargetId' "$root/MAIN.md" || fail "教程未核对记录"
@@ -188,7 +204,11 @@ contains "$root/SKILL.md" '工蜂上已有另一份 Codex'
 # Codex 默认只把名字和位置给 AI 看，说明文字不给，名字要一看就懂
 contains "$root/SKILL.md" 'name: hivelan-connect-worker-computers'
 contains "$root/SKILL.md" '只要求接入就到此为止，不派活'
-contains "$root/SKILL.md" '--prompt "本人已要求一次只读练习。工蜂 a，练习目录「${W##*/}」'
+for state in starting ready start_unknown stopping stop_unknown; do
+    grep -F 'orca orchestration worker-list --environment local --include-remote --json' "$root/SKILL.md" |
+        grep -Fq '`'"$state"'`' || fail "移除工蜂时漏了状态 $state"
+done
+contains "$root/SKILL.md" '--prompt "本人已要求一次只读练习。工蜂 a，练习目录「${W##*[\\/]}」'
 contains "$root/MAIN.md" '不把卡片名'
 contains "$root/MAIN.md" '逐字相同'
 contains "$root/MAIN.md" 'task-list --environment local'

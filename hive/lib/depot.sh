@@ -17,7 +17,6 @@ asset() {
         path="@openai/codex/-/codex-$version-$platform-$cpu.tgz"
         urls="https://registry.npmmirror.com/$path https://registry.npmjs.org/$path"
     fi
-    part="$(hive_home)/cache/$sha.part"
 }
 
 progress() {
@@ -51,13 +50,21 @@ _depot_cleanup() {
 }
 
 depot_get() (
-    local url try file candidate hash pid size total rc key index order='' fresh=''
+    local url try file part candidate hash pid size total rc key index order='' fresh=''
     local -a sources parts
-    asset "$2" || return 1
-    file=${part%.part}
-    mkdir -p "${file%/*}" && hive_lock "$file.lock" || die "主力电脑正在准备这份文件，请稍后再试。"
+    # 沿用 push_asset 问断点前读到的版本和摘要，途中 Orca 可能自动更新。
+    file="$(hive_home)/cache/$sha"
+    mkdir -p "${file%/*}" || return 1
+    # 同时接两台时，另一边可能正在下载同一份，等它下完接着用，最多等半小时。
+    for ((try=0; try<600; try++)); do
+        hive_lock "$file.lock" && break
+        [ -d "$file.lock" ] || return 1
+        progress "$1" "正在等另一台工蜂要用的同一份 ${label} 下完。"
+        sleep 3
+    done
+    (( try < 600 )) || die "主力电脑正在准备这份文件，请稍后再试。"
     hive_on_exit _depot_cleanup "$file"
-    for candidate in "$file" "$part" "$file".*.part; do
+    for candidate in "$file" "$file.part" "$file".*.part; do
         if [ -f "$candidate" ] && hash=$(shasum -a 256 <"$candidate") && [ "${hash%% *}" = "$sha" ]; then
             [ "$candidate" = "$file" ] || mv -f "$candidate" "$file" || return 1
             echo "$file"; return 0
@@ -78,7 +85,7 @@ depot_get() (
         part=${parts[index]}
         for ((try=1; try<=2; try++)); do
             progress "$1" "正在下载工蜂要用的 ${label}。"
-            curl -qfsSL --proto '=https' --http1.1 --connect-timeout 15 --speed-time 20 --speed-limit 1024 \
+            curl -qfsSL --proto '=https' --http1.1 --connect-timeout 15 --speed-time 20 --speed-limit 8192 \
                 -C - -D "$file.headers" -o "$part" "$url" 2>>"$(hive_home)/download.log" &
             pid=$!
             hive_on_exit _depot_cleanup "$file" "$pid"
@@ -94,8 +101,7 @@ depot_get() (
             wait "$pid"; rc=$?
             hive_on_exit _depot_cleanup "$file"
             (( rc != 23 )) || _disk_full 主力电脑
-            [ -f "$part" ] || continue
-            if hash=$(shasum -a 256 <"$part") && [ "${hash%% *}" = "$sha" ]; then
+            if [ -f "$part" ] && hash=$(shasum -a 256 <"$part") && [ "${hash%% *}" = "$sha" ]; then
                 mv -f "$part" "$file" && rm -f "${parts[@]}" && echo "$file"; return
             fi
             # 完整但校验失败就换源。不支持续传或范围越界时从头重试。
@@ -104,6 +110,9 @@ depot_get() (
                 break
             elif (( rc == 33 )) || { (( rc == 22 )) && grep -Eq '^HTTP/[^ ]+ 416 ' "$file.headers" 2>/dev/null; }; then
                 rm -f "$part" || return 1
+            elif (( rc == 6 || rc == 7 || rc == 22 || rc == 28 )); then
+                # 连不上、服务器拒绝或超时，保留断点，下一个来源先试。
+                break
             fi
         done
     done
@@ -117,7 +126,7 @@ push_asset() (
     off=$(remote_hive "$1" offset "$2" "$version" "$sha" "$node_sha" </dev/null) || return
     [ "$off" != READY ] || return 0
     [[ $off =~ ^(0|[1-9][0-9]{0,10})$ ]] || return 1
-    file=$(depot_get "$1" "$2") || return
+    file=$(depot_get "$1") || return
     n=$(hive_size "$file") && (( n > 0 )) || return 1
     if (( off > n )); then
         off=$(remote_hive "$1" offset "$2" "$version" "$sha" "$node_sha" "$n" </dev/null) || return 1

@@ -12,12 +12,11 @@ agents_install() {
         return
     fi
     push_asset "$1" "codex-$ARCH" || return
-    # Orca 更新很勤，清单换了位置也不该卡住接入。它连接工蜂时会自己准备这份文件。
-    if (orca_node_asset "$ARCH"); then
-        push_asset "$1" "node-$ARCH" || return
-    else
+    # Orca 更新很勤，清单换了位置或下载失败都不该卡住接入。它连接工蜂时会自己准备这份文件。
+    push_asset "$1" "node-$ARCH" || {
+        [ "$?" != 2 ] || return 2
         warn "没能提前准备 Orca 组件，不影响接入。之后连接时 Orca 会自己准备，可能要多等一会儿。"
-    fi
+    }
 }
 
 agents_status() {
@@ -25,7 +24,7 @@ agents_status() {
     valid_name "${1:-}" || die "请指定有效的工蜂名。"
     status=$(remote_hive "$1" codex-status 2>/dev/null) || status=offline
     case "$status" in
-        logged_in|not_logged_in|not_installed|unknown) echo "$status" ;;
+        logged_in|not_logged_in|not_installed|bad_config|unknown) echo "$status" ;;
         *) echo offline ;;
     esac
 }
@@ -44,39 +43,51 @@ _login_request() {
 }
 
 _login_confirm() {
-    say '请打开 https://chatgpt.com/settings/security ，在“应用安全”打开“设备代码登录”。已打开就跳过这步。'
+    say '请打开 https://chatgpt.com/settings/security ，在“应用安全”里打开名字带“设备代码登录”的开关。已打开就跳过这步。'
     say '准备好后，在主力电脑点“获取验证码”。'
     hive_dialog "登录工蜂 Codex" 获取验证码 '请先按聊天里的链接打开 ChatGPT 的“设备代码登录”。已打开就直接点“获取验证码”。'
     case $? in
         0) return 0 ;;
-        1) die "已暂停登录，没有发码。" ;;
-        *) die "弹窗没能打开。请在聊天里确认已打开开关。" ;;
+        1) die "已暂停登录，还没有发码。要接着登录请告诉我‘继续登录’。" ;;
+        *) die "登录弹窗没能打开。请在聊天里告诉我，‘设备代码登录’打开了没有。" ;;
     esac
 }
 
 _login_copy() {
-    hive_dialog "登录工蜂 Codex" 复制并打开授权页 "工蜂 $1 的验证码是 $2。网页打开后按 $(hive_paste_key) 粘贴。只确认自己发起的登录。" 60 &&
-        hive_copy "$2" && hive_open_url https://auth.openai.com/codex/device
+    local shown=$SECONDS
+    hive_dialog "登录工蜂 Codex" 复制并打开授权页 "工蜂 $1 的验证码是 $2。网页打开后按 $(hive_paste_key) 粘贴。只确认自己发起的登录。" 60
+    case $? in
+        0) hive_copy "$2" && hive_open_url https://auth.openai.com/codex/device ;;
+        # 窗口到时自动关闭也返回 1，仍可在其他浏览器用同一个码。
+        1) (( SECONDS - shown >= 60 )) || die "已暂停登录。请先别填码，要接着登录请告诉我‘继续登录’。"
+           return 1 ;;
+        *) return 1 ;;
+    esac
+}
+
+_login_done() {
+    say "工蜂 $1 已登录，正在帮你接到 Orca。"
+    orca_hint "$1"
 }
 
 cmd_login() {
-    set -u
     local name=${1:-} info url code started status next
     [[ $# = 1 || ( $# = 2 && $2 = --ready ) ]] && valid_name "$name" || die "请告诉我要登录哪台工蜂。"
     _enroll_auto_update "$name"
     case "$(agents_status "$name")" in
-        logged_in) say "工蜂 $name 已登录，正在帮你接到 Orca。"; orca_hint "$name"; return ;;
+        logged_in) _login_done "$name"; return ;;
         not_installed) die "工蜂 $name 还没安装 Codex，请先完成添加工蜂的步骤。" ;;
         not_logged_in) : ;;
+        bad_config) die "工蜂 $name" '上原来的 Codex 设置读不了，多半是旧版留下的。请在那台电脑的终端里运行 mv ~/.codex/config.toml ~/.codex/config-old-'"$(date +%m%d%H%M%S)"'.toml ，再告诉我“重试”。设置还在，只是改了名。' ;;
         *) die "暂时查不到工蜂 $name 的登录状态，请稍后重试。" ;;
     esac
 
     [ "${2:-}" = --ready ] || _login_confirm
     info=$(_login_request "$name" codex-login-start) || die "没拿到验证码，请检查工蜂网络后告诉我‘继续登录’。"
-    if [ "$info" = logged_in ]; then
-        say "工蜂 $name 已登录，正在帮你接到 Orca。"; orca_hint "$name"; return
-    fi
-    [ "$info" != unknown ] || die "暂时查不到工蜂 $name 的登录状态，请稍后重试。"
+    case "$info" in
+        logged_in) _login_done "$name"; return ;;
+        unknown) die "暂时查不到工蜂 $name 的登录状态，请稍后重试。" ;;
+    esac
     url=${info%% *}
     code=${info#* }
     # 工蜂返回的内容不可信。只打开设备码页面，不接受参数、跳转地址或多余行。
@@ -93,7 +104,7 @@ cmd_login() {
         status=$(_login_request "$name" codex-login-poll) ||
             die "连接暂时断了，请先别填码，请检查工蜂网络后告诉我‘继续登录’。"
         case "$status" in
-            logged_in) say "工蜂 $name 已登录，正在帮你接到 Orca。"; orca_hint "$name"; return ;;
+            logged_in) _login_done "$name"; return ;;
             pending)
                 if (( SECONDS >= next )); then
                     say "还在等网页确认（已等 $((SECONDS - started)) 秒）"

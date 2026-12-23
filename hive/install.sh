@@ -11,19 +11,21 @@ case "$#" in
     *) die "用法：bash hive/install.sh [--uninstall]" ;;
 esac
 
+case "$(uname -s)" in
+    Darwin) windows=no ;;
+    # Git Bash 认的个人文件夹可能在别处，一律用系统的
+    MINGW*|MSYS*) windows=yes; HOME=$(cygpath -u "$USERPROFILE") ;;
+    *) die "蜂王目前只支持 macOS 和 Windows。" ;;
+esac
 [[ ${HOME:-} = /* && $HOME != / ]] || die "找不到个人文件夹。"
 root=${HIVE_HOME:-$HOME/.hive}
 codex_dir=${CODEX_HOME:-$HOME/.codex}
 entry=$HOME/.local/bin/hive
-case "$(uname -s)" in
-    Darwin) windows=no ;;
-    MINGW*|MSYS*)
-        windows=yes
-        # Codex 在 Windows 上用 PowerShell，入口要是它能直接运行的 .cmd
-        entry=$entry.cmd
-        [[ $codex_dir = /* ]] || codex_dir=$(cygpath -u "$codex_dir") ;;
-    *) die "蜂王目前只支持 macOS 和 Windows。" ;;
-esac
+if [ "$windows" = yes ]; then
+    # Codex 在 Windows 上用 PowerShell，入口要是它能直接运行的 .cmd
+    entry=$entry.cmd
+    [[ $codex_dir = /* ]] || codex_dir=$(cygpath -u "$codex_dir")
+fi
 [[ $root = /* && $codex_dir = /* ]] || die "请给安装目录和 Codex 目录填写完整路径。"
 skill=$HOME/.agents/skills/hive/SKILL.md
 rule=$codex_dir/rules/hive.rules
@@ -68,19 +70,19 @@ source "$src/lib/common.sh" || die "无法读取蜂王工具。"
 if [ "$windows" = yes ]; then
     # shellcheck source=lib/windows.sh
     source "$src/lib/windows.sh" || die "无法读取蜂王工具。"
-    app=$(tailscale_cli 2>/dev/null) || die "请从 https://tailscale.com/download/windows 安装官方 Tailscale，打开、登录并连接后重试。"
+    app=$(tailscale_cli 2>/dev/null) || die '主力电脑上找不到 Tailscale。请从 https://tailscale.com/download/windows 安装，打开并登录，连上后再对 Codex 说“重试安装”。'
 else
     app=/Applications/Tailscale.app/Contents/MacOS/Tailscale
     cli=$(tailscale_cli) || cli=
     case "$cli" in */Tailscale.app/Contents/MacOS/Tailscale) app=$cli ;; esac
-    [ -x "$app" ] || die "请从 https://tailscale.com/download/mac 安装官方 Tailscale，打开、登录并连接后重试。"
+    [ -x "$app" ] || die '主力电脑上找不到 Tailscale。请从 https://tailscale.com/download/mac 安装，打开并登录，连上后再对 Codex 说“重试安装”。'
 fi
 
 tmp=$(mktemp -d) || die "无法创建临时目录。"
 trap 'find "$tmp" -depth -delete' EXIT
 TAILSCALE_BE_CLI=1 "$app" status --json >"$tmp/status" 2>/dev/null &&
     [ "$(json_get "$tmp/status" BackendState 2>/dev/null)" = Running ] ||
-    die "请打开 Tailscale，完成登录并连接后重试。"
+    die '主力电脑的 Tailscale 没连上。请打开 Tailscale，登录并连接，再对 Codex 说“重试安装”。'
 
 # 包内来源只允许两行，写入设置前先检查。
 { IFS= read -r repo && IFS= read -r revision && ! IFS= read -r extra && [ -z "$extra" ]; } <"$src/SOURCE" &&
@@ -108,7 +110,10 @@ if hive_absolute "$orca_cli" && [[ $orca_cli != *[[:cntrl:]]* && -f $orca_cli &&
     orca_rule="s|/@ORCA_CLI@/orca|$orca_path|g"
 fi
 sed -e "$orca_rule" -e "s|/@HIVE_ENTRY@/hive|$escaped|g" "$src/rules/hive.rules" >"$tmp/rules" || die "无法生成规则。"
-if [ "$windows" = yes ]; then quoted="& '${shown//\'/\'\'}'"; else quoted=$(shell_quote "$entry"); fi
+if [ "$windows" = no ]; then quoted=$(shell_quote "$entry")
+# 开头写了 & 的命令，Codex 对不上放行规则，每次都要问。路径里没有特殊符号就直接写。
+elif [[ $shown = *[\ \'\`\$\&\;,\(\)\{\}@#]* ]]; then q="'"; quoted="& '${shown//$q/$q$q}'"
+else quoted=$shown; fi
 quoted=$(printf '%s' "$quoted" | sed 's/[\\&|]/\\&/g') || die "无法引用入口路径。"
 sed "s|~/\.local/bin/hive|$quoted|g" "$src/SKILL.md" >"$tmp/skill" || die "无法生成说明书。"
 if [ "$windows" = yes ]; then
@@ -120,7 +125,8 @@ if [ "$windows" = yes ]; then
         "$LOCALAPPDATA\\Programs\\Git") git='%LOCALAPPDATA%\Programs\Git' ;;
         *[!A-Za-z0-9\ .:_\\-]*) die "Git 装在带特殊文字的文件夹里。请重新安装 Git，保留默认位置。" ;;
     esac
-    printf '@"%s\\bin\\bash.exe" "%%USERPROFILE%%\\.hive\\bin\\hive" %%*\r\n' "$git" >"$tmp/entry" || die "无法生成入口。"
+    printf '@set "HOME=%%USERPROFILE%%"\r\n@"%s\\bin\\bash.exe" "%%USERPROFILE%%\\.hive\\bin\\hive" %%*\r\n' "$git" >"$tmp/entry" ||
+        die "无法生成入口。"
 else
     cat >"$tmp/entry" <<'WRAPPER' || die "无法生成入口。"
 #!/bin/bash
@@ -136,10 +142,15 @@ mkdir -p "$root" && chmod 700 "$root" &&
     die "无法安装蜂王程序。"
 if [ "$windows" = yes ]; then
     # 旧版 PowerShell 看到开头的标记，才知道这是 UTF-8，不会读成乱码。
-    { printf '\357\273\277' && sed "s|~/\.local/bin/hive|$quoted|g" "$src/MAIN.md"; } >"$root/MAIN.md"
+    { printf '\357\273\277' && sed "s|~/\.local/bin/hive|$quoted|g" "$src/MAIN.md"; } >"$tmp/MAIN.md"
 else
-    install -m 600 "$src/MAIN.md" "$root/"
-fi || die "无法保存教程。"
+    cp "$src/MAIN.md" "$tmp/"
+fi || die "无法生成教程。"
+# main-蜂王 读的是练习文件夹里的那份。本人没改过，就跟着换成新的。
+if IFS= read -r practice 2>/dev/null <"$root/practice-path" && cmp -s "$root/MAIN.md" "$practice/入门指引.md"; then
+    cp "$tmp/MAIN.md" "$practice/入门指引.md" || die "没能更新练习文件夹里的教程。"
+fi
+install -m 600 "$tmp/MAIN.md" "$root/" || die "无法保存教程。"
 "$root/bin/hive" init || die "蜂王初始化失败。"
 config=$root/config
 [ -f "$config" ] || die "初始化没有生成设置文件。"

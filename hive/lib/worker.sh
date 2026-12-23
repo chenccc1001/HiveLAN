@@ -18,11 +18,15 @@ worker_codex_ready() (
 
 # 本人自己装的 Codex 不覆盖。退出码 2 的含义见 _disk_full。
 worker_codex_own() {
-    local entry="$HOME/.local/bin/codex"
+    local entry="$HOME/.local/bin/codex" backup=codex-old i=0
     [ -e "$entry" ] || [ -L "$entry" ] || return 0
     [ "$(readlink "$entry")" != "$(hive_home)/opt/codex/current/bin/codex" ] || return 0
+    while [ -e "$HOME/.local/bin/$backup" ] || [ -L "$HOME/.local/bin/$backup" ]; do
+        i=$((i+1))
+        backup=codex-old-$i
+    done
     printf '出错了：工蜂上已有另一份 Codex，我没有动它。请在那台 Mac 的“终端”里运行 %s ，再告诉我“重试”。\n' \
-        'mv ~/.local/bin/codex ~/.local/bin/codex-old' >&2
+        "mv -n ~/.local/bin/codex ~/.local/bin/$backup" >&2
     return 2
 }
 
@@ -45,15 +49,16 @@ worker_codex_install() (
 worker_codex_path() { printf '%s\n' "$HOME/.local/bin"; }
 
 worker_codex_status() (
-    set -u
     local result
     PATH="$(worker_codex_path):$PATH"
     if ! command -v codex >/dev/null 2>&1; then
         echo not_installed
     elif result=$(codex login status 2>&1); then
         echo logged_in
-    elif [ "$?" = 1 ] && [ "$result" = 'Not logged in' ]; then
+    elif [ "$?" = 1 ] && [ "${result%$'\r'}" = 'Not logged in' ]; then
         echo not_logged_in
+    elif [[ $result = *'Error loading configuration'* ]]; then
+        echo bad_config
     else
         # 读不到登录资料时不能发新码，也不把诊断或账号信息传回去。
         echo unknown
@@ -109,9 +114,8 @@ worker_codex_login_wait() {
 }
 
 worker_codex_login_start() (
-    set -u
     umask 077
-    local dir info started monitor
+    local dir started monitor
     dir="$(hive_home)/login"
     mkdir -p "$dir" && chmod 700 "$dir" || die "无法创建工蜂的登录目录。"
     hive_lock "$dir/lock.d" || {
@@ -129,7 +133,6 @@ worker_codex_login_start() (
         *) echo unknown; return 0 ;;
     esac
     : >"$dir/output" || die "无法写入登录信息。"
-    started=$SECONDS
     # 断开 SSH 后继续等待授权。只向蜂王返回校验过的网址和验证码。
     if hive_on_windows; then
         # 另外启动的程序接手这把锁，再把自己的编号写进去
@@ -153,7 +156,6 @@ worker_codex_login_start() (
 )
 
 worker_codex_login_poll() (
-    set -u
     local dir
     dir="$(hive_home)/login"
     if [ -d "$dir" ]; then

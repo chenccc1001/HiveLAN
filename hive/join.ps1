@@ -11,7 +11,7 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $system = "$env:SystemRoot\System32"
 $tailscale = "$env:ProgramFiles\Tailscale\tailscale.exe"
-$failed = '请回主力电脑，对 Codex 说“加入失败”。'
+$failed = '没能接好这台电脑。请回主力电脑，把下面这段话发给 Codex，拍张照也行。'
 
 # 能给用户看的话。其他异常只记下来，另给一句中文。
 class HiveStop : Exception { HiveStop([string]$text) : base($text) {} }
@@ -19,10 +19,17 @@ function Stop-Hive([string]$Text) { throw [HiveStop]::new($Text) }
 
 function Get-Checked([string[]]$Urls, [string]$Sha, [string]$File, [string]$What) {
     Write-Host "正在下载 $What，可能要几分钟……"
-    foreach ($url in $Urls) {
-        # curl.exe 是系统自带的，会自己断开卡住的连接
-        & "$system\curl.exe" -q -fsSL --proto '=https' --retry 2 --connect-timeout 20 --speed-time 30 --speed-limit 1024 --max-time 900 -o $File $url 2>$null
-        if ($LASTEXITCODE -eq 0 -and (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash -eq $Sha) { return }
+    # 每个地址试三次。太慢或断开就换下一个，接着已下载的部分
+    foreach ($url in $Urls * 3) {
+        # 系统自带的 curl。别重定向它的报错，旧版 PowerShell 会当成异常。证书的吊销服务国内常连不上，下面会核对摘要，就不查了
+        $http = & "$system\curl.exe" -q -fL --progress-bar --ssl-no-revoke --proto '=https' -C - --connect-timeout 20 --speed-time 30 --speed-limit 8192 -w '%{http_code}' -o $File $url
+        $rc = $LASTEXITCODE
+        if ($rc -eq 23) { Stop-Hive "这台电脑存不下 $What。请清理出一些磁盘空间，再粘贴一次邀请。" }
+        $exists = [IO.File]::Exists($File)
+        if ($exists -and (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash -eq $Sha) { return }
+        Write-Host '这个地址下载不顺，换一个接着下载……'
+        # 只是断线就留着接着下。下完了却不对，或服务器不支持接着下，就从头来
+        if ($exists -and ($rc -in 0, 33, 36 -or $http -eq '416')) { Remove-Item -LiteralPath $File }
     }
     Stop-Hive "$What 没能完整下载。请检查网络后，再粘贴一次邀请。"
 }
@@ -30,6 +37,7 @@ function Get-Checked([string[]]$Urls, [string]$Sha, [string]$File, [string]$What
 function Start-Installer([string]$File, [string]$Arguments, [string]$What) {
     $process = Start-Process $File -ArgumentList $Arguments -Wait -PassThru
     if ($process.ExitCode -in 3010, 1641) { Stop-Hive "装好 $What 要重启一次。请重启这台电脑，再粘贴一次邀请。" }
+    if ($process.ExitCode -eq 112) { Stop-Hive "这台电脑存不下 $What。请清理出一些磁盘空间，再粘贴一次邀请。" }
     if ($process.ExitCode -ne 0) { throw "$What 安装程序退出 $($process.ExitCode)" }
 }
 
@@ -58,21 +66,29 @@ function Install-Tailscale([string]$Arch, [string]$Work) {
     Start-Service Tailscale
 }
 
-function Get-Network {
-    # 命令行把提示写到标准错误时，旧版 PowerShell 会当成异常
-    $ErrorActionPreference = 'Continue'
-    try { & $tailscale status --json --peers=false 2>$null | Out-String | ConvertFrom-Json } catch { $null }
+function Get-Network([string]$Work, [string]$What = 'status --json --peers=false') {
+    # 结果里有本人的显示名。直接读会按系统编码解，三个汉字的名字会读坏，先存成文件
+    Start-Process $tailscale -ArgumentList $What -RedirectStandardOutput "$Work\status" -RedirectStandardError "$Work\error" -NoNewWindow -Wait
+    try { [IO.File]::ReadAllText("$Work\status") | ConvertFrom-Json } catch { $null }
 }
 
 function Join-Network([string]$Device, [string]$Work) {
     Write-Host '正在加入网络……'
     for ($i = 0; $i -lt 30; $i++) {
-        $state = Get-Network
+        $state = Get-Network $Work
         if ($state.BackendState -in 'NeedsLogin', 'Running') { break }
-        # 用户自己点过“断开”时，重新连上即可
-        if ($state.BackendState -eq 'Stopped') { Invoke-Tailscale @('up', '--timeout=20s') | Out-Null }
+        if ($state.BackendState -eq 'Stopped') {
+            # 断开后重启过的话，状态里的名字会变回电脑名，要看存下来的设置
+            $prefs = Get-Network $Work 'debug prefs'
+            if ($prefs) { $state.Self.HostName = $prefs.Hostname }
+            # 名字不对的可能是别的账号，连上了主力电脑也找不到，留给下面处理
+            if ($state.Self.HostName -cne $Device) { break }
+            # 用户自己点过“断开”，重新连上即可。up 不带参数才不动用户改过的设置，但可能一直等，放到后台，到时间就结束它
+            if (!$up) { $up = Start-Process $tailscale -ArgumentList 'up' -WindowStyle Hidden -PassThru }
+        }
         Start-Sleep 1
     }
+    if ($up) { $up | Stop-Process -Force -ErrorAction SilentlyContinue }
     if ($state.BackendState -eq 'NeedsLogin') {
         # 钥匙放进只有管理员能读的临时文件夹，不出现在命令里
         [IO.File]::WriteAllText("$Work\key", $AuthKey)
@@ -80,15 +96,18 @@ function Join-Network([string]$Device, [string]$Work) {
         $said = Invoke-Tailscale @('up', "--auth-key=file:$Work\key", "--hostname=$Device", '--unattended', '--reset', '--timeout=90s')
         $said = "$said".Replace($AuthKey, '').Trim()
         Remove-Item -LiteralPath "$Work\key"
-        for ($i = 0; $i -lt 30; $i++) { $state = Get-Network; if ($state.BackendState -eq 'Running') { break }; Start-Sleep 1 }
+        for ($i = 0; $i -lt 30; $i++) { $state = Get-Network $Work; if ($state.BackendState -eq 'Running') { break }; Start-Sleep 1 }
     }
-    if ($state.BackendState -ne 'Running') { Stop-Hive ('这台电脑还没加入。请回主力电脑，对 Codex 说“加入失败”，它会换一条邀请给你。' + $(if ($said) { "`n（Tailscale：$said）" })) }
-    if ($state.Self.HostName -cne $Device) {
+    if ($state.BackendState -in 'Running', 'Stopped' -and $state.Self.HostName -cne $Device) {
         if ($state.Self.HostName -cmatch '\Ahive-(.+)--[0-9a-f]+\z' -and $Matches[1] -cne $Name) {
             Stop-Hive "这台电脑已经用另一个名字（hive-$($Matches[1])）加入了。请回主力电脑，把这句话告诉 Codex。"
         }
-        Stop-Hive '这台电脑的 Tailscale 已经登录了别的名字或账号。请在屏幕右下角点 Tailscale 图标，选 Log out 退出登录，再粘贴一次邀请。'
+        Stop-Hive '这台电脑的 Tailscale 已经登录了别的名字或账号。请点屏幕右下角的“^”，点 Tailscale 图标（九个小圆点），再点账号那一行，选 Log out 退出登录。然后再粘贴一次邀请。'
     }
+    # 钥匙不对会马上报错。等满时间的是连不上 Tailscale，换邀请没有用
+    if ($state.BackendState -ne 'Running' -and "$said" -like '*timeout waiting*') { Stop-Hive '这台电脑连不上 Tailscale。请检查它的网络，靠代理软件上网的话，打开它的「TUN」模式，再把刚才的邀请粘贴一次。' }
+    if ($state.BackendState -notin 'Running', 'NeedsLogin') { Stop-Hive '等了很久还没连上网络。请检查这台电脑的网络，再粘贴一次邀请。' }
+    if ($state.BackendState -ne 'Running') { Stop-Hive ('这台电脑还没加入。请回主力电脑，对 Codex 说“加入失败”，它会换一条邀请给你。' + $(if ($said) { "`n（Tailscale：$said）" })) }
 }
 
 function Invoke-Tailscale([string[]]$Arguments) {
@@ -98,21 +117,22 @@ function Invoke-Tailscale([string[]]$Arguments) {
 
 function Install-Ssh([string]$Arch, [string]$Work) {
     if (Get-Service sshd -ErrorAction SilentlyContinue) { return }
-    Write-Host '正在安装 Windows 自带的远程登录（OpenSSH），可能要几分钟……'
-    # 这一步要连 Windows 更新，有时一直等不到。最多等五分钟，不行就换微软在 GitHub 上发布的安装包。
-    $job = Start-Job { Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 }
-    $job | Wait-Job -Timeout 300 | Out-Null
-    $job | Stop-Job -PassThru | Remove-Job -Force
-    if (!(Get-Service sshd -ErrorAction SilentlyContinue)) {
-        $version = '10.4.0'
-        if ($Arch -eq 'arm64') { $file = "OpenSSH-ARM64-v$version.0.msi"; $sha = '75fa139d8975eedb706d9180f454e2148af09d417692825f383fe00610b00e21' }
-        else { $file = "OpenSSH-Win64-v$version.0.msi"; $sha = '788d8643464a01eb63640a2fd746f9ed23d106b5a901a35f88dc8cd40e446ac9' }
-        $official = "https://github.com/PowerShell/Win32-OpenSSH/releases/download/$version.0p1-Preview/$file"
-        Get-Checked @("https://gh-proxy.com/$official", $official) $sha "$Work\ssh.msi" '远程登录组件'
-        Start-Installer "$system\msiexec.exe" "/i `"$Work\ssh.msi`" /quiet /norestart ADDLOCAL=Server" '远程登录组件'
+    $version = '10.4.0'
+    if ($Arch -eq 'arm64') { $file = "OpenSSH-ARM64-v$version.0.msi"; $sha = '75fa139d8975eedb706d9180f454e2148af09d417692825f383fe00610b00e21' }
+    else { $file = "OpenSSH-Win64-v$version.0.msi"; $sha = '788d8643464a01eb63640a2fd746f9ed23d106b5a901a35f88dc8cd40e446ac9' }
+    $official = "https://github.com/PowerShell/Win32-OpenSSH/releases/download/$version.0p1-Preview/$file"
+    $msi = "$Work\ssh.msi"
+    # 系统自带的那份要从 Windows 更新里装，实测等了七分钟也没装上。先用微软自己发布的安装包，下载不了才走那条路
+    try { Get-Checked @("https://gh-proxy.com/$official", $official) $sha $msi '远程登录程序 OpenSSH' }
+    # 磁盘满了就照实说，换一条路也装不下
+    catch [HiveStop] { if ($_.Exception.Message -match '存不下') { throw }; $msi = '' }
+    if ($msi) { Start-Installer "$system\msiexec.exe" "/i `"$msi`" /quiet /norestart ADDLOCAL=Server" 'OpenSSH' }
+    else {
+        Write-Host '改从 Windows 更新里安装，这条路很慢，等半小时也正常，请别关窗口……'
+        Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null
     }
     # 刚装的服务只对 Tailscale 开放，不对家里或公共网络开放
-    Get-NetFirewallRule -Name OpenSSH-Server-In-TCP -ErrorAction SilentlyContinue | Disable-NetFirewallRule
+    Get-NetFirewallRule -DisplayName 'OpenSSH SSH Server*' -ErrorAction SilentlyContinue | Disable-NetFirewallRule
 }
 
 # 只留管理员和系统能读写，SSH 才肯用
@@ -122,7 +142,9 @@ function Protect-File([string]$File) {
 }
 
 function Add-QueenKey([string]$File) {
-    $old = if (Test-Path -LiteralPath $File) { @(Get-Content -LiteralPath $File) } else { @() }
+    # if 的单行输出会变成字符串，直接相加会把两把钥匙拼在同一行。
+    $old = @()
+    if (Test-Path -LiteralPath $File) { $old = [IO.File]::ReadAllLines($File) }
     if ($old -ccontains $QueenKey) { return }
     if ($old.Count) { Copy-Item -LiteralPath $File "$File.hive-bak-$(Get-Date -Format yyyyMMdd-HHmmss)" }
     [IO.File]::WriteAllLines($File, [string[]]($old + $QueenKey), [Text.UTF8Encoding]::new($false))
@@ -134,7 +156,8 @@ function Enable-Ssh {
     if ($shell -and $shell -notlike '*\cmd.exe') {
         Stop-Hive '这台电脑的远程登录改过设置，默认打开的不是 cmd。为免改坏，请先回主力电脑，把这句话告诉 Codex。'
     }
-    if (!(Get-NetFirewallRule -Name HiveLAN-SSH -ErrorAction SilentlyContinue)) {
+    # 有些精简过的 Windows 停用了防火墙，没有规则可加，也不用加
+    if ((Get-Service MpsSvc).Status -eq 'Running' -and !(Get-NetFirewallRule -Name HiveLAN-SSH -ErrorAction SilentlyContinue)) {
         New-NetFirewallRule -Name HiveLAN-SSH -DisplayName 'HiveLAN 远程登录（只限 Tailscale）' -Direction Inbound -Action Allow `
             -Protocol TCP -LocalPort 22 -InterfaceAlias Tailscale -Profile Any | Out-Null
     }
@@ -157,17 +180,27 @@ function Enable-Ssh {
 }
 
 function Install-Worker {
-    # 账号名是中文时，个人临时文件夹会写成 C:\Users\3120~1 这样的短名字，旧版 PowerShell 有几个命令认不得
+    # 账号名是中文时，个人临时文件夹的名字会让旧版 PowerShell 的几个命令出错，编译也会失败。换一个只有英文的
     $work = Join-Path "$env:SystemRoot\Temp" ([IO.Path]::GetRandomFileName())
     New-Item -ItemType Directory $work | Out-Null
     try {
         Protect-File $work
         & "$system\icacls.exe" $work /grant '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' | Out-Null
+        $env:TEMP = $env:TMP = $work
+        Add-Type -Namespace Hive -Name Native -MemberDefinition @'
+[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);
+[DllImport("kernel32.dll")] public static extern IntPtr GetStdHandle(int id);
+[DllImport("kernel32.dll")] public static extern bool SetConsoleMode(IntPtr handle, uint mode);
+'@
+        # 没人碰的话，新电脑几分钟就会睡着，下载全断
+        [Hive.Native]::SetThreadExecutionState(2147483649) | Out-Null
+        # 点一下这个窗口就会进入选择状态，安装跟着停住。关掉这个功能
+        [Hive.Native]::SetConsoleMode([Hive.Native]::GetStdHandle(-10), 0x81) | Out-Null
         $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }
         Install-Git $arch $work
         Install-Tailscale $arch $work
-        Join-Network (Get-Device) $work
         Install-Ssh $arch $work
+        Join-Network (Get-Device) $work
         Enable-Ssh
         New-Item -ItemType Directory -Force "$ProfileDir\.hive" | Out-Null
         [IO.File]::WriteAllText("$ProfileDir\.hive\role", "worker`n")
@@ -189,6 +222,8 @@ function Test-Computer {
     if ([Environment]::OSVersion.Version.Build -lt 17763) { Stop-Hive '这台电脑的 Windows 太旧了。请先在“设置 → Windows 更新”里更新，再粘贴一次邀请。' }
     if (Test-Path -LiteralPath "$env:USERPROFILE\.hive\config") { Stop-Hive '这是主力电脑，请到另一台电脑上粘贴邀请。' }
     if ([Text.Encoding]::UTF8.GetByteCount($Login) -gt 20) { Stop-Hive '这台电脑的账号名太长，请换用名字较短的账号。英文最多 20 个字母，中文最多 6 个字。' }
+    # 和 lib/enroll.sh 拒绝的一样，免得全装完才说不行
+    if ($Login -match '\A[- ]| \z|[\x00-\x1f\x7f"''`$\\/:;|=,+*?<>@\[\]%#]') { Stop-Hive '这台电脑的账号名里有特殊符号，接不进来。请换用只有中文、字母和数字的管理员账号，再粘贴一次邀请。' }
 }
 
 function Exit-Hive([int]$Code) { exit $Code }
@@ -196,7 +231,7 @@ function Exit-Hive([int]$Code) { exit $Code }
 if ($Elevated) {
     $Host.UI.RawUI.WindowTitle = 'HiveLAN 正在安装，请别关这个窗口'
     try { Install-Worker; Exit-Hive 0 } catch {
-        $text = if ($_.Exception -is [HiveStop]) { $_.Exception.Message } else { "没能装好。$failed`n$($_ | Out-String)$($_.ScriptStackTrace)" }
+        $text = if ($_.Exception -is [HiveStop]) { $_.Exception.Message } else { "$failed`n$($_ | Out-String)$($_.ScriptStackTrace)" }
         [IO.File]::WriteAllText($ReportFile, $text)
         Exit-Hive 1
     }
@@ -229,6 +264,6 @@ try {
     if ([Console]::IsOutputRedirected) { Write-Output "HIVE-JOIN-OK name=$Name" }
 } catch {
     if ($_.Exception -is [HiveStop]) { Write-Host $_.Exception.Message -ForegroundColor Yellow }
-    else { Write-Host "没能装好。$failed" -ForegroundColor Yellow; Write-Host ($_ | Out-String) }
+    else { Write-Host $failed -ForegroundColor Yellow; Write-Host ($_ | Out-String) }
     exit 1
 } finally { if ($report) { [IO.File]::Delete($report) } }

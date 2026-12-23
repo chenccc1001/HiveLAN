@@ -38,7 +38,7 @@ case ${API_RESULT:-} in
 esac
 case ${!#} in
     */api/v2/tailnet/-/devices)
-        echo '{"devices":[{"hostname":"hive-a--61","id":"1"},{"hostname":"hive-a--776f726b65722d61","nodeId":"node-a","id":"2"},{"hostname":"hive-b--776f726b65722d62","id":"3"}]}' ;;
+        echo '{"devices":[{"hostname":"hive-a--61","id":"1","addresses":["'"${ACCOUNT:-hive-self}"'"]},{"hostname":"hive-a--776f726b65722d61","nodeId":"node-a","id":"2"},{"hostname":"hive-b--776f726b65722d62","id":"3"}]}' ;;
     */api/v2/device/node-a/key|*/api/v2/device/3/key)
         [[ $* == *'-X POST'* && $* == *'--data {"keyExpiryDisabled":true}'* ]] || exit 8
         echo "${!#}" >>"$FIXTURE/expiry"
@@ -90,16 +90,17 @@ set -u
 [ "${TAILSCALE_BE_CLI:-}" = 1 ] || exit 1
 if [ -f "$FIXTURE/alone" ]; then
     mv "$FIXTURE/alone" "$FIXTURE/waited" || exit 1
-    echo '{"Peer":null}'
+    echo '{"BackendState":"Running","Peer":null}'
     exit 0
 fi
 if [ -e "$FIXTURE/duplicate" ]; then
-    echo '{"Peer":{"one":{"HostName":"hive-a--61","TailscaleIPs":["hive-a"],"Online":true},"two":{"HostName":"hive-a--62","TailscaleIPs":["hive-b"],"Online":true}}}'
+    echo '{"BackendState":"Running","Peer":{"one":{"HostName":"hive-a--61","TailscaleIPs":["hive-a"],"Online":true},"two":{"HostName":"hive-a--62","TailscaleIPs":["hive-b"],"Online":true}}}'
     exit 0
 fi
 [ ! -f "$FIXTURE/stopped" ] || { echo '{"BackendState":"Stopped","Peer":null}'; exit 0; }
 cat <<'JSON'
 {
+  "BackendState":"Running",
   "Self":{"HostName":"hive-a--61","Online":true,"TailscaleIPs":["hive-self"]},
   "Peer":{
     "nodekey:old":{"HostName":"hive-a--61","Online":false,"TailscaleIPs":["hive-old"]},
@@ -128,7 +129,9 @@ SH
 chmod +x "$tmp/bin/"* || exit 1
 
 hive help >"$tmp/help" && contains "$tmp/help" 'hive <命令>' || fail "帮助"
+mkdir -m 500 "$HIVE_HOME" || exit 1
 hive init || fail "初始化"
+[ -f "$HIVE_HOME/ssh_config" ] || fail "初始化没准备连接配置"
 mode "$HIVE_HOME" 700
 [ ! -e "$HIVE_HOME/tasks" ] || fail "创建了旧任务目录"
 path="$HIVE_HOME/keys/queen_ed25519"
@@ -147,15 +150,16 @@ absent "$tmp/list" 'hive invite'
 if hive token 'bad input' >"$tmp/log" 2>&1; then fail "错误格式通过"; fi
 contains "$tmp/log" '重新授权'
 absent "$tmp/log" 'hive token'
-# 推进重试的计时，避免实际等待 10 分钟和 3 分钟。
+# 推进重试的计时，避免实际等待 30 分钟和 15 分钟。
 echo 'sleep() { SECONDS=$((SECONDS + 600)); }' >"$tmp/fast"
 BASH_ENV="$tmp/fast" hive add c >"$tmp/log" 2>&1
 [ "$?" = 124 ] || fail "等待上线未按时暂停"
-contains "$tmp/log" '10 分钟'
-contains "$tmp/log" "我先暂停等候。另一台显示准备好了后，回来说‘继续’。"
+contains "$tmp/log" '30 分钟'
+contains "$tmp/log" "我先暂停等候。请看看另一台电脑（工蜂 c），显示‘准备好了’就回来说‘继续’，显示别的就把那句话告诉我。"
 absent "$tmp/log" '远程登录'
 absent "$tmp/log" 'hive add'
 printf '%s\n' fake-api-ok | hive token - >"$tmp/log" 2>&1 || fail "验证令牌"
+printf '%s\n' fake-api-ok | DIALOG=blocked hive token >"$tmp/log" 2>&1 || fail "现成的标准输入不应再要求打开弹窗"
 token="$HIVE_HOME/secrets/tailscale_api_token"
 mode "$token" 600
 for dialog in cancel blocked; do
@@ -182,7 +186,7 @@ for result in offline 403; do
     if API_RESULT=$result hive invite a >"$tmp/log" 2>&1; then fail "错误响应生成邀请"; fi
     case $result in
         offline) contains "$tmp/log" '检查网络' ;;
-        403) contains "$tmp/log" '没有足够权限' ;;
+        403) contains "$tmp/log" '没有权限做这一步' ;;
     esac
     absent "$tmp/log" '重新授权'
 done
@@ -194,6 +198,7 @@ hive token </dev/null || fail "重新弹窗授权"
 hive invite a >"$tmp/invite" 2>&1 || fail "一次性邀请"
 absent "$tmp/invite" fake-api-
 contains "$tmp/invite" "/$rev/hive/join.sh"
+contains "$tmp/invite" '--connect-timeout 10 --max-time 20'
 contains "$tmp/invite" "--name a --queen-key '$(cat "$HIVE_HOME/keys/queen_ed25519.pub")'"
 contains "$tmp/invite" "--authkey 'fake-join-key' --ts-version '1.2.4' --release-base 'https://example.invalid/dl'"
 cache="$HIVE_HOME/secrets/invite-a"
@@ -202,18 +207,21 @@ for path in "$HIVE_HOME"/secrets/*; do [ "$path" = "$token" ] || [ "$path" = "$c
 contains "$tmp/dialog" '另一台 Mac'
 contains "$tmp/dialog" '⌘ 空格搜“终端”'
 contains "$tmp/dialog" '⌘V'
+contains "$tmp/dialog" '再按回车'
 # Windows 的邀请是另一行，和 Mac 的分开存。
 ps1_sha=$(printf "%064d" 3)
 if hive invite a --windows >"$tmp/log" 2>&1; then fail "没有摘要仍发 Windows 邀请"; fi
 printf "HIVE_JOIN_PS1_SHA256=%s\n" "$ps1_sha" >>"$HIVE_HOME/config"
 hive invite a --windows >"$tmp/win" 2>&1 || fail "Windows 邀请"
 contains "$tmp/win" "/$rev/hive/join.ps1"
+contains "$tmp/win" 'curl.exe -qfsL --ssl-no-revoke --connect-timeout 10 --max-time 20 -o $f $u'
 contains "$tmp/win" "-eq '$ps1_sha'"
 contains "$tmp/win" "-File \$f -Name 'a' -QueenKey '$(cat "$HIVE_HOME/keys/queen_ed25519.pub")' -AuthKey 'fake-join-key'"
 contains "$tmp/win" '$f="$env:TEMP\hive-join.ps1"'
 [ "$(grep -c QueenKey "$tmp/win")" = 1 ] && [ "$(grep QueenKey "$tmp/win")" = "$(cat "$tmp/clipboard")" ] || fail "Windows 邀请不是完整的一行"
+[[ $(cat "$tmp/clipboard") == *'} #' ]] || fail "Windows 邀请末尾少了 #，Ctrl+V 带进来的乱码会报错"
 contains "$tmp/dialog" 'Ctrl+V'
-contains "$tmp/dialog" 'PowerShell'
+contains "$tmp/dialog" '打开“Windows PowerShell”'
 hive invite a >"$tmp/log" 2>&1 && cmp "$tmp/log" "$tmp/invite" || fail "两种邀请串了"
 rm "$cache-windows"
 line=$(grep -F -- '--queen-key' "$tmp/invite")
@@ -222,7 +230,7 @@ rm "$tmp/clipboard"
 for dialog in cancel blocked copy-fail; do
     DIALOG=$dialog API_RESULT=offline hive invite a >"$tmp/reuse" || fail "复用邀请"
     contains "$tmp/reuse" "$line"
-    contains "$tmp/reuse" '没有自动复制'
+    contains "$tmp/reuse" '请复制上面一整行'
     [ ! -e "$tmp/clipboard" ] || fail "取消或弹窗失败仍然复制"
 done
 DIALOG=copy-empty API_RESULT=offline hive invite a >"$tmp/reuse" || fail "复用邀请"
@@ -239,6 +247,16 @@ hive invite a --new >"$tmp/reuse" && [ -f "$tmp/body" ] && contains "$tmp/reuse"
 absent "$tmp/reuse" 旧邀请
 absent "$cache" 旧邀请
 mode "$cache" 600
+# 主力电脑换过 Tailscale 账号，原来的钥匙发的邀请会让工蜂加错网络。
+rm "$tmp/body"
+if ACCOUNT=other hive invite a --new >"$tmp/reuse" 2>&1; then fail "钥匙属于另一个账号仍发邀请"; fi
+contains "$tmp/reuse" '多半属于另一个 Tailscale 账号。请重新授权'
+[ ! -e "$tmp/body" ] || fail "向另一个账号要了邀请"
+hive invite a --new >"$tmp/reuse" || fail "换回账号后没能发邀请"
+# 更新 HiveLAN 后脚本变了，没过期的旧邀请也要换。
+cp "$HIVE_HOME/config" "$tmp/config" && sed -i '' "s/^HIVE_JOIN_SHA256=.*/HIVE_JOIN_SHA256=$(printf '%064d' 4)/" "$HIVE_HOME/config" || exit 1
+hive invite a >"$tmp/reuse" && contains "$tmp/reuse" "$(printf '%064d' 4)" || fail "更新后仍发旧脚本的邀请"
+mv "$tmp/config" "$HIVE_HOME/config" && hive invite a >"$tmp/reuse" && contains "$tmp/reuse" "$line" || fail "没有换回"
 for args in 'a --old' 'a --new b' ''; do
     if hive invite $args >"$tmp/reuse" 2>&1; then fail "接受错误参数 $args"; fi
 done
@@ -255,6 +273,8 @@ sed -i '' '1s/.*/1000000000/' "$cache"
 if API_RESULT=offline hive invite a >"$tmp/reuse" 2>&1; then fail "复用了过期邀请"; fi
 absent "$tmp/reuse" "$line"
 hive invite a >"$tmp/reuse" && [ "$(head -1 "$cache")" -gt "$(date +%s)" ] || fail "未重发邀请"
+contains "$root/SKILL.md" '新聊天里只说“继续”，先问另一台是否已准备好'
+contains "$root/SKILL.md" '还没粘贴就重新复制邀请，过期会自动换新'
 source "$root/lib/common.sh" || exit 1
 (
     source "$root/lib/enroll.sh" && source "$root/lib/depot.sh" || exit 1
@@ -262,9 +282,40 @@ source "$root/lib/common.sh" || exit 1
     [ "$(grep -c '^正在传文件。$' "$tmp/stream")" = 1 ] || fail "同一进度反复输出"
     contains "$tmp/stream" '正在传文件（已等'
     [ "$(cmd_progress a)" = 传完了。 ] || fail "前台进度没有保留"
+    (
+        # 模拟进度停在同一句时到达默认报时点，不用真的等十五秒。
+        read() {
+            if IFS= builtin read -r "$4"; then return 0; fi
+            (( $3 <= 15 )) || exit 1
+            if [ -e "$tmp/timed" ]; then return 1; fi
+            : >"$tmp/timed"
+            SECONDS=$((SECONDS + $3))
+            return 1
+        }
+        echo 正在等另一台。 | _enroll_report a >"$tmp/waiting"
+    ) || fail "主力电脑超过十五秒没有更新"
+    contains "$tmp/waiting" '正在等另一台（已等 15 秒）'
+    hive_before "$SECONDS" touch "$tmp/too-late"
+    [ "$?" = 124 ] && [ ! -e "$tmp/too-late" ] || fail "过了等待期限仍然发起探测"
     hive_before "$((SECONDS + 1))" /bin/sleep 10
     [ "$?" = 124 ] || fail "单次探测超出等待上限"
 ) || fail "等待和前台进度"
+(
+    source "$root/lib/enroll.sh" || exit 1
+    cmd_invite() { printf '邀请 %s %s\n' "$1" "$2"; }
+    cmd_add() { printf '接入 %s\n' "$1"; return "${ADD_RC:-0}"; }
+    cmd_login() { printf '登录 %s\n' "$1"; }
+    cmd_connect a --windows >"$tmp/steps" &&
+        printf '邀请 a --windows\n接入 a\n登录 a\n' | cmp - "$tmp/steps" || fail "接入后没有继续登录"
+    if ADD_RC=124 cmd_connect a --windows >"$tmp/steps"; then fail "接入暂停却报成功"; fi
+    absent "$tmp/steps" '登录'
+    # 前一台还没接完，又用同一个名字接第二台
+    sleep 60 & mkdir "$HIVE_HOME/connect-a.lock" && : >"$HIVE_HOME/connect-a.lock/$!" || exit 1
+    if cmd_connect a >"$tmp/steps" 2>&1; then fail "同一个名字接了两台"; fi
+    contains "$tmp/steps" '就换个名字'
+    absent "$tmp/steps" '邀请'
+    kill "$!"; cmd_connect a --windows >"$tmp/steps" || fail "上次中断后不能再接"
+) || exit 1
 for field in reusable:false ephemeral:false preauthorized:true; do
     [ "$(json_get "$tmp/body" "capabilities.devices.create.${field%:*}")" = "${field#*:}" ] || fail "入网钥匙参数"
 done
@@ -280,12 +331,12 @@ done
 printf 'alias a=1 # \265\304' >"$tmp/a/.zprofile"
 printf 'alias b=1\n' >"$tmp/b/.profile"
 touch "$tmp/duplicate"
-if hive add a >"$tmp/log" 2>&1; then fail "同名设备"; fi
+if BASH_ENV="$tmp/fast" hive add a >"$tmp/log" 2>&1; then fail "同名设备"; fi
 contains "$tmp/log" '多台'
 mv "$tmp/duplicate" "$tmp/a/offline" || exit 1
 BASH_ENV="$tmp/fast" hive add a >"$tmp/log" 2>&1
 [ "$?" = 124 ] || fail "远程登录超时没有暂停"
-contains "$tmp/log" '3 分钟'
+contains "$tmp/log" '15 分钟'
 contains "$tmp/log" '我先暂停等候'
 [ ! -e "$cache" ] || fail "上线后仍留着邀请"
 [ ! -e "$HIVE_HOME/workers/a.conf" ] && [ ! -s "$HIVE_HOME/ssh_config" ] || fail "首次连接失败没有撤回"
@@ -295,6 +346,7 @@ BASH_ENV="$tmp/fast" hive add a >"$tmp/log" 2>&1
 rm "$tmp/stopped"
 mv "$tmp/a/offline" "$tmp/online" || exit 1
 touch "$tmp/alone" "$tmp/a/late"
+printf 'HOST=old\nUSER=old\nOS=unknown\nARCH=unknown\n' >"$HIVE_HOME/workers/a.conf"
 echo 'sleep() { if [ -f "$FIXTURE/a/late" ]; then SECONDS=$((SECONDS + 550)); else SECONDS=$((SECONDS + 90)); fi; }' >"$tmp/fast"
 BASH_ENV="$tmp/fast" hive add a && hive add a && hive add b >"$tmp/log" 2>&1 || fail "认领和重试"
 [ -e "$tmp/a/tried" ] || fail "未重试远程登录"
@@ -334,7 +386,37 @@ printf 'alias a=1 # \265\304\n%s\n' "$path_line" | cmp - "$tmp/a/.zprofile" || f
 printf 'alias b=1\n%s\n' "$path_line" | cmp - "$tmp/b/.profile" && [ ! -e "$tmp/b/.bash_profile" ] &&
     [ ! -e "$tmp/b/.zprofile" ] || fail "Bash 的登录设置"
 hive list >"$tmp/list" && contains "$tmp/list" '已登录' || fail "登录状态"
-hive status a >"$tmp/status" && contains "$tmp/status" '负载' || fail "负载"
+hive status a >"$tmp/status" && contains "$tmp/status" 'a  在线' || fail "状态"
+
+# 模拟 a 已读完旧列表但还没写回时，b 正在接入。
+(
+    source "$root/lib/common.sh"
+    source "$root/lib/enroll.sh"
+    original_home=$HIVE_HOME
+    export HIVE_HOME="$tmp/parallel"
+    mkdir -p "$HIVE_HOME/workers" || exit 1
+    cp "$original_home/workers/a.conf" "$HIVE_HOME/workers/" || exit 1
+    mv() {
+        if [ "${PAUSE_WRITER:-0}" = 1 ]; then
+            touch "$HIVE_HOME/a-before-write"
+            sleep 2
+        fi
+        command mv "$@"
+    }
+    PAUSE_WRITER=1 _enroll_ssh_config "$HIVE_HOME/ssh_config" &
+    writer=$!
+    for ((i=0; i<30; i++)); do
+        [ -f "$HIVE_HOME/a-before-write" ] && break
+        sleep 0.1
+    done
+    [ -f "$HIVE_HOME/a-before-write" ] &&
+        cp "$original_home/workers/b.conf" "$HIVE_HOME/workers/" &&
+        _enroll_ssh_config "$HIVE_HOME/ssh_config" && wait "$writer" &&
+        grep -Fxq 'Host hive-a' "$HIVE_HOME/ssh_config" &&
+        grep -Fxq 'Host hive-b' "$HIVE_HOME/ssh_config"
+) || fail "同时读写时丢了一台工蜂的 SSH 别名"
+say "通过：同时写入 SSH 配置时保留两台工蜂的别名"
+
 # 逐段比较版本。状态查询只读，写入前台失败时不得继续安装。
 remote="$tmp/a/.hive"
 echo 0.10.0 >"$tmp/app/VERSION"
@@ -387,7 +469,9 @@ for name in a b; do cmp "$tmp/app/VERSION" "$tmp/$name/.hive/VERSION" || fail "�
 say "通过：查找设备、连接失败撤回、重复认领、单向连接、状态和更新"
 
 mkdir -p "$tmp/a/.local/bin" && ln -s /usr/bin/true "$tmp/a/.local/bin/codex" || exit 1
+{ printf '100.x.y.z '; cat "$HIVE_HOME/keys/queen_ed25519.pub"; } >"$HIVE_HOME/known_hosts"
 hive remove a || fail "移除"
+absent "$HIVE_HOME/known_hosts" '100.x.y.z'
 [ ! -d "$tmp/a/.hive" ] && [ -d "$tmp/a/hive/repos" ] && [ -L "$tmp/a/.local/bin/codex" ] || fail "移除范围"
 [ ! -e "$tmp/b/.hive/ssh_config" ] || fail "改动了剩余工蜂"
 printf 'alias a=1 # \265\304\n' | cmp - "$tmp/a/.zprofile" && contains "$tmp/b/.profile" "$path_line" || fail "移除时动了别的登录设置"
@@ -398,12 +482,13 @@ grep -q ' hive-queen$' "$keys".hive-bak-* || fail "移除前备份"
 touch "$tmp/b/offline"
 hive list >"$tmp/list" && contains "$tmp/list" '离线' || fail "离线状态"
 touch "$tmp/stopped"
-hive status b >"$tmp/list" && contains "$tmp/list" '主力电脑的 Tailscale 没连上' || fail "主力电脑没联网，却说工蜂离线"
+hive status b >"$tmp/list" && contains "$tmp/list" '请先打开它并连接' || fail "主力电脑没联网，却说工蜂离线"
 rm "$tmp/stopped"
 if hive remove b >"$tmp/log" 2>&1; then fail "离线误删"; fi
 [ -f "$HIVE_HOME/workers/b.conf" ] || fail "离线没有保留记录"
 hive remove b --force >"$tmp/log" 2>&1 || fail "强制移除"
-contains "$tmp/log" '可能仍允许蜂王连接'
+contains "$tmp/log" '可能仍允许主力电脑连接'
+contains "$tmp/log" '请在 Tailscale 里删掉那台设备'
 [ ! -f "$HIVE_HOME/workers/b.conf" ] && [ ! -s "$HIVE_HOME/ssh_config" ] &&
     [ -f "$tmp/b/.hive/role" ] && [ ! -e "$HOME/.ssh" ] || fail "强制移除范围"
 say "通过：备份、移除、保留项目、离线和强制本地移除"

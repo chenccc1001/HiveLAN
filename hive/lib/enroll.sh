@@ -31,7 +31,7 @@ cmd_init() (
         die "创建蜂王目录失败，请检查写入权限。"
     _enroll_key "$home/keys/queen_ed25519" hive-queen
 
-    # install.sh 可以在首次安装或升级时传入发布参数，未指定的沿用原值。
+    # 用环境变量更新部分发布参数时，其余参数沿用原值。
     if [ ! -f "$home/config" ] || [ -n "$raw$release$version" ]; then
         if [ -f "$home/config" ]; then load_config; fi
         tmp=$(mktemp "$home/config.XXXXXXXX") || die "创建蜂王配置失败。"
@@ -42,7 +42,7 @@ cmd_init() (
             mv -f "$tmp" "$home/config" ||
             die "写入蜂王配置失败。"
     fi
-    _enroll_ssh_config "$home/ssh_config" "" || die "生成蜂王连接配置失败。"
+    _enroll_ssh_config "$home/ssh_config" || die "生成蜂王连接配置失败。"
     say "主力电脑已准备好。"
 )
 
@@ -66,9 +66,19 @@ _enroll_api() {
 _enroll_api_error() {
     case $1 in
         41) die "主力电脑的钥匙无效或已过期，请重新授权。" ;;
-        43) die "当前账号没有足够权限，请联系组网管理员。" ;;
-        *) die "暂时连不上组网服务，请检查网络后重试。" ;;
+        43) die "这个 Tailscale 账号没有权限做这一步。请换成主力电脑 Tailscale 登录的那个账号。" ;;
+        *) die "暂时连不上 Tailscale 网站，请检查网络后重试。" ;;
     esac
+}
+
+# 钥匙是另一个账号的话，工蜂会加进别的网络，这边永远等不到它。
+_enroll_same_account() {
+    local self
+    _enroll_api "$1" tailnet/-/devices >"$2" || _enroll_api_error "$?"
+    json_get "$2" devices >/dev/null || die "授权没有通过，请检查网络后重试。原来的设置没有改动。"
+    self=$(TAILSCALE_BE_CLI=1 "$(tailscale_cli 2>/dev/null)" status --json 2>/dev/null | json_get - Self.TailscaleIPs.0) || self=
+    [ -z "$self" ] || grep -Fq "\"$self\"" "$2" ||
+        die "这把钥匙看不到主力电脑，多半属于另一个 Tailscale 账号。请重新授权，在浏览器里换成主力电脑 Tailscale 登录的那个账号，再生成一把。原来的设置没有改动。"
 }
 
 cmd_token() (
@@ -84,7 +94,7 @@ cmd_token() (
     elif [ "$#" -eq 0 ]; then
         if [ ! -t 0 ]; then IFS= read -rs -t 1 token || :; fi
         if [ -z "$token" ]; then
-            token=$(hive_ask_secret "请把刚生成的那串字符粘贴到这里，不要发到聊天里。")
+            token=$(hive_ask_secret "请先点一下下面的框，再把刚生成的管理钥匙粘贴进去，不要发到聊天里。")
             case $? in
                 0) ;;
                 1) die "已停止，原来的设置没有改动。" ;;
@@ -94,9 +104,7 @@ cmd_token() (
     fi
     token=${token#"${token%%[![:space:]]*}"}
     token=${token%"${token##*[![:space:]]}"}
-    _enroll_api "$token" tailnet/-/devices >"$tmp/response" || _enroll_api_error "$?"
-    json_get "$tmp/response" devices >/dev/null ||
-        die "授权没有通过，请检查网络和刚粘贴的内容。原来的设置没有改动。"
+    _enroll_same_account "$token" "$tmp/response"
     printf '%s\n' "$token" >"$tmp/token" && chmod 600 "$tmp/token" &&
         mv -f "$tmp/token" "$home/secrets/tailscale_api_token" ||
         die "没能保存授权信息，请检查主力电脑能否保存文件。"
@@ -111,13 +119,13 @@ cmd_invite() (
     [ "$#" -ge 1 ] || die "请告诉我新电脑叫什么。"
     _enroll_name "$1"
     load_config
-    local home cache expires now line='' text
+    local home cache expires now sha line='' text
     home=$(hive_home)
     if [ -e "$home/workers/$1.conf" ]; then
         # 刚找到、还没连上的电脑也有记录，不能让用户误以为重名。
         grep -Fqx ARCH=unknown "$home/workers/$1.conf" &&
             die "已经找到工蜂 $1，只是还没接完。请用原名继续接入，不用再发邀请。"
-        die "已经有工蜂 $1 了，请换个名字。"
+        die "已经有工蜂 $1" '了，请换个名字。要是同一台电脑重装过系统，请先告诉我“只在主力电脑移除' "$1"'”，再重新接入。'
     fi
     orca_resources >/dev/null || exit 1
     cache="$home/secrets/invite-$1"
@@ -125,10 +133,12 @@ cmd_invite() (
     now=$(date +%s) || die "读不到时间，请重试。"
     # 只把保存的邀请当作一行文字。再次复制不延长原来的一小时。
     # 加入失败后，一次性的钥匙可能已经用掉，--new 不看旧邀请，直接换一条。
+    # 更新过 HiveLAN，旧邀请里还是老脚本，也换一条。
+    [ "$system" = mac ] && sha=${HIVE_JOIN_SHA256:-} || sha=${HIVE_JOIN_PS1_SHA256:-}
     if [ "$fresh" = no ] && [ -s "$cache" ]; then
         {
             IFS= read -r expires && [[ $expires =~ ^[1-9][0-9]{9}$ ]] &&
-                (( now < expires && expires <= now + 3600 )) && IFS= read -r line
+                (( now < expires && expires <= now + 3600 )) && IFS= read -r line && [[ $line = *"$sha"* ]]
         } <"$cache" || line=''
     fi
     if [ -z "$line" ]; then
@@ -142,11 +152,11 @@ cmd_invite() (
     say '邀请从首次生成起一小时内有效，只能用一次，请勿转发。'
     say "$line"
     if [ "$system" = windows ]; then
-        text='复制后去另一台 Windows 电脑，点“开始”，搜 PowerShell，打开“Windows PowerShell”。按 Ctrl+V 粘贴，再按回车。'
+        text='复制后，先把邀请私下传到另一台 Windows 电脑，在那边再复制一次。然后点“开始”，搜 PowerShell，打开“Windows PowerShell”。按 Ctrl+V 粘贴，再按回车。'
     else
-        text='复制后去另一台 Mac，按 ⌘ 空格搜“终端”。打开后按 ⌘V 粘贴，再按回车。'
+        text='复制后去另一台 Mac，按 ⌘ 空格搜“终端”。打开后按 ⌘V 粘贴，再按回车。粘贴不出来，就把邀请私下传过去，在那边再复制。'
     fi
-    hive_dialog 复制邀请 复制邀请 "$text" && hive_copy "$line" && { say "邀请已复制。"; return 0; }
+    hive_dialog "复制邀请：工蜂 $1" 复制邀请 "$text" && hive_copy "$line" && { say "邀请已复制。"; return 0; }
     say "没有自动复制，请复制上面一整行。"
 )
 
@@ -164,17 +174,20 @@ _enroll_make_invite() (
     public=$(cat "$home/keys/queen_ed25519.pub") || die "读不到主力电脑的钥匙，请重新安装 HiveLAN。"
     response=$(mktemp "$home/secrets/invite.XXXXXXXX") || die "创建临时文件失败。"
     hive_on_exit rm -f "$response"
+    # 授权以后主力电脑可能换过 Tailscale 账号
+    _enroll_same_account "$token" "$response"
     body='{"capabilities":{"devices":{"create":{"reusable":false,"preauthorized":true,"ephemeral":false}}},"expirySeconds":3600}'
     _enroll_api "$token" tailnet/-/keys -X POST -H 'Content-Type: application/json' --data "$body" >"$response" ||
         _enroll_api_error "$?"
     auth=$(json_get "$response" key) && [ -n "$auth" ] || die "没能收到邀请，请检查主力电脑的授权。"
     if [ "$2" = windows ]; then
-        # 在 PowerShell 5.1 和 7 里都能直接粘贴。旧版下载时画进度条会慢很多倍，先关掉。
-        printf "& { \$ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol='Tls12'; '正在准备连接，请别关这个窗口……'; \$f=\"\$env:TEMP\\hive-join.ps1\"; foreach (\$u in '%s','%s','%s') { try { Invoke-WebRequest \$u -OutFile \$f -UseBasicParsing -TimeoutSec 45 } catch { continue }; if ((Get-FileHash \$f -Algorithm SHA256).Hash -eq '%s') { powershell.exe -NoProfile -ExecutionPolicy Bypass -File \$f -Name '%s' -QueenKey '%s' -AuthKey '%s'; return } }; '邀请没下载好，请再粘贴一次。' }\n" \
+        # 在 PowerShell 5.1 和 7 里都能直接粘贴。下得完整不完整都只看摘要。
+        # 实测按 Ctrl+V 时，后面偶尔会多出“6;47;22;0;8;1_”，接好了还报一片红字。末尾的 # 让它不起作用。
+        printf "& { '正在准备连接，请别关这个窗口……'; \$f=\"\$env:TEMP\\hive-join.ps1\"; foreach (\$u in '%s','%s','%s') { curl.exe -qfsL --ssl-no-revoke --connect-timeout 10 --max-time 20 -o \$f \$u; if ((Get-FileHash \$f -Algorithm SHA256 -ea 0).Hash -eq '%s') { powershell.exe -NoProfile -ExecutionPolicy Bypass -File \$f -Name '%s' -QueenKey '%s' -AuthKey '%s'; [IO.File]::Delete(\$f); return } }; '邀请没下载好。请检查这台电脑的网络，再粘贴一次邀请。' } #\n" \
             "$cdn" "https://gh-proxy.com/$raw/hive/$file" "$raw/hive/$file" "$sha" "$1" "$public" "$auth"
         return
     fi
-    printf '( echo "正在准备连接，请别关这个窗口……"; f=$(mktemp) || exit 1; trap %s EXIT; for u in %s %s %s; do if curl -qfsSL --proto "=https" --connect-timeout 10 --max-time 45 -o "$f" "$u" 2>/dev/null && h=$(shasum -a 256 <"$f") && [ "${h%%%% *}" = %s ]; then /bin/bash "$f" --name %s --queen-key %s --authkey %s --ts-version %s --release-base %s; exit $?; fi; done; echo "邀请没下载好，请再粘贴一次。" >&2; exit 1 )\n' \
+    printf '( echo "正在准备连接，请别关这个窗口……"; f=$(mktemp) || exit 1; trap %s EXIT; for u in %s %s %s; do if curl -qfsSL --proto "=https" --connect-timeout 10 --max-time 20 -o "$f" "$u" 2>/dev/null && h=$(shasum -a 256 <"$f") && [ "${h%%%% *}" = %s ]; then /bin/bash "$f" --name %s --queen-key %s --authkey %s --ts-version %s --release-base %s; exit $?; fi; done; echo "邀请没下载好。请检查这台电脑的网络，再粘贴一次邀请。" >&2; exit 1 )\n' \
         "$(shell_quote 'rm -f "$f"')" "$(shell_quote "$cdn")" "$(shell_quote "https://gh-proxy.com/$raw/hive/join.sh")" \
         "$(shell_quote "$raw/hive/join.sh")" "$HIVE_JOIN_SHA256" "$1" "$(shell_quote "$public")" \
         "$(shell_quote "$auth")" "$(shell_quote "$HIVE_TS_VERSION")" "$(shell_quote "$HIVE_RELEASE_BASE")"
@@ -215,8 +228,7 @@ _enroll_find_peer() {
 
 # 主力电脑自己的 Tailscale 断开时，status 照样成功，只是看不到别人。- 表示从标准输入读。
 _enroll_tailnet_off() {
-    case $(json_get "$1" BackendState) in Stopped|NeedsLogin|NeedsMachineAuth) return 0 ;; esac
-    return 1
+    [ "$(json_get "$1" BackendState)" != Running ]
 }
 
 _enroll_peer() {
@@ -238,8 +250,9 @@ _enroll_retry() {
 }
 
 _enroll_wait() {
-    local deadline=$((SECONDS + 600))
-    say "正在等另一台电脑粘贴邀请并上线，最多等 10 分钟。"
+    # Windows 工蜂入网前可能还要安装 Git、Tailscale 和远程登录组件。
+    local deadline=$((SECONDS + 1800))
+    say "正在等另一台电脑（工蜂 $1）粘贴邀请并上线，最多等 30 分钟。"
     while (( SECONDS < deadline )); do
         _enroll_peer "$1" "$2" "$deadline" && return 0
         _enroll_retry "$deadline"
@@ -248,8 +261,8 @@ _enroll_wait() {
 }
 
 _enroll_probe() {
-    local deadline=$((SECONDS + 180)) address=$HOST account=$USER
-    say "已找到工蜂 $1，正在等它打开远程登录，最多等 3 分钟。"
+    local deadline=$((SECONDS + 900)) address=$HOST account=$USER
+    say "已找到工蜂 $1，正在等它打开远程登录，最多等 15 分钟。"
     while (( SECONDS < deadline )); do
         if probe=$(hive_ssh "$1" 'uname -s && uname -m' "$deadline"); then return 0; fi
         # 工蜂可能刚上线，尚在等用户授权。重试前仍须是同一台。
@@ -295,13 +308,19 @@ HOST_BLOCK
     done
 )
 
-_enroll_ssh_config() {
-    local tmp
+_enroll_ssh_config() (
+    local tmp lock="$1.lock" deadline=$((SECONDS + 15))
+    # 多台工蜂同时接入时，要一起锁住读取和写回，避免旧的列表覆盖新的。
+    until hive_lock "$lock"; do
+        (( SECONDS < deadline )) || return 1
+        sleep 0.2
+    done
+    hive_on_exit hive_unlock "$lock"
     tmp=$(mktemp "$1.XXXXXXXX") || return 1
     _enroll_hosts >"$tmp" && mv -f "$tmp" "$1" && return 0
     rm -f "$tmp"
     return 1
-}
+)
 
 _enroll_copy() (
     set -o pipefail
@@ -322,7 +341,7 @@ _enroll_copy() (
 )
 
 # 远端内容只按三段十进制版本号比较，不作为 shell 表达式执行。
-_enroll_version() (
+_enroll_version() {
     local name=$1 current remote i pattern='^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$'
     local -a queen worker
     current=$(cat "$HIVE_ROOT/VERSION") && [[ $current =~ $pattern ]] || return 1
@@ -339,7 +358,7 @@ _enroll_version() (
         if (( 10#${queen[i]} > 10#${worker[i]} )); then echo older; return 0; fi
     done
     echo ready
-)
+}
 
 # 仅在添加、登录和准备练习时调用。同步和回读没完成就停在这一步。
 _enroll_auto_update() {
@@ -379,20 +398,7 @@ _enroll_remote_keys() {
         return
     fi
     [ "$action" = remove ] && [ "$(cat "$home/role")" = worker ] || return 1
-    if [ -f "$keys" ]; then
-        backup=$(mktemp "$keys.hive-bak-$(date '+%Y%m%d-%H%M%S').XXXXXXXX") &&
-            cp "$keys" "$backup" || return 1
-    fi
-    tmp=$(mktemp "$keys.XXXXXXXX") || return 1
-    if [ -f "$keys" ]; then
-        awk '
-            NF >= 3 && $1 !~ /^#/ && $(NF-2) == "ssh-ed25519" {
-                if ($NF == "hive-queen") next
-            }
-            { print }
-        ' "$keys" >"$tmp" || { rm -f "$tmp"; return 1; }
-    fi
-    chmod 600 "$tmp" && mv -f "$tmp" "$keys" || { rm -f "$tmp"; return 1; }
+    # 先收好其他东西，最后才撤钥匙。撤了钥匙就再也连不进来了。
     # 只清掉指向 HiveLAN 这份 Codex 的入口，用户自己装的保留。
     [ "$(readlink "$entry")" != "$home/opt/codex/current/bin/codex" ] || rm -f "$entry" || return 1
     # 登录设置里也只删那一行。写回原文件，不换掉链接和权限。
@@ -402,14 +408,23 @@ _enroll_remote_keys() {
         printf '%s' "${tmp%.}" >"$profile" || return 1
         [ -s "$profile" ] || rm -f "$profile"
     done
-    rm -rf "$home"
+    if [ -f "$keys" ]; then
+        backup=$(mktemp "$keys.hive-bak-$(date '+%Y%m%d-%H%M%S').XXXXXXXX") &&
+            cp "$keys" "$backup" || return 1
+    fi
+    tmp=$(mktemp "$keys.XXXXXXXX") || return 1
+    if [ -f "$keys" ]; then
+        awk -v key="$2" '$0 != key' "$keys" >"$tmp" || { rm -f "$tmp"; return 1; }
+    fi
+    rm -rf "$home" || { rm -f "$tmp"; return 1; }
+    chmod 600 "$tmp" && mv -f "$tmp" "$keys" || { rm -f "$tmp"; return 1; }
 }
 
 # Windows 工蜂上做同样的两件事。加入时已经写好蜂王公钥和登录规则。
 _enroll_remote_windows() {
     set -u
     umask 077
-    local home="$HOME/.hive" keys
+    local home="$HOME/.hive" keys rest
     ps() {
         MSYS2_ARG_CONV_EXCL='*' powershell.exe -NoProfile -EncodedCommand "$(printf '%s' "$1" | iconv -f UTF-8 -t UTF-16LE | base64 -w0)" 2>/dev/null
     }
@@ -425,33 +440,34 @@ _enroll_remote_windows() {
         return 0
     fi
     [ "$1" = remove ] && [ "$(cat "$home/role")" = worker ] || return 1
-    # 先收好其他东西，最后才撤钥匙。撤了钥匙就再也连不进来了。
+    # 同样先收好其他东西，最后才撤钥匙。
     ps '$k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment", $true)
         $old = [string]$k.GetValue("Path", "", "DoNotExpandEnvironmentNames")
         $k.SetValue("Path", (@($old -split ";" | Where-Object { $_ -and $_ -notlike "*\.hive\opt\codex\*" }) -join ";"), "ExpandString")
         Get-CimInstance Win32_Process -Filter "Name = '\''codex.exe'\''" | Where-Object { $_.ExecutablePath -like "$env:USERPROFILE\.hive\*" } | Invoke-CimMethod -MethodName Terminate' >/dev/null
     rm -rf "$home" || return 1
     for keys in "$HOME/.ssh/authorized_keys" "$(cygpath "$ALLUSERSPROFILE")/ssh/administrators_authorized_keys"; do
-        grep -q 'hive-queen' "$keys" 2>/dev/null || continue
+        grep -Fq "$2" "$keys" 2>/dev/null || continue
         cp "$keys" "$keys.hive-bak-$(date '+%Y%m%d-%H%M%S')" || return 1
         # 写回原文件，权限不变
-        set -- "$(grep -Ev '^ssh-ed25519 [A-Za-z0-9+/=]+ hive-queen[[:space:]]*$' "$keys")"
-        printf '%s' "${1:+$1
+        rest=$(grep -Fv "$2" "$keys")
+        printf '%s' "${rest:+$rest
 }" >"$keys" || return 1
     done
 }
 
 _enroll_keys() {
-    local script
+    # 只撤这台主力电脑自己的钥匙，另一台主力电脑写的留着。
+    local script key
+    key=$(cat "$(hive_home)/keys/queen_ed25519.pub") && [ -n "$key" ] || return 1
     if worker_is_windows "$1"; then
         script="$(declare -f _enroll_remote_windows)
-_enroll_remote_windows $2"
-        hive_ssh "$1" "$script"
-        return
-    fi
-    script="$(declare -f _enroll_remote_keys)
+_enroll_remote_windows $2 $(shell_quote "$key")"
+    else
+        script="$(declare -f _enroll_remote_keys)
 _enroll_remote_keys \"\$@\""
-    script="bash -c $(shell_quote "$script") hive $2"
+        script="bash -c $(shell_quote "$script") hive $2 $(shell_quote "$key")"
+    fi
     hive_ssh "$1" "$script"
 }
 
@@ -463,6 +479,8 @@ _enroll_disable_expiry() (
     count=$(json_get "$file" devices) && [[ $count =~ ^[0-9]+$ ]] || return 1
     for ((i=0; i<count; i++)); do
         [ "$(json_get "$file" "devices.$i.hostname")" = "$device" ] || continue
+        # 重装过的电脑会留下同名的旧记录，地址不同。
+        [ "$(json_get "$file" "devices.$i.addresses.0" || echo "$HOST")" = "$HOST" ] || continue
         [ -z "$id" ] || return 1
         id=$(json_get "$file" "devices.$i.nodeId") && [ -n "$id" ] ||
             id=$(json_get "$file" "devices.$i.id") || return 1
@@ -475,7 +493,7 @@ _enroll_disable_expiry() (
 
 # 输出每次变化。下载、传输或校验长时间没有新数字时，也让前台知道还在等。
 _enroll_report() {
-    local name=$1 interval=${2:-30} line last='' since=$SECONDS
+    local name=$1 interval=${2:-15} line last='' since=$SECONDS
     local next=$((SECONDS + interval)) remaining elapsed
     while :; do
         remaining=$((next - SECONDS))
@@ -499,10 +517,15 @@ _enroll_report() {
 }
 
 # 发邀请、接入、登录，一步没成就停。Windows 自带的 PowerShell 不认 &&，合成一条命令才好用。
-cmd_connect() {
+cmd_connect() (
     [[ $# = 1 || ( $# = 2 && $2 = --windows ) ]] || die "请告诉我新电脑叫什么。"
+    _enroll_name "$1"
+    local lock
+    lock="$(hive_home)/connect-$1.lock"
+    hive_lock "$lock" || die "正在连接工蜂 $1，请等它接完。要接的是另一台，就换个名字。"
+    hive_on_exit hive_unlock "$lock"
     cmd_invite "$@" && cmd_add "$1" && cmd_login "$1"
-}
+)
 
 cmd_add() (
     [ "$#" -eq 1 ] || die "请告诉我要连接哪台电脑。"
@@ -515,7 +538,7 @@ cmd_add() (
     rc=${PIPESTATUS[0]}
     case $rc in
         0) return 0 ;;
-        124) message="我先暂停等候。另一台显示准备好了后，回来说‘继续’。"; say "$message" ;;
+        124) message="我先暂停等候。请看看另一台电脑（工蜂 $1），显示‘准备好了’就回来说‘继续’，显示别的就把那句话告诉我。"; say "$message" ;;
         *) message="暂时没能添加工蜂 $1，请重试。" ;;
     esac
     progress "$1" "$message"
@@ -524,7 +547,7 @@ cmd_add() (
 
 _enroll_rollback() {
     rm -f "$1"
-    _enroll_ssh_config "$2" ""
+    _enroll_ssh_config "$2"
     rm -rf "$3"
 }
 
@@ -532,13 +555,14 @@ _enroll_add() (
     # shellcheck disable=SC2034
     local add_stream=yes
     exec 3>&1
-    _enroll_name "$1"
     load_config
     local home name=$1 tmp conf probe SYSTEM HOST USER OS ARCH ADDED old_host old_user PEER_DEVICE
     home=$(hive_home)
     conf="$home/workers/$name.conf"
     tmp=$(mktemp -d "$home/add.XXXXXXXX") || die "创建临时目录失败。"
     hive_on_exit rm -rf "$tmp"
+    # 上次等远程登录时被强行结束，来不及撤回的记录
+    ! grep -Fqx ARCH=unknown "$conf" 2>/dev/null || rm -f "$conf"
     if [ -f "$conf" ]; then
         worker_conf "$name"
         old_host=$HOST
@@ -549,7 +573,7 @@ _enroll_add() (
     _enroll_wait "$name" "$tmp/status"
     if [ -f "$conf" ]; then
         [ "$old_host" = "$HOST" ] && [ "$old_user" = "$USER" ] ||
-            die "同名工蜂的地址或登录名变了，请先核对原设备。"
+            die '同名工蜂的地址或登录名变了，请先核对原设备。确实是同一台重装过，就请告诉我“只在主力电脑移除' "$name"'”，再重新接入。'
     else
         # 初次连接前先写别名。探测失败时撤回，避免把没连上的设备留在列表中。
         # Windows 的连接方式不同，连上之前就要知道。
@@ -559,7 +583,7 @@ _enroll_add() (
         _enroll_write_conf "$tmp/conf" && mv "$tmp/conf" "$conf" || die "写入工蜂配置失败。"
         hive_on_exit _enroll_rollback "$conf" "$home/ssh_config" "$tmp"
     fi
-    _enroll_ssh_config "$home/ssh_config" "" || die "生成蜂王连接配置失败。"
+    _enroll_ssh_config "$home/ssh_config" || die "生成蜂王连接配置失败。"
     rm -f "$home/secrets/invite-$name" "$home/secrets/invite-$name-windows"
     _enroll_probe "$name" "$tmp/status"
     case $probe in *$'\n'*) ;; *) die "工蜂没有返回完整的系统信息。" ;; esac
@@ -587,14 +611,15 @@ _enroll_add() (
 )
 
 _enroll_show() {
-    local mode=$1 name=$2 HOST USER OS ARCH ADDED result login probe='true'
+    local mode=$1 name=$2 HOST USER OS ARCH ADDED login peers
     worker_conf "$name"
-    if [ "$mode" = status ]; then
-        probe='uptime'
-    fi
-    if ! result=$(hive_ssh "$name" "$probe" 2>/dev/null); then
-        if TAILSCALE_BE_CLI=1 hive_before "$((SECONDS + 10))" "$(tailscale_cli 2>/dev/null)" status --json 2>/dev/null | _enroll_tailnet_off -; then
+    if ! hive_ssh "$name" true >/dev/null 2>&1; then
+        # 应用退出后，这条命令直接失败，不会给出状态
+        if ! peers=$(TAILSCALE_BE_CLI=1 hive_before "$((SECONDS + 10))" "$(tailscale_cli 2>/dev/null)" status --json 2>/dev/null) ||
+            _enroll_tailnet_off - <<<"$peers"; then
             say "$name  查不到，主力电脑的 Tailscale 没连上，请先打开它并连接"
+        elif [[ $peers != *"\"$HOST\""* ]]; then
+            say "$name  查不到，主力电脑的 Tailscale 里没有这台电脑，请先看看登录的是不是原来的账号"
         else
             say "$name  离线或无法连接  $OS/$ARCH"
         fi
@@ -605,11 +630,11 @@ _enroll_show() {
         logged_in) login=已登录 ;;
         not_logged_in) login=未登录 ;;
         not_installed) login=未安装 ;;
+        bad_config) login=的设置读不了 ;;
         *) login=状态未知 ;;
     esac
     say "$name  在线  $OS/$ARCH  Codex $login"
     if [ "$mode" = status ]; then
-        say "负载  $result"
         case $(_enroll_version "$name" 2>/dev/null) in
             older) say "工蜂 $name 的程序需同步。" ;;
             ready) : ;;
@@ -655,13 +680,15 @@ cmd_remove() {
     load_config
     worker_conf "$name"
     home=$(hive_home)
-    if ! _enroll_keys "$name" remove; then
-        [ "$force" = yes ] ||
-            die "工蜂 $name" '离线或清理失败。本机记录已保留，如需只删本机记录，请告诉我“只在主力电脑移除' "$name"'”。'
-        warn "没能确认远程清理。$name 可能仍允许蜂王连接，请在这台电脑上清理连接设置，并从 Tailscale 中移除它。"
+    if [ "$force" = yes ]; then
+        warn "只删主力电脑上的记录。工蜂 $name 可能仍允许主力电脑连接，请在 Tailscale 里删掉那台设备。"
+    elif ! _enroll_keys "$name" remove; then
+        die "工蜂 $name" '离线或清理失败。本机记录已保留，如需只删本机记录，请告诉我“只在主力电脑移除' "$name"'”。'
     fi
     rm -f "$home/workers/$name.conf" || die "删除本机工蜂记录失败。"
-    _enroll_ssh_config "$home/ssh_config" "" || die '更新蜂王连接配置失败，请告诉我“重新设置主力电脑”。'
+    # 那台电脑重装过远程登录的话，旧指纹会让它再也接不上
+    ssh-keygen -R "$HOST" -f "$home/known_hosts" >/dev/null 2>&1
+    _enroll_ssh_config "$home/ssh_config" || die '更新蜂王连接配置失败，请告诉我“重新设置主力电脑”。'
     say "已移除工蜂 ${name}。那台电脑上的练习文件夹和项目文件都还在。"
 }
 

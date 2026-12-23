@@ -35,7 +35,7 @@ if [[ $cmd == sudo ]]; then
         esac
         exit 0
     fi
-    if [[ $* == '-n -v' ]]; then exit 0; fi
+    if [[ $* == '-n -v' ]]; then echo 'sudo -n -v' >>"$r/calls"; exit 0; fi
     [[ $1 == -n ]] || exit 2
     shift
     [[ $1 != "$r/usr/local/bin/tailscaled" ]] || exit 2
@@ -59,6 +59,14 @@ case $cmd in
             *) exit 2 ;;
         esac
         case "$mode" in
+            full) exit 23 ;;
+            half) [[ ! -e $r/half ]] || exit 22; : >"$r/half"; head -c 8 "$r/fixture/${3##*/}" >"$2"; exit 18 ;;
+            complete) cp "$r/fixture/${3##*/}" "$2"; exit 18 ;;
+            no_range|invalid_range|mixed)
+                if [[ ! -s $2 ]]; then cp "$r/fixture/${3##*/}" "$2"
+                elif [[ $mode == no_range ]]; then exit 33
+                elif [[ $mode == invalid_range ]]; then echo 416; exit 22
+                else echo wrong >>"$2"; fi ;;
             bad) echo broken >"$2" ;;
             slow) sleep 3; cp "$r/fixture/${3##*/}" "$2" ;;
             error) echo 'curl: error' >&2; exit 22 ;;
@@ -88,11 +96,14 @@ case $cmd in
             [[ ! -f $r/stuck ]] || state=Starting
             printf '{"BackendState":"%s","Self":{"HostName":"%s","DNSName":"%s-1.example.invalid."}}\n' \
                 "${STATE:-$state}" "$host" "$host"
+        elif [[ $* == 'debug prefs' ]]; then printf '{"Hostname":"%s","AdvertiseTags":null}\n' "$(cat "$r/joined")"
         elif [[ $1 == up && $2 == --auth-key=file:/dev/stdin ]]; then
             IFS= read -r value || exit 2
             prefix=tskey
             [[ $value == "$prefix-auth-XXXX" ]] || exit 2
             [[ ! -f $r/expired ]] || { echo "$value" >&2; exit 1; }
+            [[ ! -f $r/timeout ]] || { echo 'timeout waiting' >&2; exit 1; }
+            if [[ -f $r/slow_network ]]; then sleep 3; fi
             echo "${3#--hostname=}" >"$r/joined"
             touch "$r/starting"
             [[ ! -f $r/stuck ]] || exit 1
@@ -144,7 +155,7 @@ sed -E -e "s/(arm64\\) expected=)[0-9a-f]{64}/\\1${arm_sha%% *}/" \
 script=$tmp/join.sh
 
 reset_root() {
-    rm -rf "${r:?}"/{home,usr,Library,Applications,tmp}
+    rm -rf "${r:?}"/{home,usr,opt,Library,Applications,tmp,half}
     rm -f "$r"/{remote,joined,manual,blocked,bootstrap,delay,expired,loaded,running,broken,starting}
     mkdir -p "$r/home" "$r/tmp" || exit 1
     echo >"$r/confirm"
@@ -221,7 +232,14 @@ reset_root
 mkdir -p "$r/Applications/Tailscale.app"
 reject '已装了 Tailscale' "${args[@]}"
 if grep -q '^sudo' "$log"; then fail '有 App 时应提前退出'; fi
-echo '通过：参数、公钥、系统版本、架构、登录名长度、主力电脑和官方 App 保护'
+for other in usr/local/bin/tailscale usr/local/bin/tailscaled opt/homebrew/bin/tailscale; do
+    reset_root
+    mkdir -p "$r/${other%/*}"
+    ln -s "$r/fixture/tailscale" "$r/$other" || fail '准备其他连接程序'
+    reject '为免覆盖' "${args[@]}"
+    if grep -Eq '^(sudo|curl)' "$log"; then fail '已有其他连接程序时还要密码或下载'; fi
+done
+echo '通过：参数、公钥、系统版本、架构、登录名长度、主力电脑、官方 App 和 Homebrew 保护'
 
 reset_root
 MIRROR=bad invoke "${args[@]}" || fail '镜像内容有误后未换源'
@@ -229,10 +247,21 @@ MIRROR=bad invoke "${args[@]}" || fail '镜像内容有误后未换源'
 reset_root
 MIRROR=error invoke "${args[@]}" || fail '镜像不可用后未换源'
 [[ $(grep -c '^curl ' "$log") == 2 ]] || fail '没有重试原站'
+grep -Eq '^curl .* -C - .*--speed-time 30 --speed-limit 8192 ' "$log" || fail '极慢时没有换源，或没有接着下载'
+reset_root
+MIRROR=full reject '磁盘空间' "${args[@]}"
+[[ $(grep -c '^curl ' "$log") == 1 ]] || fail '写不下时仍在换源'
+for mode in no_range invalid_range mixed; do
+    reset_root
+    MIRROR=half ORIGIN=$mode invoke "${args[@]}" || fail "断点不能用时没有从头下载：$mode"
+done
+reset_root
+MIRROR=complete ORIGIN=error invoke "${args[@]}" || fail '完整包因连接报错被丢弃'
+[[ $(grep -c '^curl ' "$log") == 1 ]] || fail '已校验通过又去下载'
 for mode in bad error; do
     reset_root
     MIRROR=$mode ORIGIN=$mode reject '连接程序没能完整下载' "${args[@]}"
-    [[ $(grep -c '^curl ' "$log") == 2 ]] || fail '未尝试两个来源'
+    [[ $(grep -c '^curl ' "$log") == 4 ]] || fail '两个来源没有各试两次'
     if grep -Eq '^(install|tailscaled|systemsetup) ' "$log" || [[ -e $file ]]; then fail '下载失败后继续安装'; fi
     absent "$tmp/out" '正在加入网络'
 done
@@ -241,8 +270,9 @@ echo '通过：坏包或断网自动换源，两源都失败时不安装，不�
 reset_root
 # 只在临时副本缩短报时周期。慢下载也要在终端显示进度，且不能阻塞后续阶段。
 original=$script
-sed 's/repeat_every 15 download_status/repeat_every 1 download_status/' "$original" >"$tmp/slow.sh" || exit 1
+sed 's/repeat_every 15 /repeat_every 1 /g; s/repeat_every 45 /repeat_every 1 /' "$original" >"$tmp/slow.sh" || exit 1
 script=$tmp/slow.sh
+touch "$r/slow_network"
 MIRROR=error ORIGIN=slow invoke "${args[@]}" || fail '长下载'
 script=$original
 awk '/^还在下载连接程序，已等 [0-9]+ 秒。$/ {
@@ -252,6 +282,16 @@ awk '/^还在下载连接程序，已等 [0-9]+ 秒。$/ {
 /^正在加入网络/ {joined=1}
 END {if (count < 2 || !joined) exit 1}' "$tmp/out" || fail '换源后未持续报时或入网后仍在报时'
 echo '通过：长下载定时报时'
+rm "$r/slow_network"
+contains "$log" 'sudo -n -v'
+awk '/^正在加入网络/ { joining=1 }
+/^还在加入网络，已等 [0-9]+ 秒。$/ {
+    if (!joining || remote || $2 <= last) exit 1
+    last=$2; count++
+}
+/^正在打开远程登录/ { remote=1 }
+END { if (count < 2 || !remote) exit 1 }' "$tmp/out" || fail '入网没有持续报时，或下一阶段仍在报时'
+echo '通过：慢速入网定时报时，打开远程登录时停止报时'
 
 reset_root
 touch "$r/service_error"
@@ -264,7 +304,18 @@ touch "$r/expired" "$r/delay"
 reject 加入失败 "${args[@]}"
 [[ $(grep -c '^tailscale status' "$log") == 3 && ! -e $file && ! -e $r/remote ]] || fail '等待后台或入网失败中止'
 if grep -q 'kickstart -k' "$log"; then fail '钥匙无效应马上停，不用重开后台'; fi
+reset_root
+touch "$r/timeout"
+reject '打开它的「TUN」模式，再把刚才的邀请粘贴一次' "${args[@]}"
+rm "$r/timeout"
 echo '通过：等待后台、无效钥匙中止、不回显错误中的钥匙'
+
+reset_root
+mkdir "$r/home/.ssh" || exit 1
+ln -s "$r/home/old" "$file" || exit 1
+reject '原有的登录设置有异常。为免改错' "${args[@]}"
+[[ -L $file && ! -e $r/home/old ]] || fail '改动了原有的登录设置'
+contains "$here/SKILL.md" '为免改错'
 
 reset_root
 mkdir "$r/home/.ssh"
@@ -274,11 +325,13 @@ cat "$tmp/out"
 [[ $(tail -1 "$tmp/out") == 'HIVE-JOIN-OK name=a' ]] || fail '成功标志'
 [[ $(cat "$r/joined") == hive-a--686976652d61 ]] || fail '设备名'
 [[ $(grep -cx 'tailscale status --json --peers=false' "$log") == 3 ]] || fail '应等到 Running'
+grep -Eq '^tailscale up .* --timeout=90s$' "$log" || fail '首次入网等待时间不对'
 [[ $(awk '/^curl / {print $NF}' "$log") == "https://gh-proxy.com/$url" ]] || fail '首源成功时多余下载'
 finish='准备好了。回主力电脑看进度就行，这个窗口可以关了。'
-printf '%s\n' '正在下载连接程序……' '正在加入网络……' '正在打开远程登录……' "$finish" >"$tmp/stages"
+printf '%s\n' '正在下载连接程序，可能要几分钟……' '正在加入网络……' '正在打开远程登录……' "$finish" >"$tmp/stages"
 grep -E '^(正在|准备好了)' "$tmp/out" | cmp "$tmp/stages" - || fail '进度顺序或收尾'
 absent "$tmp/out" '系统设置'
+contains "$tmp/out" '输入时屏幕不会显示字符'
 [[ $(grep -cx 'sudo -v' "$log") == 1 && -f $r/remote ]] || fail '密码或远程登录'
 grep -q '^tailscaled install-system-daemon' "$log" || fail '安装服务'
 grep -q '^systemsetup -setremotelogin on' "$log" || fail '打开远程登录'
@@ -306,15 +359,19 @@ rm "$r/joined"
 touch "$r/stuck"
 invoke "${args[@]}" || fail '停在连接中时没能救回来'
 [[ $(grep -c 'kickstart -k' "$log") == 1 && $(grep -c '^tailscale up' "$log") == 1 ]] || fail '应当只重开一次后台'
+awk '/^tailscale up / {joining=1} joining && /^tailscale status / {n++}
+    /kickstart -k/ {exit n != 1}' "$log" || fail '入网命令已超时，应立即重开卡住的后台'
 # 上次停住后窗口关了，再粘贴一次也要能接上。
 touch "$r/stuck"
 invoke "${args[@]}" || fail '停住后再粘贴没能接上'
 if grep -q '^tailscale up' "$log"; then fail '已经登记过，不该再用一次钥匙'; fi
 echo '通过：停在连接中就重开一次后台，再粘贴也能接上'
 
-STATE=Starting reject 还没加入 "${args[@]}"
-STATE=Stopped reject 还没加入 "${args[@]}"
-if grep -Eq '^(tailscale up|tailscaled)' "$log"; then fail '后台响应时不应重装或重复入网'; fi
+STATE=Starting reject '再粘贴一次邀请' "${args[@]}"
+if grep -Eq '^tailscale up' "$log"; then fail '还在连接时不应重新入网'; fi
+STATE=Stopped reject 还没连上网络 "${args[@]}"
+grep -Eq '^tailscale up --hostname=hive-[^ ]+ --timeout=20s$' "$log" || fail '断开过的没有重新连上'
+if grep -Eq '^(tailscale up --auth|tailscaled)' "$log"; then fail '后台响应时不应重装或重复入网'; fi
 echo '通过：只接受 Running，按 Self.HostName 识别本机，忽略 DNS 名编号'
 
 rm "$r/running"
@@ -323,6 +380,7 @@ grep -Fxq 'launchctl kickstart system/com.tailscale.tailscaled' "$log" || fail '
 if grep -Eq '^(curl|tailscaled|launchctl bootstrap|tailscale up)' "$log"; then fail '已加载时多余的安装或入网'; fi
 rm "$r/running" "$r/loaded"
 invoke "${args[@]}" || fail '恢复未加载的后台'
+contains "$log" 'launchctl enable system/com.tailscale.tailscaled'
 grep -Fxq "launchctl bootstrap system $r/Library/LaunchDaemons/com.tailscale.tailscaled.plist" "$log" || fail '没有重新加载'
 if grep -Eq '^(curl|tailscaled|tailscale up)' "$log"; then fail '服务已恢复却重新安装或入网'; fi
 rm "$r/running"
@@ -333,6 +391,8 @@ echo '通过：已加载服务重启、未加载服务恢复、等待启动与�
 
 echo hive-b--686976652d61 >"$r/joined"
 reject '另一个名字（hive-b）' "${args[@]}"
+STATE=Stopped reject '另一个名字（hive-b）' "${args[@]}"
+if grep -q '^tailscale up' "$log"; then fail '贴错电脑时把它改了名'; fi
 reset_root
 ARCH=x86_64 LOGIN_NAME=abcdefghijklmnopqrst invoke --name abcdefghijklmnop "${args[@]:2}" || fail 'Intel 演练'
 [[ $(cat "$r/joined") == hive-abcdefghijklmnop--6162636465666768696a6b6c6d6e6f7071727374 ]] || fail '最长设备名'
@@ -345,9 +405,13 @@ grep -q '^open ' "$log" || fail '缺少手动回退'
 for hint in '系统设置 → 通用 → 共享' '打开“远程登录”' '允许当前账号登录' '刚才粘贴邀请的“终端”窗口，按回车'; do
     grep -Fq "$hint" "$tmp/out" || fail "缺少提示 $hint"
 done
+contains "$here/SKILL.md" '“确认允许当前账号登录”，设置好还要回那台 Mac 的终端按回车'
 rm "$r/remote" "$file"
 touch "$r/blocked"
-reject 还没打开 "${args[@]}"
+: >"$r/confirm"
+reject '没收到确认' "${args[@]}"
+echo >"$r/confirm"
+reject '再粘贴一次邀请' "${args[@]}"
 [[ ! -e $file ]] || fail '未通过复查就写入公钥'
 touch "$r/bootstrap"
 invoke "${args[@]}" || fail 'launchctl 回退'
@@ -363,7 +427,10 @@ for file in join.ps1 install.ps1; do
     if grep -n '[‘’]' "$here/$file"; then fail "$file 里有单弯引号"; fi
     if sed -E "s/#.*//; s/'[^']*'//g" "$here/$file" | grep -n '[“”]'; then fail "$file 的双弯引号没放在单引号里"; fi
 done
-for text in 'Git-2.56.1.2-64-bit.exe' 'Git-2.56.1.2-arm64.exe'; do
-    [ "$(grep -h "$text" "$here/join.ps1" "$here/install.ps1" | grep -Eo '[0-9a-f]{64}' | sort -u | wc -l)" -eq 1 ] || fail "两处 $text 的摘要不同"
+# 工蜂上用安装程序，主力电脑上用免安装的包，版本要一起更新
+[ "$(grep -h '\$tag = ' "$here/join.ps1" "$here/install.ps1" | tr -d ' ' | sort -u | wc -l)" -eq 1 ] || fail '两处 Git 的版本不同'
+for file in join.ps1 install.ps1; do
+    grep -Eq 'curl\.exe.* -C - .*--speed-time 30 --speed-limit 8192 ' "$here/$file" || fail "$file 太慢时没有换源，或没有接着下载"
+    if grep -Eq 'curl\.exe.*2>\$null' "$here/$file"; then fail "$file 下载出错时会被旧版 PowerShell 当成异常"; fi
 done
-echo "通过：Windows 脚本的编码、引号和 Git 摘要"
+echo "通过：Windows 脚本的编码、引号和 Git 版本"

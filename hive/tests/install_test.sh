@@ -58,9 +58,15 @@ expect_failure() {
         fail "应当提示 $1"
     fi
 }
-expect_failure "安装官方"
+expect_failure '安装，打开并登录，连上后再对 Codex 说“重试安装”'
+cp "$src/lib/windows.sh" hive/lib/ || exit 1
+cat >"$work/mock-windows" <<'SH'
+uname() { echo MINGW64_NT; }
+cygpath() { printf '%s\n' "${@: -1}"; }
+SH
+USERPROFILE=$HOME PROGRAMFILES="$work/Program Files" BASH_ENV="$work/mock-windows" expect_failure '安装，打开并登录，连上后再对 Codex 说“重试安装”'
 chmod +x "$fake" || fail "模拟 App"
-FAKE_STATE=NeedsLogin expect_failure "完成登录"
+FAKE_STATE=NeedsLogin expect_failure '登录并连接，再对 Codex 说“重试安装”'
 for source in 'hive-a/example;bad' 'hive-a/..' 'hive-a' 'a/b/c'; do
     printf '%s\n%s\n' "$source" "$revision" >hive/SOURCE
     expect_failure "没通过检查"
@@ -77,6 +83,8 @@ run_install >"$work/installed" || fail "首次安装"
 grep -Fxq '主力电脑已装好 HiveLAN，可以接入其他电脑了。' "$work/installed" || fail "安装收尾"
 grep -Fq \~/.agents/skills/hive/SKILL.md "$src/README.md" || fail "缺少安装后指引"
 # 只替换发布信息，演练首源失败和坏归档，诊断不能混进聊天。
+grep -Fq -- '--connect-timeout 10 --max-time 30' "$src/README.md" || fail "小安装包等待过久"
+grep -Eq 'curl\.exe.*--connect-timeout 10 --max-time 30 ' "$src/README.md" || fail "Windows 安装包没有硬超时"
 mkdir -p "$work/pkg/hive" || exit 1
 echo 'echo 已装好' >"$work/pkg/hive/install.sh"
 tar -czf "$work/pkg.tgz" -C "$work/pkg" hive || exit 1
@@ -101,6 +109,21 @@ for package in pkg.tgz bad; do
         bad) [ "$rc" != 0 ] && [ "$(cat "$work/result")" = '暂时没装上。请稍后说“重试安装”。' ] || fail "解包输出" ;;
     esac
 done
+# 官方安装脚本下载失败时，终端不能把空输入当成一次成功安装。
+cat >"$work/bin/curl" <<'SH'
+#!/bin/bash
+if [ "${CODEX_SCRIPT:-}" = ready ]; then
+    printf '%s\n' 'echo Codex演练安装'
+else
+    exit 28
+fi
+SH
+line=$(grep 'https://chatgpt.com/codex/install.sh' "$src/README.md") || fail "缺少 Codex 安装备选"
+if /bin/zsh -fc "$line" >"$work/result" 2>&1; then fail "Codex 下载失败被当成安装成功"; fi
+grep -Fq '没能下载 Codex 安装脚本' "$work/result" || fail "Codex 下载失败没有中文提示"
+CODEX_SCRIPT=ready /bin/zsh -fc "$line" >"$work/result" 2>&1 || fail "无法运行官方安装脚本"
+grep -Fxq 'Codex演练安装' "$work/result" || fail "没有运行完整的安装脚本"
+grep -Fq '如果主力电脑是 Windows' "$src/README.md" || fail "缺少 Windows 上安装 Codex 的备选说明"
 grep -Fq '先读 [hive/SKILL.md]' "$src/../SKILL.md" || fail "仓库入口未指向新说明"
 grep -Fq "给 AI 助手：请先读 [hive/SKILL.md](hive/SKILL.md)" "$src/../README.md" || fail "首页缺少给助手的指引"
 if grep -Eq 'HIVE-JOIN-OK|hive (token|add|send|update)|把令牌交给' "$src/README.md"; then fail "仍有旧接入流程"; fi
@@ -148,7 +171,36 @@ mv "$old" "$HOME" && run_install >/dev/null || fail "个人文件夹搬家后不
 grep -Fq "$HOME/.local/bin/hive" "$HOME/.agents/skills/hive/SKILL.md" && grep -Fq "$HOME/.local/bin/hive" "$CODEX_HOME/rules/hive.rules" &&
     grep -Fq KEEP=yes "$HOME/.hive/config" || fail "搬家后的安装"
 mv "$HOME" "$old" && export HOME=$old CODEX_HOME="$old/custom codex" && run_install >/dev/null || fail "搬回原处"
-echo "通过：无需 Git、来源检查、安装、教程、完整路径、权限、重复安装和下载地址"
+# main-蜂王 读的是练习文件夹里的那份教程。没改过就跟着更新，本人改过的不动。
+mkdir "$HOME/练习" && printf '%s\n' "$HOME/练习" >"$root/practice-path" && cp "$root/MAIN.md" "$HOME/练习/入门指引.md" &&
+    echo 新版的一句话 >>hive/MAIN.md && run_install >/dev/null && cmp hive/MAIN.md "$HOME/练习/入门指引.md" || fail "升级后练习文件夹里还是旧教程"
+echo 我自己加的 >>"$HOME/练习/入门指引.md" && cp "$HOME/练习/入门指引.md" "$work/mine" && echo 又一句 >>hive/MAIN.md &&
+    run_install >"$work/upgrade" 2>&1 && cmp "$work/installed" "$work/upgrade" &&
+    cmp "$work/mine" "$HOME/练习/入门指引.md" && cmp hive/MAIN.md "$root/MAIN.md" || fail "覆盖了本人改过的教程，或升级输出混入比较结果"
+echo "通过：无需 Git、来源检查、安装、教程同步、完整路径、权限、重复安装和下载地址"
+
+# 程序已换成新版，教程、下载地址和规则尚未写完时，重装应补齐这些文件。
+next_revision=$(printf '%040d' 2)
+printf 'hive-a/example\n%s\n' "$next_revision" >hive/SOURCE &&
+    printf '99.0.1\n' >hive/VERSION &&
+    printf '\n新版内容\n' >>hive/SKILL.md || fail "准备新版包"
+cat >"$work/interrupt" <<'STUB'
+install() {
+    case $2/$3 in 600/*/MAIN.md) return 1 ;; esac
+    command install "$@"
+}
+STUB
+BASH_ENV="$work/interrupt" expect_failure "无法保存教程"
+cmp hive/VERSION "$root/VERSION" && cmp "$work/before" "$root/config" ||
+    fail "没有停在程序已替换、设置尚未更新的阶段"
+absent "$skill" "新版内容"
+run_install >/dev/null && cmp hive/MAIN.md "$root/MAIN.md" &&
+    cmp "$work/mine" "$HOME/练习/入门指引.md" || fail "重装后教程错误"
+contains "$skill" "新版内容"
+contains "$root/config" "HIVE_RAW_BASE=https://raw.githubusercontent.com/hive-a/example/$next_revision"
+contains "$root/config" "KEEP=yes"
+echo "通过：升级中断后重装补齐文件，保留原设置和本人改过的教程"
+
 if command -v codex >/dev/null 2>&1; then
     codex --version || fail "Codex 版本"
     check_policy() {
@@ -186,7 +238,12 @@ if command -v codex >/dev/null 2>&1; then
 else
     echo "跳过规则实测：未安装 Codex CLI"
 fi
-run_install --uninstall && run_install --uninstall || fail "卸载"
+# Windows 上直接用 Git Bash 卸载，它认的个人文件夹可能在别处。
+mv "$entry" "$entry.cmd"
+personal=$HOME
+USERPROFILE=$personal HOME=$work/elsewhere BASH_ENV="$work/mock-windows" run_install --uninstall >"$work/uninstalled" && run_install --uninstall || fail "卸载"
+[ ! -e "$entry.cmd" ] || fail "Windows 的入口没删掉"
+contains "$work/uninstalled" '请重启 Codex，并到 Tailscale 后台撤销不用的令牌'
 for file in "$entry" "$root" "$skill" "$rule"; do [ ! -e "$file" ] || fail "卸载残留 $file"; done
 [ -f "$HOME/hive/repos/keep" ] && [ -f "$CODEX_HOME/rules/other.rules" ] || fail "误删用户文件"
 echo keep >"$entry" || fail "准备同名文件"

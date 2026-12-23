@@ -52,9 +52,30 @@ case $cmd in
                         printf '{"key":"%s"}\n' "$(cat "$LAB/$INVITEE/key")" ;;
                     *) exit 2 ;;
                 esac
-                echo 200 ;;
+                echo 200; exit ;;
+            https://api.tailscale.com/*) exit 2 ;;
+        esac
+        # 首个邀请源故意返回坏内容，检查换源和下载前提示。
+        out='' header=''
+        while [ "$#" -gt 1 ]; do
+            case $1 in -o) out=$2; shift ;; -D) header=$2; shift ;; esac
+            shift
+        done
+        [[ $out = "$LAB/"* ]] || exit 2
+        case $url in
+            "https://cdn.jsdelivr.net/gh/hive-a/example@$REV/hive/join.sh")
+                [ "$(head -1 "$HIVE_JOIN_ROOT/log")" = '正在准备连接，请别关这个窗口……' ] &&
+                    touch "$HIVE_JOIN_ROOT/prompt-before-download"
+                echo broken >"$out"; exit ;;
+            "https://gh-proxy.com/https://raw.githubusercontent.com/hive-a/example/$REV/hive/join.sh") file="$LAB/src/hive/join.sh" ;;
+            "https://gh-proxy.com/$RELEASE/tailscale-$VERSION/"*) file="$LAB/dist/${url##*/}" ;;
+            https://registry.npmmirror.com/*|https://npmmirror.com/mirrors/node/*)
+                [ "$HOME" = "$LAB/queen" ] || { touch "$LAB/unexpected"; exit 2; }
+                file="$LAB/dist/${url##*/}" ;;
             *) exit 2 ;;
-        esac ;;
+        esac
+        if [ -n "$header" ]; then echo "Content-Length: $(stat -f %z "$file")" >"$header"; fi
+        cp "$file" "$out" ;;
     uname)
         case $1 in
             -s) echo Darwin ;;
@@ -69,9 +90,11 @@ case $cmd in
         case "$*" in
             '-v -p 请输入这台 Mac 的开机密码：'$'\n'|'-n -v'|'-n true'|'-n mkdir -p '*|'-n install -m 755 '*|'-n '*' install-system-daemon') : ;;
             '-n systemsetup -getremotelogin') echo 'Remote Login: On' ;;
-            "-n $r/usr/local/bin/tailscale status --peers=false")
-                [ -s "$r/joined" ] || { echo 'Logged out.'; exit 1; }
-                echo "100.x.y.z $(cat "$r/joined") hive-a macOS -" ;;
+            "-n $r/usr/local/bin/tailscale status --json --peers=false")
+                [ -s "$r/joined" ] || { echo '{"BackendState":"NeedsLogin"}'; exit 0; }
+                # 模拟 DNS 重名，工蜂只应看 HostName。
+                host=$(cat "$r/joined")
+                printf '{"BackendState":"Running","Self":{"HostName":"%s","DNSName":"%s-1.example.invalid."}}\n' "$host" "$host" ;;
             "-n $r/usr/local/bin/tailscale up --auth-key=file:/dev/stdin --hostname="*)
                 cmp - "$r/key" && rm "$r/key" || exit 2
                 echo "${5#--hostname=}" >"$r/joined" ;;

@@ -85,36 +85,6 @@ for arch in arm64 x86_64; do
 done
 echo '};' >>"$template/orcad.js"
 
-# 接管新下载源，其他请求仍交给原有替身。首个邀请源故意返回坏内容。
-unlink "$LAB/bin/curl" || exit 1
-mkdir "$LAB/api" && ln -s "$src/tests/e2e/mock" "$LAB/api/curl" || exit 1
-cat >"$LAB/bin/curl" <<'MOCK'
-#!/bin/bash
-set -u
-url=${!#}
-case $url in https://api.tailscale.com/*) exec "$LAB/api/curl" "$@" ;; esac
-out= header=
-while [ "$#" -gt 1 ]; do
-    case $1 in -o) out=$2; shift ;; -D) header=$2; shift ;; esac
-    shift
-done
-[[ $out = "$LAB/"* ]] || exit 2
-case $url in
-    "https://cdn.jsdelivr.net/gh/hive-a/example@$REV/hive/join.sh")
-        [ "$(head -1 "$HIVE_JOIN_ROOT/log")" = '正在准备连接，请别关这个窗口……' ] &&
-            touch "$HIVE_JOIN_ROOT/prompt-before-download"
-        echo broken >"$out"; exit ;;
-    "https://gh-proxy.com/https://raw.githubusercontent.com/hive-a/example/$REV/hive/join.sh") file="$LAB/src/hive/join.sh" ;;
-    "https://gh-proxy.com/$RELEASE/tailscale-$VERSION/"*) file="$LAB/dist/${url##*/}" ;;
-    https://registry.npmmirror.com/*|https://npmmirror.com/mirrors/node/*)
-        [ "$HOME" = "$LAB/queen" ] || { touch "$LAB/unexpected"; exit 2; }
-        file="$LAB/dist/${url##*/}" ;;
-    *) exit 2 ;;
-esac
-if [ -n "$header" ]; then echo "Content-Length: $(stat -f %z "$file")" >"$header"; fi
-cp "$file" "$out"
-MOCK
-chmod +x "$LAB/bin/curl" || exit 1
 # install.sh 只接受以大写 Tailscale 结尾的 App 路径，用 bash 的命令缓存指定替身。
 app="$LAB/Tailscale.app/Contents/MacOS/Tailscale"
 mkdir -p "${app%/*}" && ln -s "$src/tests/e2e/mock" "$app" || exit 1
@@ -154,24 +124,9 @@ enroll() {
     local name=$1 arch=$2 r="$LAB/$1" w="$LAB/$1/home" cmd conf
     mkdir -p "$r/mock" "$r/tmp" "$w/.ssh" "$w/.local/bin" || exit 1
     cp "$LAB/original" "$w/.ssh/authorized_keys" || exit 1
-    for cmd in uname sw_vers id; do
+    for cmd in uname sw_vers id curl sudo; do
         ln -s "$src/tests/e2e/mock" "$r/mock/$cmd" || exit 1
     done
-    ln -s "$LAB/bin/curl" "$r/mock/curl" || exit 1
-    # 工蜂只查本机，模拟 DNS 重名。其他管理员操作仍由原有替身核对。
-    cat >"$r/mock/sudo" <<'MOCK' || exit 1
-#!/bin/bash
-set -u
-r=$HIVE_JOIN_ROOT
-if [[ $* == "-n $r/usr/local/bin/tailscale status --json --peers=false" ]]; then
-    [ -s "$r/joined" ] || { echo '{"BackendState":"NeedsLogin"}'; exit 0; }
-    host=$(cat "$r/joined")
-    printf '{"BackendState":"Running","Self":{"HostName":"%s","DNSName":"%s-1.example.invalid."}}\n' "$host" "$host"
-else
-    exec "$LAB/bin/sudo" "$@"
-fi
-MOCK
-    chmod +x "$r/mock/sudo" || exit 1
     join_worker "$name" "$arch" || { cat "$r/log" >&2; fail "join $name"; }
     ln -s "$r/mock/uname" "$w/.local/bin/uname" &&
         ln -s "$LAB/bin/curl" "$w/.local/bin/curl" || exit 1
@@ -251,9 +206,6 @@ for action in list status; do
     if grep -q 'logged_in' "$LAB/$action.out"; then
         echo "提示：$action 直接显示了内部登录状态" >&2
         grep 'logged_in' "$LAB/$action.out" >&2
-    fi
-    if [ "$action" = status ]; then
-        [ "$(grep -c '^负载  .' "$LAB/status.out")" = 2 ] || fail "负载"
     fi
     passed "$action"
 done

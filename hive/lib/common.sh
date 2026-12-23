@@ -14,7 +14,6 @@ hive_home() { printf '%s\n' "${HIVE_HOME:-$HOME/.hive}"; }
 hive_on_exit() {
     local cleanup
     printf -v cleanup '%q ' "$@" || return 1
-    # 清理命令须在本函数返回前确定，不能延后读取 cleanup。
     # shellcheck disable=SC2064
     trap "$cleanup" EXIT
 }
@@ -58,6 +57,7 @@ hive_stage() (
     # 切换后检查失败。恢复期间如磁盘再次出错，保留暂存区供恢复。
     trap - EXIT
     mv lib "$stage/failed" || exit 1
+    [ ! -d "$stage/old-lib" ] || mv "$stage/old-lib" lib || exit 1
     [ ! -d "$stage/lib" ] || mv "$stage/lib" lib || exit 1
     for file in bin/hive VERSION; do
         if [ -f "$stage/old-${file##*/}" ]; then
@@ -130,7 +130,7 @@ worker_conf() {
 # 工蜂是不是 Windows。刚找到设备时就会记下来，连接时要用。
 worker_is_windows() { grep -Fqx OS=windows "$(hive_home)/workers/$1.conf" 2>/dev/null; }
 
-hive_size() { stat -f %z "$1"; }
+hive_size() { /usr/bin/stat -f %z "$1"; }
 
 # 交给 Orca 的路径。Windows 上要换成 C:\ 开头的写法。
 hive_native_path() { printf '%s\n' "$1"; }
@@ -197,7 +197,7 @@ hive_ssh_stdin() {
     if [ -n "${HIVE_SSH_SHIM:-}" ]; then
         set -- "$HIVE_SSH_SHIM" "$1" "$2"
     else
-        ! worker_is_windows "$1" || set -- "$1" "$(hive_windows_command "$2")" "${3:-}"
+        ! worker_is_windows "$1" || set -- "$1" "$(hive_windows_command "$2")"
         set -- ssh -E "$(hive_home)/connection.log" -T -F "$(hive_home)/ssh_config" -o BatchMode=yes "hive-$1" -- "$2"
     fi
     if [ -n "$deadline" ]; then
@@ -215,7 +215,9 @@ hive_ssh() {
 # 标准输入留给要传的文件，不能拿来传脚本。
 hive_windows_command() {
     local code
-    code=$(printf '%s' "$1" | base64 | tr -d '\r\n')
+    # 有人给 Git 另设过个人文件夹。Codex 和加入时写的文件都在系统的那个里，要和它们一致
+    # shellcheck disable=SC2016 # 到那边再展开
+    code=$(printf 'HOME=$(cygpath "$USERPROFILE")\n%s' "$1" | base64 | tr -d '\r\n')
     # cmd 一行最多 8191 个字符
     (( ${#code} < 7900 )) || die "发给工蜂的命令太长。"
     printf '"%%ProgramFiles%%\\Git\\bin\\bash.exe" -c "source <(echo %s|base64 -d)"' "$code"
@@ -239,13 +241,9 @@ json_get() {
 
 tailscale_cli() {
     local app=/Applications/Tailscale.app/Contents/MacOS/Tailscale
-    if command -v tailscale >/dev/null 2>&1; then
-        command -v tailscale
-    elif [ -x "$app" ]; then
-        printf '%s\n' "$app"
-    else
-        die "找不到 Tailscale，请先安装并登录。"
-    fi
+    command -v tailscale 2>/dev/null && return 0
+    [ -x "$app" ] || die "找不到 Tailscale，请先安装并登录。"
+    printf '%s\n' "$app"
 }
 
 now_iso() { date -u '+%Y-%m-%dT%H:%M:%SZ'; }
