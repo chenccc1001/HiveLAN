@@ -2,7 +2,7 @@
 
 先生成 src/social.svg，再用无头 Chrome 截成 ../social.png。
 这张图常被缩到约 400 宽（微信 / Twitter / Slack 的链接卡片），所以只放三样东西，字都够大：
-左边：字标（和 wordmark 同一个格子 + HiveLAN）+ 一句话（两行）+ 小字 "Mac · Codex · Orca"。
+左边：字标（和 wordmark 同一个格子 + HiveLAN）+ 一句话（两行）+ 小字 "Mac · Windows · Codex · Orca"。
 右边：一台主力笔记本（屏幕里是戴王冠的蜂王），三条蜂蜜色虚线把活派给三个工蜂格子——一眼看懂“一台指挥几台”。
 插画按辅助插图的线稿规范画（laptop / cell / bee 都来自 hive_art），整组放大 SCALE 倍，
 线和蜜蜂的比例与首页插图一样。四周 56 以内不放内容（GitHub 建议主体离边 40 以上）。
@@ -24,7 +24,7 @@ MARGIN = 56                     # 四周安全边距
 TX = 80                         # 文字左边线
 FS_TITLE = 104                  # HiveLAN
 FS_TAG = 60                     # 一句话（缩到 400 宽约 19px）
-FS_SUB = 32                     # Mac · Codex · Orca
+FS_SUB = 32                     # Mac · Windows · Codex · Orca
 
 # ---- 右：插画（局部坐标，笔记本屏幕顶边中点为原点），整组平移到 (AX, AY) 再放大 SCALE ----
 # 上面一台主力笔记本，下面一排三个工蜂格子，蜂蜜色虚线从笔记本往下分到每一格：像一张组织图，“一台指挥几台”。
@@ -66,7 +66,7 @@ def build_svg():
 <text x="{TX}" y="346">一台电脑指挥，</text>
 <text x="{TX}" y="432">几台电脑一起干活</text>
 </g>
-<text x="{TX + 2}" y="{H - MARGIN - 30}" font-family="{FONT}" font-size="{FS_SUB}" font-weight="500" fill="{GREY}" letter-spacing="1">Mac · Codex · Orca</text>'''
+<text x="{TX + 2}" y="{H - MARGIN - 30}" font-family="{FONT}" font-size="{FS_SUB}" font-weight="500" fill="{GREY}" letter-spacing="1">Mac · Windows · Codex · Orca</text>'''
     body = f'<rect width="{W}" height="{H}" fill="#fffbf6"/>{bg}{art()}{left}'
     return svg_doc(W, H, "HiveLAN：一台电脑指挥，几台电脑一起干活",
                    "HiveLAN 社交预览图：左边是字标和一句话“一台电脑指挥，几台电脑一起干活”；右边是一台主力笔记本，"

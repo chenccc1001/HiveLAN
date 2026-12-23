@@ -144,15 +144,15 @@ def build(lang="zh"):
         write("who-for.svg", svg)
 
 
-# ---- 英文版 who-for-en.svg（1200×428）：英文标签和 README_EN 的三条要点一致，太长就分两行，卡片加高 ----
+# ---- 英文版 who-for-en.svg（1200×428）：英文标签太长就分两行，卡片加高 ----
 EN_LINES = [("Computers", "as one team"), ("Put an idle", "one to work"), ("Lighten your", "main one")]
 H_EN, CH_EN = 428, 368
 EN_LBL_Y, EN_PITCH = 326, 36
 DESC_EN = ("Three small cards. First: three honeycomb cells side by side, each with a bee, topped with the Codex, "
-           "Claude and Antigravity icons, labeled “Several Macs, one team”. Second: a dusty laptop with cobwebs "
+           "Claude and Antigravity icons, labeled “Computers as one team”. Second: a dusty laptop with cobwebs "
            "and a sleeping bee; the bee wakes up, the dust clears and honey rises on the screen as it starts working, "
-           "labeled “Put an idle Mac to work”. Third: a calm queen on the main Mac's laptop sends a task bubble "
-           "along a dotted arrow into a worker's cell on another Mac, labeled “Lighten your main Mac”.")
+           "labeled “Put an idle one to work”. Third: a calm queen on the main laptop sends a task bubble "
+           "along a dotted arrow into a worker's cell on another computer, labeled “Lighten your main one”.")
 
 
 # ---- 手机版 who-for-mobile.svg（600 宽）：三张卡竖着排，每张左边插画、右边两行标签 ----

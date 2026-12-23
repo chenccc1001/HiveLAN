@@ -1,0 +1,41 @@
+name: 卡住了 · I'm stuck
+description: 说说停在哪一步。Tell us where it stopped.
+title: "卡住了："
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **这一页谁都能看到。** 文字和截图里都要先遮住：密码、钥匙、整行邀请、验证码、电脑地址（`100.` 开头的数字，或中间带 @ 的一串）、账号名、邮箱。
+
+        **Anyone can read this page.** In text and in screenshots, first hide passwords, keys, the invitation line, codes, computer addresses (numbers starting with `100.`, or anything with an @), account names and email addresses.
+  - type: dropdown
+    id: computers
+    attributes:
+      label: 两台电脑是什么系统？ · What do the two computers run?
+      options:
+        - 主力 Mac，另一台 Mac · Main Mac, other Mac
+        - 主力 Mac，另一台 Windows · Main Mac, other Windows
+        - 主力 Windows，另一台 Mac · Main Windows, other Mac
+        - 主力 Windows，另一台 Windows · Main Windows, other Windows
+    validations:
+      required: true
+  - type: dropdown
+    id: step
+    attributes:
+      label: 走到哪一步？ · Which step are you on?
+      options:
+        - 出发前检查 · Before you start
+        - 1. 主力电脑发一句话 · Send a message on your main computer
+        - 2. 另一台粘贴一行 · Paste one line on the other computer
+        - 3. 看第一次派活 · Watch the first task start
+        - 以后派活 · Everyday tasks
+    validations:
+      required: true
+  - type: textarea
+    id: screen
+    attributes:
+      label: 停在哪台电脑？屏幕上最后一句话是什么？ · Which computer is stuck, and what does its screen say last?
+      description: 也可以拖一张截图进来。You can drag in a screenshot instead.
+      placeholder: 比如：另一台电脑，「正在下载 Git，可能要几分钟……」 · e.g. the other computer, “Paste Blocked”
+    validations:
+      required: true

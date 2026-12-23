@@ -191,14 +191,14 @@ def build(lang="zh"):
     write("start-steps.svg", svg)
 
 
-# ---- 英文版 start-steps-en.svg（1200×424）：步骤名和 README_EN 的三个步骤标题一致，太长分两行 ----
+# ---- 英文版 start-steps-en.svg（1200×424）：步骤名是 README_EN 三个步骤标题的短写，太长分两行 ----
 EN_LABELS = [("Send a message", "on the main one"), ("Paste one line", "on the other one"),
              ("Watch the first", "task start")]
 H_EN, EN_LY = 424, 362
-DESC_EN = ("Three laptops light up in turn. Step 1, “Send a message on your main Mac”: on the main Mac (a queen "
+DESC_EN = ("Three laptops light up in turn. Step 1, “Send a message on the main one”: on the main computer (a queen "
            "perched on the screen corner), the chat window sends “Install HiveLAN”. Step 2, “Paste one line on the "
-           "other Mac”: on the other Mac (a worker bee perched on the corner), one command is pasted into Terminal "
-           "and a checkmark appears. Step 3, “Watch the first task start”: back on the main Mac, in Orca's main-蜂王 "
+           "other one”: on the other computer (a worker bee perched on the corner), one command is pasted into its "
+           "terminal and a checkmark appears. Step 3, “Watch the first task start”: back on the main computer, in Orca's main-蜂王 "
            "window, a Codex bubble flies from the task message into the worker's cell and the honey rises.")
 
 

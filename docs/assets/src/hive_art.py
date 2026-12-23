@@ -234,8 +234,8 @@ def screen_box(cx, top, w=184, h=120):
 
 
 def laptop(cx, top, w=184, h=120, inner="", screen=CREAM, clip_id=None):
-    """统一的线稿笔记本（屏幕 w×h，比例约 1.53）。HiveLAN 里"一台 Mac"都画成它：
-    主力电脑在旁边放蜂王，另一台 Mac 放工蜂。inner 画在屏幕里（坐标仍是画布坐标）。
+    """统一的线稿笔记本（屏幕 w×h，比例约 1.53）。HiveLAN 里"一台电脑"都画成它：
+    主力电脑在旁边放蜂王，另一台电脑放工蜂。inner 画在屏幕里（坐标仍是画布坐标）。
     clip_id 给定时，会生成一个与屏幕内框同形的 clipPath，方便屏幕里的内容裁剪。
     返回 (svg, 屏幕内框 (x, y, w, h))。
     """

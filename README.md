@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hive-story-dark.svg?v=7" />
-    <img src="docs/assets/hive-story.svg?v=7" width="100%" alt="每个蜂巢格代表一台 Mac。蜂王把任务分给各台 Mac 上的工蜂，蜂蜜越多，电脑越忙。" />
+    <img src="docs/assets/hive-story.svg?v=7" width="100%" alt="每个蜂巢格代表一台电脑。蜂王把任务分给各台电脑上的工蜂，蜂蜜越多，电脑越忙。" />
   </picture><br />
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/wordmark-dark.svg?v=2" />
@@ -22,7 +22,7 @@
   <a href="https://github.com/chenccc1001/HiveLAN/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/v/release/chenccc1001/HiveLAN?filter=hive-*&label=%E5%86%85%E6%B5%8B&labelColor=3a4158&color=eda94a&style=flat-square" /><img alt="内测版本" src="https://img.shields.io/github/v/release/chenccc1001/HiveLAN?filter=hive-*&label=%E5%86%85%E6%B5%8B&labelColor=1d2233&color=eda94a&style=flat-square" /></picture></a>
   <picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/%E7%B3%BB%E7%BB%9F-macOS%20%7C%20Windows-f3e6cc?labelColor=3a4158&style=flat-square" /><img alt="系统：macOS 和 Windows" src="https://img.shields.io/badge/%E7%B3%BB%E7%BB%9F-macOS%20%7C%20Windows-f3e6cc?labelColor=1d2233&style=flat-square" /></picture>
   <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF-MIT-f3e6cc?labelColor=3a4158&style=flat-square" /><img alt="MIT 许可" src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF-MIT-f3e6cc?labelColor=1d2233&style=flat-square" /></picture></a>
-  &nbsp;<sup><a href="README_EN.md">English</a></sup>
+  <a href="README_EN.md"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/Read_in-English-eda94a?labelColor=3a4158&style=flat-square" /><img alt="Read in English" src="https://img.shields.io/badge/Read_in-English-eda94a?labelColor=1d2233&style=flat-square" /></picture></a>
 </p>
 
 <br>
@@ -43,8 +43,9 @@
 - 让闲置的旧电脑跑一遍测试，只报回没通过的项目。
 - 大文件直接在另一台处理，不用搬回主力电脑。
 - Mac 和 Windows 混着用也行，谁当主力电脑都可以。
+- HiveLAN 和 Orca 免费开源，Tailscale 个人免费，Codex 用你自己的 ChatGPT 账号。
 
-主力电脑上的 Codex 是**蜂王**，负责派活、核对结果。其他电脑上的 Codex 是**工蜂**，做完就报回来。
+Codex 是 OpenAI 的 AI 助手，能直接在电脑上读文件、改文件、跑程序。主力电脑上的那个是**蜂王**，负责派活、核对结果。其他电脑上的是**工蜂**，做完就报回来。
 
 https://github.com/user-attachments/assets/7329d40d-ef99-45eb-9590-93d2e2ba5b53
 
@@ -68,13 +69,15 @@ https://github.com/user-attachments/assets/7329d40d-ef99-45eb-9590-93d2e2ba5b53
 
 **出发前检查：**
 
+- [ ] 两台都联网。Mac 要 macOS 13.5 或更新版本，Windows 要 Windows 11 或 Windows 10（1809 以上）。是笔记本的话，插上电源、别合盖子。
 - [ ] 主力电脑装好 Tailscale（[Mac 版](https://tailscale.com/download/mac) · [Windows 版](https://tailscale.com/download/windows)），登录并连接。它让两台电脑隔着路由器也能互相找到，个人免费；另一台不用自己装。
 - [ ] 主力电脑装好 Orca。它是免费开源的桌面应用，一个窗口能开好几个 AI 对话。
   - Mac：下载 [Apple 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg)或 [Intel 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg)（芯片看苹果菜单 →「关于本机」），打开下载的文件，把 Orca 拖进「应用程序」再打开。
-  - Windows：下载[安装程序](https://github.com/stablyai/orca/releases/latest/download/orca-windows-setup.exe)，双击安装，再从「开始」菜单打开。
-- [ ] 第一次打开 Orca，选「聊天界面」，默认智能体选 Codex，其他几页点「继续」。接着点「安装 Codex」，装好后点「登录」，在打开的网页里用 ChatGPT 账号登录。显示「无法安装 Codex」的话，见[详细步骤](hive/README.md#主力电脑发一句话)。
+  - Windows：下载[安装程序](https://github.com/stablyai/orca/releases/latest/download/orca-windows-setup.exe)，双击它，等几分钟，装好后 Orca 会自己打开。
+  - 下载太慢或打不开，换官网的地址，文件一样：[Apple 芯片版](https://downloads.orca.dev/latest/orca-macos-arm64.dmg) · [Intel 芯片版](https://downloads.orca.dev/latest/orca-macos-x64.dmg) · [Windows 版](https://downloads.orca.dev/latest/orca-windows-setup.exe)。
+- [ ] 第一次打开 Orca，选「聊天界面」，默认智能体选 Codex，其他几页点「继续」。接着点「安装 Codex」，装好后点「登录」，在打开的网页里用 ChatGPT 账号登录（Windows 上没看到网页，就点任务栏上变红的浏览器图标）。显示「无法安装 Codex」的话，见[详细步骤](hive/README.md#主力电脑发一句话)。
 - [ ] 回到 Orca，点顶部的「Codex Chat」标签，对 Codex 说「你好」，能收到回复。
-- [ ] 两台都联网。Mac 要 macOS 13.5 或更新版本，Windows 要 Windows 11 或 Windows 10（1809 以后）。是笔记本的话，插上电源、别合盖子。另一台用管理员账号登录，浏览器能打开 chatgpt.com。
+- [ ] 另一台用管理员账号登录，浏览器能打开 chatgpt.com。是 Mac 的话，账号要有开机密码，没设过就先到「系统设置 → 用户与群组」设一个。
 - [ ] 另一台要是靠代理软件上网，打开那个软件的「TUN」模式（也叫「虚拟网卡」或「增强模式」）。只开「系统代理」的话，网页能打开，工蜂的 Codex 却连不上。
 
 > [!IMPORTANT]
@@ -88,36 +91,28 @@ https://github.com/user-attachments/assets/7329d40d-ef99-45eb-9590-93d2e2ba5b53
 帮我安装 HiveLAN，接入一台电脑，再带我练习一次：https://github.com/chenccc1001/HiveLAN
 ```
 
-中途如果请你批准，点允许就行。弹出邀请窗口后，点「复制邀请」，再去另一台电脑；两台都是 Mac，又登录同一个 Apple ID 时，那边能直接粘贴。邀请一小时内有效、只能用一次，只给你自己的另一台电脑用。
+第一次会先要一把「管理钥匙」。打开 [Tailscale 钥匙页](https://login.tailscale.com/admin/settings/keys)，找到「API access tokens」，点「Generate access token」，其他选项保持默认。复制生成的钥匙，到主力电脑的弹窗里点一下框，再粘贴，别发到聊天里。
+
+接着它会问另一台是 Mac 还是 Windows，照实回答。中途要是请你批准，点允许就行。
+
+弹出邀请窗口后，点「复制邀请」，再去另一台电脑。两台都是 Mac，又登录同一个 Apple 账户（Apple ID）时，两分钟内到那边能直接粘贴；不是的话，见下一步的「粘贴不出来」。邀请一小时内有效、只能用一次，只给你自己的另一台电脑用。
 
 **看到「复制邀请」弹窗就对了。**
 
-<details>
-<summary>对话说需要一把「管理钥匙」</summary>
-
-主力电脑还没有可用的钥匙时才会出现。打开 [Tailscale 钥匙页](https://login.tailscale.com/admin/settings/keys)，找到「API access tokens」，点「Generate access token」，其他选项保持默认。复制钥匙，只粘进主力电脑的弹窗，别发到聊天里。
-
-</details>
-
 ### 2. 另一台粘贴一行
 
-**另一台是 Mac：** 按 <kbd>⌘</kbd> + <kbd>空格</kbd>，搜「终端」并打开。按 <kbd>⌘</kbd> + <kbd>V</kbd> 粘贴整行邀请，再按 <kbd>回车</kbd>。按提示输入这台 Mac 的开机密码，输入时屏幕上什么都不显示，这是正常的，输完按 <kbd>回车</kbd>。
+**另一台是 Mac：** 按 <kbd>⌘</kbd> + <kbd>空格</kbd>，搜「终端」并打开。按 <kbd>⌘</kbd> + <kbd>V</kbd> 粘贴整行邀请，弹出「已阻止粘贴」就点「仍然粘贴」，再按 <kbd>回车</kbd>。按提示输入这台 Mac 的开机密码，输入时屏幕上什么都不显示，这是正常的，输完按 <kbd>回车</kbd>。
 
-**另一台是 Windows：** 点「开始」，搜 `PowerShell`，打开「Windows PowerShell」。按 <kbd>Ctrl</kbd> + <kbd>V</kbd> 粘贴整行邀请，再按 <kbd>回车</kbd>。问「你要允许此应用对你的设备进行更改吗？」时点「是」。会多开一个窗口，两个都别关。
+**另一台是 Windows：** 点「开始」，搜 `PowerShell`，打开「Windows PowerShell」。按 <kbd>Ctrl</kbd> + <kbd>V</kbd> 粘贴整行邀请，再按 <kbd>回车</kbd>。问「你要允许此应用对你的设备进行更改吗？」时点「是」，别直接按回车，默认是「否」。会多开一个窗口，下载约 250 MB，网慢时要十几分钟，两个都别关。
 
 **显示「准备好了」就对了，回主力电脑看进度。**
 
 <details>
 <summary>粘贴不出来</summary>
 
-两台里有 Windows，或两台 Mac 没登录同一个 Apple ID 时，都会这样。主力电脑的对话里会单独列出整行邀请。把这一整行私下传到这台电脑，比如存成纯文本文件，用 U 盘传过去，两台 Mac 也可以用「隔空投送」（这几种传法尚未实测）。别发到群里或公开的地方。传过来后复制整行再粘贴。
+两台都是 Mac，又登录同一个 Apple 账户的话，复制的内容大约只留两分钟。先在这台打开「终端」，再回主力电脑对 Codex 说「再复制一次邀请」，点「复制邀请」，马上过来粘贴。
 
-</details>
-
-<details>
-<summary>Mac 的终端让你打开「远程登录」</summary>
-
-打开「系统设置 → 通用 → 共享」，打开「远程登录」，点旁边的 ⓘ，确认允许当前账号登录。再回到刚才的终端，按 <kbd>回车</kbd>。
+其他情况本来就不能互相粘贴。主力电脑的对话里会单独列出整行邀请，没有就对 Codex 说「两台电脑不能互相粘贴」。把这一整行私下传到这台电脑，比如存成文本文件，用 U 盘传过去（Mac 的「文本编辑」要先点「格式 → 制作纯文本」），两台 Mac 也可以用「隔空投送」。这几种传法尚未实测。别发到群里或公开的地方。传过来后复制整行再粘贴，中间不能断成几行。
 
 </details>
 
@@ -125,7 +120,9 @@ https://github.com/user-attachments/assets/7329d40d-ef99-45eb-9590-93d2e2ba5b53
 
 ### 3. 看第一次派活
 
-回到主力电脑。第一次接入时，Codex 会请你在系统设置里打开一项权限，打开后回来说「好了」。接着它会打开新对话「main-蜂王」，自动派一次练习：工蜂只看一眼练习文件夹，报回里面的文件名。
+回到主力电脑。对话说「我先暂停等候」的话，等另一台显示「准备好了」，再回来说「继续」。第一次接入一般会弹出「登录工蜂 Codex」。主力电脑是 Mac 的话，还会请你打开一项权限，是 Windows 就没有这一步。都照下面的折叠做。
+
+接着 Codex 会打开新对话「main-蜂王」，自动派一次练习：工蜂只看一眼练习文件夹，报回里面的文件名。
 
 **看到「第一次派活成功」就对了。**
 
@@ -134,13 +131,13 @@ https://github.com/user-attachments/assets/7329d40d-ef99-45eb-9590-93d2e2ba5b53
 
 另一台还没登录 Codex 时才会出现。
 
-1. 打开 [ChatGPT 安全设置](https://chatgpt.com/settings/security)，在「应用安全」里打开「设备代码登录」。已打开就跳过。
-2. 在弹窗点「获取验证码」，再点「复制并打开授权页」。在网页里粘贴验证码，只确认自己发起的登录。
+1. 打开 [ChatGPT 安全设置](https://chatgpt.com/settings/security)，在「应用安全」里打开名字带「设备代码登录」的开关。已打开就跳过。
+2. 在弹窗点「获取验证码」，再点「复制并打开授权页」。在网页里粘贴验证码（Mac 按 <kbd>⌘</kbd> + <kbd>V</kbd>，Windows 按 <kbd>Ctrl</kbd> + <kbd>V</kbd>），只确认自己发起的登录。
 
 </details>
 
 <details>
-<summary>Codex 请你给 Orca Computer Use 打开权限</summary>
+<summary>Codex 请你给 Orca Computer Use 打开权限（只有 Mac）</summary>
 
 Codex 要替你在 Orca 里填好工蜂的连接资料，为此需要一项系统权限。「系统设置」会自己打开「辅助功能」那一页，把「Orca Computer Use」右边的开关打开，不是上面那个「Orca」。要密码就输这台 Mac 的开机密码，旁边的英文小窗口不用管。开好后回到聊天，说「好了」。
 
@@ -169,19 +166,19 @@ Codex 要替你在 Orca 里填好工蜂的连接资料，为此需要一项系�
   <sub>示意动画。真实对话在 Orca 的「main-蜂王」窗口里。</sub>
 </p>
 
-**项目文件不会自动同步。** 要跑测试或检查说明书，先在工蜂那台电脑上准备好项目文件和工具。工蜂是 Mac 的话，文件别放在「桌面」「文稿」「下载」里，工蜂可能看不到。在「访达」菜单「前往 → 个人」里新建一个文件夹来放，最稳。
-
-**另一台电脑睡着了就派不了活。** 刚接入的两小时里，它不会自己睡着，之后照它原来的设置。想随时能派活，Mac 就在「系统设置 → 能耗」（笔记本在「电池 → 选项…」）里打开「显示器关闭时，防止自动进入睡眠」，屏幕照样会关；Windows 就在「设置 → 系统 → 电源」里，把插电时的睡眠改成「从不」。
-
-在「main-蜂王」里这样说就行（第一台工蜂叫 a，第二台叫 b）：
-
-- 「请工蜂 a 分两路同时做：一路告诉我练习文件夹叫什么，一路数数里面有几个文件。」<br>→ 工蜂 a 上同时开两个 Codex，各做一件。蜂王核对两份结果，再一起告诉你。
+在「main-蜂王」里这样说就行（第一台工蜂叫 a，第二台叫 b。不点名也行，蜂王会自己安排）：
 
 - 「让工蜂 a 跑一遍项目的测试，只告诉我哪些没通过。」<br>→ 测试在工蜂 a 那台电脑上跑。蜂王只把没通过的项目转告你。
 
-- 「请工蜂 a 分两路检查说明书：一路找错别字，一路找读不懂的地方。」<br>→ 两路同时看同一份说明书。蜂王把两份意见合在一起给你。
+- 「请工蜂 a 分两路检查我桌面上的说明书：一路找错别字，一路找读不懂的地方。」<br>→ 蜂王先送一份过去，两路同时看，再把两份意见合在一起给你。
+
+- 刚接好先试这句：「请工蜂 a 分两路同时做：一路告诉我练习文件夹叫什么，一路数数里面有几个文件。」<br>→ 工蜂 a 上同时开两个 Codex，各做一件。蜂王核对两份结果，再一起告诉你。
 
 也可以指定模型和思考强度，比如「请工蜂 a 用〈模型名〉，思考强度高一点」。想再加一台，就说「再接入一台电脑」。
+
+**两台电脑的文件不会自动同步。** 文件在主力电脑上，就告诉蜂王放在哪，它会送一份给工蜂，做好的再取回主力电脑的桌面。文件本来就在工蜂那台上的话，是 Mac 就别放在「桌面」「文稿」「下载」里，工蜂可能看不到。在「访达」菜单「前往 → 个人」里新建一个文件夹来放，最稳。跑测试要用的工具，得先在工蜂那台装好。
+
+**另一台电脑睡着了就派不了活。** 刚接入的两小时里，它不会自己睡着，之后照它原来的设置。想随时能派活，Mac 就在「系统设置 → 能耗」（笔记本在「电池 → 选项…」）里打开「显示器关闭时，防止自动进入睡眠」，屏幕照样会关；Windows 11 在「设置 → 系统 → 电源」（笔记本叫「电源和电池」），Windows 10 在「设置 → 系统 → 电源和睡眠」，把插电时的睡眠改成「从不」。
 
 <br>
 
@@ -197,14 +194,21 @@ Codex 要替你在 Orca 里填好工蜂的连接资料，为此需要一项系�
 <details>
 <summary><b>卡住了怎么办？</b></summary>
 
-回主力电脑，告诉 Codex 在哪台电脑、哪一步停住了。比如「我在另一台电脑，是 Windows，粘贴以后卡在下载。」[反馈问题](https://github.com/chenccc1001/HiveLAN/issues)前请遮住密码、钥匙、邀请、验证码和个人信息。
+回主力电脑，告诉 Codex 在哪台电脑、哪一步停住了。比如「我在另一台电脑，是 Windows，粘贴以后卡在下载。」还是不行，就[填一张表告诉我们](https://github.com/chenccc1001/HiveLAN/issues/new?template=stuck.yml)，要先登录 GitHub。表格谁都能看到，先遮住密码、钥匙、邀请、验证码和个人信息。
 
 </details>
 
 <details>
 <summary><b>找不到「main-蜂王」了怎么办？</b></summary>
 
-标签关掉了也没关系。Orca 左边的「项目」里有两行「蜂群练习」，点下面那一行，会打开一个新的 Codex 聊天。直接说想让工蜂做什么，它会接着派活。
+标签关掉了也没关系。Orca 左边的「项目」里有两行「蜂群练习」，点下面那一行，会打开一个新的 Codex 聊天。直接说想让工蜂做什么，它会接着派活。以前派出去的，问它「做到哪了」就行。
+
+</details>
+
+<details>
+<summary><b>怎么更新？</b></summary>
+
+让工蜂那几台开着、连上网，在主力电脑上对 Codex 说「帮我更新 HiveLAN 和已接好的工蜂：<https://github.com/chenccc1001/HiveLAN>」。已接好的不用重新接。换主力电脑和卸载，见[详细步骤](hive/README.md#更新换电脑和卸载)。
 
 </details>
 
@@ -226,6 +230,6 @@ Codex 要替你在 Orca 里填好工蜂的连接资料，为此需要一项系�
   </picture>
 </p>
 
-<p align="center"><a href="#开始">回到开始</a> · <a href="hive/README.md">详细步骤</a> · <a href="docs/00-设计-v3.md">设计说明</a> · <a href="https://github.com/chenccc1001/HiveLAN/issues">反馈问题</a></p>
+<p align="center"><a href="#开始">回到开始</a> · <a href="hive/README.md">详细步骤</a> · <a href="docs/00-设计-v3.md">设计说明</a> · <a href="https://github.com/chenccc1001/HiveLAN/issues/new?template=stuck.yml">反馈问题</a></p>
 
 <p align="center"><sub>HiveLAN 是独立开源项目，与所提产品无官方关联。图标归各自权利人所有。以 <a href="LICENSE">MIT 许可</a>发布。</sub></p>

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="600" height="752" viewBox="0 0 600 752" role="img" aria-labelledby="title desc">
 <title id="title">Who HiveLAN is for</title>
-<desc id="desc">Three stacked cards. First: three honeycomb cells side by side, each with a bee, topped with the Codex, Claude and Antigravity icons, labeled “Several Macs, one team”. Second: a dusty laptop with cobwebs and a sleeping bee; the bee wakes up, the dust clears and honey rises on the screen as it starts working, labeled “Put an idle Mac to work”. Third: a calm queen on the main Mac's laptop sends a task bubble along a dotted arrow into a worker's cell on another Mac, labeled “Lighten your main Mac”.</desc>
+<desc id="desc">Three stacked cards. First: three honeycomb cells side by side, each with a bee, topped with the Codex, Claude and Antigravity icons, labeled “Computers as one team”. Second: a dusty laptop with cobwebs and a sleeping bee; the bee wakes up, the dust clears and honey rises on the screen as it starts working, labeled “Put an idle one to work”. Third: a calm queen on the main laptop sends a task bubble along a dotted arrow into a worker's cell on another computer, labeled “Lighten your main one”.</desc>
 <defs>
 <path id="hl-wings" fill="#fffbf6" stroke="#1d2233" fill-opacity=".93" d="M26 22C34 2 17 2 20 13L24 22Z M25 22C15 1 1 13 12 20Q17 23 25 22Z"/>
 <path id="hl-flight" fill="#fffbf6" stroke="#1d2233" fill-opacity=".93" d="M26 22C35 2 20 0 21 11L24 22Z M25 22C21 -5 3 5 13 16Q17 20 25 22Z"/>
