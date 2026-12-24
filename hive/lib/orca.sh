@@ -274,7 +274,7 @@ cmd_practice() (
 
 # 移除工蜂前，先让 Orca 从那台电脑退出，再删掉它那一行。那台电脑不在了，就只在这边忘掉它。
 _orca_drop() (
-    local name=$1 stop=${2:-stop} home q tmp handles count i H L S E
+    local name=$1 stop=${2:-stop} home tmp handles count i H L S E
     home=$(hive_home)
     tmp=$(mktemp -d "$home/drop.XXXXXXXX") || return 1
     hive_on_exit rm -rf "$tmp"
@@ -292,6 +292,5 @@ _orca_drop() (
         _orca host rm --host "ssh:$H" --json >/dev/null || return 1
         [ "$L" = "工蜂 $name" ] || _orca_retire "$name" || return 1
     fi
-    IFS= read -r q 2>/dev/null <"$home/practice-path" && rm -f "$q/.hive-orca-$name.txt"
     return 0
 )

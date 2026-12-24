@@ -321,6 +321,12 @@ printf '%s\n' 'terminal｜list｜--environment｜e1｜--json｜' 'terminal｜clo
 [ "$(cat "$HIVE_HOME/retired")" = a ] && [ ! -e "$Q/.hive-orca-a.txt" ] && [ -e "$Q/.hive-orca-b.txt" ] && [ ! -e "$HOME/a/.hive" ] || fail "移除后的记录"
 printf ',{"kind":"ssh","name":"hive-b","id":"h1"}' >state/rows; rm state/calls
 DROP=1 hive remove b --force >out 2>err && contains state/calls 'environment｜forget｜--environment｜e1｜--yes｜' && absent state/calls terminal && contains state/calls 'host｜rm｜' || fail "那台电脑不在了，没能只在这边忘掉"
+# Orca 没开时强制移除也必须收回派活记录，否则蜂王仍能从旧记录找到它。
+cp record "$Q/.hive-orca-a.txt"
+printf 'HOST=hive-a\nUSER=worker-a\nOS=darwin\n' >"$HIVE_HOME/workers/a.conf"
+touch state/dead
+hive remove a --force >out 2>err && contains err '没能删掉' && [ ! -f "$Q/.hive-orca-a.txt" ] ||
+    fail "强制移除后留下派活记录"
 echo "通过：移除时先退出 Orca，离线就停，那台不在了只在这边忘掉"
 
 grep -Fq '.hive-orca-a.txt' "$root/MAIN.md" && grep -Fq 'orcadDeployment.sshTargetId' "$root/MAIN.md" || fail "教程未核对记录"

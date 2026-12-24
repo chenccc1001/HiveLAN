@@ -733,7 +733,7 @@ cmd_status() {
 }
 
 cmd_remove() {
-    local home name force=no HOST USER OS ARCH ADDED
+    local home q name force=no HOST USER OS ARCH ADDED
     if [ "${1:-}" = --force ]; then force=yes; shift; fi
     name=${1:-}
     if [ "$#" -eq 2 ] && [ "$2" = --force ]; then
@@ -752,6 +752,9 @@ cmd_remove() {
         hive_ssh "$name" true && { _orca_drop "$name" || die "Orca 没能从工蜂 $name 退出。请看看主力电脑上的 Orca 开着没有，再告诉我‘重试’。"; } &&
             _enroll_keys "$name" remove ||
             die "工蜂 $name" '离线或清理失败。本机记录已保留，如需只删本机记录，请告诉我“只在主力电脑移除' "$name"'”。'
+    fi
+    if IFS= read -r q 2>/dev/null <"$home/practice-path" && hive_absolute "$q"; then
+        rm -f "$q/.hive-orca-$name.txt" || die "没能删除工蜂 $name 的练习记录。"
     fi
     rm -f "$home/workers/$name.conf" || die "删除本机工蜂记录失败。"
     # 那台电脑重装过远程登录的话，旧指纹会让它再也接不上
