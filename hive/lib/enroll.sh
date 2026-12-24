@@ -162,7 +162,6 @@ cmd_invite() (
     fi
     say '邀请从首次生成起一小时内有效，只能用一次，请勿转发。'
     line=$(_enroll_invite_text "$line")
-    say "$line"
     local title copy save file choice=''
     copy=$(hive_text 复制邀请 'Copy invitation')
     save=$(hive_text 存成文件 'Save as a file')
@@ -178,9 +177,13 @@ cmd_invite() (
     title=$(hive_text "工蜂 $1 的邀请" "Invitation for worker computer $1")
     # 只有两台 Mac 之间才可能互相粘贴
     if [ "$system" = windows ] || hive_on_windows; then
+        say "邀请窗口只能选‘${save}’。"
+        say "$line"
         hive_dialog "$title" "$save" "$text"
         [ "$?" != 0 ] || choice=save
     else
+        say "邀请窗口可以选‘${save}’或‘${copy}’。"
+        say "$line"
         hive_dialog "$title" "$copy" "$(hive_text '两台 Mac 登录的是同一个 Apple 账户：先去另一台打开“终端”（按 ⌘ 空格搜），再回来点“复制邀请”，两分钟内过去按 ⌘V 粘贴，按回车。' \
             'Both Macs use the same Apple Account: open Terminal on the other Mac first (press Command-Space to search). Then come back, click Copy invitation, and within two minutes press Command-V over there, then Return.')"$'\n\n'"$(hive_text '不是同一个账户，或者粘贴不出来：' 'Different accounts, or nothing pastes: ')$text" "$save"
         case $? in 0) choice=copy ;; 3) choice=save ;; esac
