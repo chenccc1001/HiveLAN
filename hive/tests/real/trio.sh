@@ -103,6 +103,8 @@ cmp -s "$out/record-a" "$Q/.hive-orca-a.txt" || fail "重接 b 覆盖了 a 的�
 [ "$(main_ids)" = "$sid" ] || fail "重接 b 后没有继续用原 main-蜂王"
 check_orca_rows 'hive-a hive-b-2' || fail "Orca 两份列表没有分别显示 a 和 b"
 echo "Orca 两份列表各有一行 a、一行 b，练习记录和卡名也分别对上"
+# 照程序说的回到聊天
+press_soon 返回应用
 hive list | tr -d '\r' >"$out/list"
 cat "$out/list"
 for bee in a b; do
