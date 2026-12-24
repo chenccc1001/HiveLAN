@@ -65,42 +65,32 @@ worker_codex_status() (
     fi
 )
 
-_codex_device_info() {
-    LC_ALL=C awk '
-        { gsub(/\033\[[0-9;]*m|\r/, "") }
-        NF == 1 && $1 == "https://auth.openai.com/codex/device" { url=$1 }
-        NF == 1 && url && $1 ~ /^[A-Z0-9]{4,5}-[A-Z0-9]{4,5}$/ {
-            print url, $1
-            exit
-        }
-    ' "$1"
-}
-
-# 等本人在网页上确认，最多 15 分钟。
+# 等本人在主力电脑的网页上登录，最多 10 分钟。open 没了就停。
 _codex_login_wait() (
     trap '' HUP
     umask 077
-    local dir info pid started=$SECONDS
+    local dir url pid started=$SECONDS
     dir="$(hive_home)/login"
-    codex login --device-auth >"$dir/output" 2>&1 &
+    # 走 Codex 给其他软件留的接口：只给出登录网址，不在工蜂上打开浏览器，也不用抄验证码。
+    {
+        printf '%s\n' '{"id":1,"method":"initialize","params":{"clientInfo":{"name":"hivelan","title":"HiveLAN","version":"1"}}}' \
+            '{"method":"initialized"}' '{"id":2,"method":"account/login/start","params":{"type":"chatgpt"}}'
+        while [ -e "$dir/open" ]; do sleep 1; done
+    } | codex app-server >"$dir/output" 2>&1 &
     pid=$!
-    while kill -0 "$pid" 2>/dev/null; do
-        # 首次回包可能丢失。只保留本轮核实过的两项，结束即删除。
-        if [ -s "$dir/output" ]; then
-            info=$(_codex_device_info "$dir/output") || info=
-            if [ -n "$info" ]; then
-                printf '%s\n' "$info" >"$dir/code.tmp" && mv "$dir/code.tmp" "$dir/code" && rm "$dir/output"
-            fi
+    while kill -0 "$pid" 2>/dev/null && [ -e "$dir/open" ] && (( SECONDS - started < 600 )); do
+        if [ ! -e "$dir/url" ]; then
+            url=$(sed -n 's/.*"authUrl":"\([^"]*\)".*/\1/p' "$dir/output")
+            [ -z "$url" ] || { printf '%s\n' "$url" >"$dir/url.tmp" && mv "$dir/url.tmp" "$dir/url"; }
         fi
-        if (( SECONDS - started >= 900 )) ||
-            { (( SECONDS - started >= 30 )) && [ -e "$dir/output" ]; }; then
-            kill "$pid" 2>/dev/null
-            break
-        fi
+        # 浏览器收到登录结果以后，它才报完成
+        ! grep -q '"method":"account/login/completed"' "$dir/output" || break
         sleep 1
     done
+    rm -f "$dir/open"
+    kill "$pid" 2>/dev/null
     wait "$pid" || :
-    rm -f "$dir/output" "$dir/code" "$dir/code.tmp"
+    rm -f "$dir/output" "$dir/url" "$dir/url.tmp"
 )
 
 # Windows 上由系统另外启动，接过前台留下的锁。
@@ -113,27 +103,27 @@ worker_codex_login_wait() {
     _codex_login_wait </dev/null >/dev/null 2>&1
 }
 
+# 每次都换一张新网页。上次没登录完的先停下。
 worker_codex_login_start() (
     umask 077
-    local dir started monitor
+    local dir started=$SECONDS monitor
     dir="$(hive_home)/login"
     mkdir -p "$dir" && chmod 700 "$dir" || die "无法创建工蜂的登录目录。"
-    hive_lock "$dir/lock.d" || {
-        [ -d "$dir/lock.d" ] || die "无法打开登录锁。"
-        if [ -s "$dir/code" ]; then cat "$dir/code"; else echo busy; fi
-        return 0
-    }
+    rm -f "$dir/open"
+    until hive_lock "$dir/lock.d"; do
+        (( SECONDS - started < 10 )) || { echo busy; return 0; }
+        sleep 0.2
+    done
     hive_on_exit hive_unlock "$dir/lock.d"
     PATH="$(worker_codex_path):$PATH"
     command -v codex >/dev/null 2>&1 || die "请先安装 Codex。"
-    rm -f "$dir/code" || return 1
     case $(worker_codex_status) in
         logged_in) echo logged_in; return 0 ;;
         not_logged_in) : ;;
         *) echo unknown; return 0 ;;
     esac
-    : >"$dir/output" || die "无法写入登录信息。"
-    # 断开 SSH 后继续等待授权。只向蜂王返回校验过的网址和验证码。
+    rm -f "$dir/url" && : >"$dir/output" && : >"$dir/open" || die "无法写入登录信息。"
+    # 断开 SSH 后继续等本人登录
     if hive_on_windows; then
         # 另外启动的程序接手这把锁，再把自己的编号写进去
         hive_detach "exec \"\$HOME/.hive/bin/hive\" _worker codex-login-wait $$" || die "没能开始登录，请重试。"
@@ -148,28 +138,31 @@ worker_codex_login_start() (
     started=$SECONDS
     trap - EXIT
     while (( SECONDS - started < 30 )); do
-        if [ -s "$dir/code" ]; then cat "$dir/code"; return; fi
+        if [ -s "$dir/url" ]; then cat "$dir/url"; return; fi
         kill -0 "$monitor" 2>/dev/null || break
         sleep 0.2
     done
-    die "没拿到有效的 OpenAI 登录网址和验证码，请检查工蜂网络和设备码登录设置。"
+    rm -f "$dir/open"
+    die "Codex 没给出登录网址。"
 )
 
 worker_codex_login_poll() (
-    local dir
+    local dir ended=failed
     dir="$(hive_home)/login"
+    # 先看登录进程还在不在，再查结果。反过来的话，刚好在中间登录成功会被说成失败。
     if [ -d "$dir" ]; then
-        hive_lock "$dir/lock.d" || {
+        if hive_lock "$dir/lock.d"; then
+            hive_on_exit hive_unlock "$dir/lock.d"
+        else
             [ -d "$dir/lock.d" ] || die "无法检查登录进度。"
-            echo pending
-            return 0
-        }
-        hive_on_exit hive_unlock "$dir/lock.d"
+            ended=pending
+        fi
     fi
     case $(worker_codex_status) in
         logged_in) echo logged_in ;;
-        not_logged_in) echo failed ;;
-        *) echo unknown ;;
+        not_logged_in) echo "$ended" ;;
+        # 正在写登录资料时可能只读到一半，写完再看
+        *) if [ "$ended" = pending ]; then echo pending; else echo unknown; fi ;;
     esac
 )
 

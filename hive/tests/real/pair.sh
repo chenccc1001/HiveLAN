@@ -305,18 +305,22 @@ restart_bee() {
     else on_bee "pkill -f orca-remote" </dev/null; fi
     return 0
 }
-step "登录：真的向 OpenAI 要一个验证码，网页上的授权用假钥匙代替"
+step "登录：网页真的打开，登录结果真的转给工蜂。没有真的 ChatGPT 账号，最后一步用假钥匙代替"
 hive login a >"$out/hint" 2>&1 &
 logging=$!
-click 获取验证码 && click 复制并打开授权页
-for ((i=0; i<60; i++)); do ! grep -q 正在等待授权 "$out/hint" || break; sleep 1; done
-sed -E 's/^[A-Z0-9]+-[A-Z0-9]+$/（验证码）/' "$out/hint"
+click 打开登录网页
+for ((i=0; i<60; i++)); do ! grep -q 登录网页已经打开 "$out/hint" && kill -0 "$logging" 2>/dev/null || break; sleep 1; done
+cat "$out/hint"; sleep 8; shot 登录网页
+# 本人登录完，浏览器会带着结果跳回本机的这个端口。编一个假的，工蜂上的 Codex 收到后应当说对不上
+[ "$(curl -qs --noproxy '*' --max-time 20 'http://127.0.0.1:1455/auth/callback?code=x&state=x')" = 'State mismatch' ] || fail "登录结果没转到工蜂"
 if [ "$worker" = w ]; then
-    on_bee 'd=$(ls -d ~/.hive/opt/codex/*/bin | tail -1); cat >/tmp/k; "$d/codex.exe" login --with-api-key </tmp/k; powershell.exe -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object CommandLine -like \"*login --device-auth*\" | Where-Object Name -eq codex.exe | Invoke-CimMethod -MethodName Terminate | Out-Null"' <<<"$short-fake"
+    on_bee 'd=$(ls -d ~/.hive/opt/codex/*/bin | tail -1); cat >/tmp/k; "$d/codex.exe" login --with-api-key </tmp/k' <<<"$short-fake"
 else
-    on_bee "\$HOME/.local/bin/codex login --with-api-key && pkill -f 'login --device-auth'" <<<"$short-fake"
+    on_bee "\$HOME/.local/bin/codex login --with-api-key" <<<"$short-fake"
 fi || fail "工蜂的 Codex 不能用"
 wait "$logging" || { tail -5 "$out/hint"; fail "登录"; }
+# 网页没走完时，工蜂上等着的 Codex 也要停得下来
+on_bee 'rm -f ~/.hive/login/open; for i in 1 2 3 4 5 6 7 8 9 10; do [ -e ~/.hive/login/output ] || exit 0; sleep 1; done; exit 1' </dev/null || fail "工蜂上的登录停不下来"
 hive_launcher
 source "$here/orca.sh" prepared
 

@@ -131,8 +131,8 @@ https://github.com/user-attachments/assets/7329d40d-ef99-45eb-9590-93d2e2ba5b53
 
 另一台还没登录 Codex 时才会出现。
 
-1. 打开 [ChatGPT 安全设置](https://chatgpt.com/settings/security)，在「应用安全」里打开名字带「设备代码登录」的开关。已打开就跳过。
-2. 在弹窗点「获取验证码」，再点「复制并打开授权页」。在网页里粘贴验证码（Mac 按 <kbd>⌘</kbd> + <kbd>V</kbd>，Windows 按 <kbd>Ctrl</kbd> + <kbd>V</kbd>），只确认自己发起的登录。
+1. 点「打开登录网页」，在网页里登录你自己的 ChatGPT 账号，照提示确认。
+2. 网页写着「Signed in to Codex」（已登录 Codex），就可以关掉它。Codex 会接着往下做。
 
 </details>
 

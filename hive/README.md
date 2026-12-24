@@ -187,9 +187,15 @@ Codex 等了很久才会停下，原话是「我先暂停等候。请看看另�
 <details>
 <summary>主力电脑弹出「登录工蜂 Codex」</summary>
 
-1. 打开 [ChatGPT 安全设置](https://chatgpt.com/settings/security)，在「应用安全」里打开名字带「设备代码登录」的开关。已打开就跳过。
-2. 在弹窗点「获取验证码」，再点「复制并打开授权页」。
-3. 在网页里粘贴验证码（Mac 按 <kbd>⌘</kbd> + <kbd>V</kbd>，Windows 按 <kbd>Ctrl</kbd> + <kbd>V</kbd>），只确认自己发起的登录。
+1. 点「打开登录网页」，主力电脑的浏览器会打开 ChatGPT 的登录网页。
+2. 登录你自己的 ChatGPT 账号，照网页提示确认。工蜂干活，用的就是这个账号的额度。
+3. 网页写着「Signed in to Codex」（已登录 Codex），就可以关掉它。过几秒，Codex 会接着往下做。
+
+| 你看到的 | 怎么办 |
+|---|---|
+| 网页写着「Sign-in could not be completed」 | 多半是另一台电脑连不上 OpenAI。那台靠代理软件上网的话，打开它的「TUN」模式（也叫「虚拟网卡」），再对 Codex 说「继续登录」。 |
+| 登录到一半，网页打不开了 | 多半是等得太久。关掉网页，对 Codex 说「继续登录」，它会打开一张新的。 |
+| Codex 请你到那台电脑上登录 | 到那台电脑，Mac 打开「终端」，Windows 打开「PowerShell」，输入 `codex login` 按 <kbd>回车</kbd>，在弹出的网页里登录。好了回来说「继续」。 |
 
 </details>
 

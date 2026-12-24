@@ -10,12 +10,12 @@ case $cmd in
         case $1 in a) export SHELL=/bin/zsh ;; *) export SHELL=/bin/bash ;; esac
         unset HIVE_SSH_SHIM
         cd "$HOME" || exit 255
+        if [ "$2" = 'cat >/dev/null' ]; then echo "${forward:?}" >"$LAB/tunnel"; cat >/dev/null; rm "$LAB/tunnel"; exit; fi
         exec /bin/zsh -f -c "$2" ;;
     osascript)
         case $* in
             *复制邀请*) echo 复制邀请 ;;
-            *获取验证码*) echo 获取验证码 ;;
-            *复制并打开授权页*) echo 复制并打开授权页 ;;
+            *打开登录网页*) echo 打开登录网页 ;;
             *) exit 2 ;;
         esac ;;
     pbcopy) [[ ${LC_ALL:-} == *.UTF-8 ]] || { : >"$LAB/clipboard"; exit 0; }; cat >"$LAB/clipboard" ;;
@@ -23,8 +23,7 @@ case $cmd in
     orca) echo '{"result":{"hosts":[]}}' ;;
     caffeinate) echo "$*" >>"$LAB/awake" ;;
     open)
-        [ "$*" = https://auth.openai.com/codex/device ] || exit 2
-        [ "$(cat "$LAB/clipboard")" = XXXX-XXXXX ] || exit 2
+        [[ $# = 1 && $1 = 'https://auth.openai.com/oauth/authorize?'* && $(cat "$LAB/tunnel") = 1455 ]] || exit 2
         echo "$1" >"$LAB/browser" ;;
     tailscale|Tailscale)
         [ "$*" = 'status --json' ] || exit 2
@@ -42,6 +41,7 @@ case $cmd in
     curl)
         url=${!#}
         case $url in
+            http://127.0.0.1:1455/) if [ -e "$LAB/tunnel" ]; then printf 404; else printf 000; exit 7; fi; exit ;;
             https://api.tailscale.com/api/v2/tailnet/-/*)
                 [[ $* == *'--config -'* && $(cat) == 'user = "fake-api:"' ]] || exit 2
                 case ${url##*/} in

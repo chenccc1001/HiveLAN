@@ -185,17 +185,15 @@ step "主力电脑接入"
 "$hive" list | tee "$out/list" && contains "$out/list" '在线'
 pgrep -u bee -lf 'caffeinate -i -t 7200' || fail "没让工蜂保持清醒"
 
-step "登录：真的向 OpenAI 要一个验证码，网页上的授权用假钥匙代替"
+step "登录：这台临时 Mac 一机两用，登录要用的端口撞在一起，正好走一遍‘到那台电脑上登录’"
 "$hive" login a >"$out/hint" 2>&1 &
 login=$!
-click 获取验证码 && click 复制并打开授权页
-while kill -0 "$login" 2>/dev/null && ! grep -q 正在等待授权 "$out/hint"; do sleep 1; done
-sed -E 's/^[A-Z0-9]+-[A-Z0-9]+$/（验证码）/' "$out/hint"
-[[ $(pbpaste) =~ ^[A-Z0-9]{4,5}-[A-Z0-9]{4,5}$ ]] && killall Safari || fail "没拿到验证码，或没打开授权页"
-on_bee "printf '%s-fake' $short | ~/.local/bin/codex login --with-api-key && pkill -f 'login --device-auth'" >/dev/null 2>&1 ||
-    fail "工蜂的 Codex 不能用"
-wait "$login" || { tail -3 "$out/hint"; fail "登录"; }
-tail -1 "$out/hint"
+click 打开登录网页
+! wait "$login" || fail "端口撞在一起却说登录好了"
+cat "$out/hint"; contains "$out/hint" '输入 codex login 按回车'
+# 和本人在终端里输入一样，直接写 codex。网页上的登录用假钥匙代替
+on_bee "zsh -lic 'printf %s-fake $short | codex login --with-api-key'" >/dev/null 2>&1 || fail "工蜂的 Codex 不能用"
+"$hive" login a | tee "$out/hint" && contains "$out/hint" 'Codex 已登录' || fail "登录"
 
 # shellcheck source=tests/real/orca.sh
 source "$here/orca.sh"

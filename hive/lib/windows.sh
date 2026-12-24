@@ -54,7 +54,7 @@ hive_copy() {
         if ((Get-Clipboard -Raw) -ceq \$t) { 'ok' }" | tr -d '\r')" = ok ]
 }
 
-# 一直浮在最上面的小窗口。第四项给了秒数，到时自己关掉。beside 和 until 见 common.sh。
+# 一直浮在最上面的小窗口。第四项有字，就多一个不显示内容的输入格。beside 和 until 见 common.sh。
 _win_window() {
     _win_ps "Add-Type -AssemblyName System.Windows.Forms, System.Drawing
         [Windows.Forms.Application]::EnableVisualStyles()
@@ -66,7 +66,7 @@ _win_window() {
         \$p.Controls.Add((New-Object Windows.Forms.Label -Property @{ Text = $(_win_text "$3"); AutoSize = \$true; UseMnemonic = \$false
             MaximumSize = New-Object Drawing.Size(500, 0); Margin = New-Object Windows.Forms.Padding(3, 3, 3, 16) }))
         \$b = New-Object Windows.Forms.TextBox -Property @{ Width = 480; UseSystemPasswordChar = \$true }
-        if ('${5:-}') { \$p.Controls.Add(\$b) }
+        if ('${4:-}') { \$p.Controls.Add(\$b) }
         \$r = New-Object Windows.Forms.FlowLayoutPanel -Property @{ AutoSize = \$true; Anchor = 'Right'; FlowDirection = 'LeftToRight' }
         \$no = New-Object Windows.Forms.Button -Property @{ Text = '取消'; AutoSize = \$true; DialogResult = 'Cancel' }
         \$ok = New-Object Windows.Forms.Button -Property @{ Text = $(_win_text "$2"); AutoSize = \$true; DialogResult = 'OK' }
@@ -74,20 +74,19 @@ _win_window() {
         \$f.AcceptButton = \$ok; \$f.CancelButton = \$no
         if ('${beside:-}') { \$f.Add_Load({ \$a = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
             \$f.Location = New-Object Drawing.Point((\$a.Right - \$f.Width - 16), (\$a.Top + 16)) }) }
-        \$f.Add_Shown({ \$f.Activate(); if ('${5:-}') { \$b.Focus() } else { \$ok.Focus() } })
-        if (${4:-0}) { \$t = New-Object Windows.Forms.Timer -Property @{ Interval = ${4:-0} * 1000 }; \$t.Add_Tick({ \$f.Close() }); \$t.Start() }
+        \$f.Add_Shown({ \$f.Activate(); if ('${4:-}') { \$b.Focus() } else { \$ok.Focus() } })
         \$until = $(_win_text "${until:+$(cygpath -w "${until:-.}")}")
         if (\$until) { \$u = New-Object Windows.Forms.Timer -Property @{ Interval = 200 }; \$u.Add_Tick({ if ([IO.File]::Exists(\$until)) { \$f.Close() } }); \$u.Start() }
         if (\$f.ShowDialog() -eq 'OK') { 'ok' + \$b.Text } else { 'no' }" | tr -d '\r'
 }
 
 hive_dialog() {
-    case $(_win_window "$1" "$2" "$3" "${4:-0}") in ok) return 0 ;; no) return 1 ;; *) return 2 ;; esac
+    case $(_win_window "$1" "$2" "$3") in ok) return 0 ;; no) return 1 ;; *) return 2 ;; esac
 }
 
 hive_ask_secret() {
     local reply
-    reply=$(_win_window HiveLAN 确定 "$1" 0 yes)
+    reply=$(_win_window HiveLAN 确定 "$1" yes)
     case $reply in ok*) printf '%s\n' "${reply#ok}" ;; no) return 1 ;; *) return 2 ;; esac
 }
 

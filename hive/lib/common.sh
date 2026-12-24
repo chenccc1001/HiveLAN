@@ -198,8 +198,8 @@ hive_dialog() {
             }' "$1" "$2" "$3" "${until:-}" 2>/dev/null) || return 2
     else
         button=$(osascript -e 'on run argv' \
-            -e 'button returned of (display dialog (item 4 of argv) with title (item 2 of argv) buttons {"取消", item 3 of argv} default button 2 giving up after (item 1 of argv as integer))' \
-            -e 'end run' "${4:-86400}" "$1" "$2" "$3" 2>/dev/null) || return 2
+            -e 'button returned of (display dialog (item 3 of argv) with title (item 1 of argv) buttons {"取消", item 2 of argv} default button 2 giving up after 86400)' \
+            -e 'end run' "$1" "$2" "$3" 2>/dev/null) || return 2
     fi
     [ "$button" = "$2" ]
 }
@@ -214,8 +214,6 @@ hive_ask_secret() {
     if grep -Eq '[(]-128[)]|^-128$' <<<"$reply"; then return 1; fi
     return 2
 }
-
-hive_paste_key() { if hive_on_windows; then echo Ctrl+V; else echo ⌘V; fi; }
 
 hive_open_url() { open "$1" >/dev/null 2>&1; }
 
@@ -250,6 +248,7 @@ hive_before() {
     wait "$pid"
 }
 
+# 设了 forward，发到本机这个端口的网页请求就转给工蜂上的同一个端口。
 hive_ssh_stdin() {
     local deadline=${3:-}
     valid_name "$1" || die "工蜂名不正确。"
@@ -257,7 +256,8 @@ hive_ssh_stdin() {
         set -- "$HIVE_SSH_SHIM" "$1" "$2"
     else
         ! worker_is_windows "$1" || set -- "$1" "$(hive_windows_command "$2")"
-        set -- ssh -E "$(hive_home)/connection.log" -T -F "$(hive_home)/ssh_config" -o BatchMode=yes "hive-$1" -- "$2"
+        set -- ssh -E "$(hive_home)/connection.log" -T -F "$(hive_home)/ssh_config" -o BatchMode=yes \
+            ${forward:+-o ExitOnForwardFailure=yes -L "127.0.0.1:$forward:127.0.0.1:$forward"} "hive-$1" -- "$2"
     fi
     if [ -n "$deadline" ]; then
         hive_before "$deadline" "$@"

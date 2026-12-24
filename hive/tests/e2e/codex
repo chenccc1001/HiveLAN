@@ -1,17 +1,21 @@
 #!/bin/bash
-# 只在假工蜂上模拟设备码登录。
+# 只在假工蜂上模拟网页登录。
 set -u
 [[ $HOME == "$LAB"/[ab]/home && $CODEX_HOME == "$HOME/.codex" ]] || exit 2
 case "$*" in
     'login status')
         [ ! -f "$CODEX_HOME/authorized" ] || exit 0
         echo 'Not logged in' >&2; exit 1 ;;
-    'login --device-auth')
-        printf '%s\n' https://auth.openai.com/codex/device XXXX-XXXXX >&2
+    app-server)
+        for step in initialize initialized account/login/start; do
+            read -r line && [[ $line = *"\"method\":\"$step\""* ]] || exit 1
+        done
+        echo '{"id":2,"result":{"type":"chatgpt","loginId":"x","authUrl":"https://auth.openai.com/oauth/authorize?response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback&state=x"}}'
         for ((i=0; i<100; i++)); do
             if [ -s "$LAB/browser" ]; then
-                mkdir -p "$CODEX_HOME" && touch "$CODEX_HOME/authorized"
-                exit $?
+                mkdir -p "$CODEX_HOME" && touch "$CODEX_HOME/authorized" || exit 1
+                echo '{"method":"account/login/completed","params":{"loginId":"x","success":true}}'
+                sleep 5; exit
             fi
             sleep .1
         done

@@ -1,5 +1,5 @@
 #!/bin/bash
-# 只在临时 HOME 里跑。SSH、下载、Codex、浏览器都用替身。
+# 给工蜂装 Codex。只在临时 HOME 里跑，SSH、下载和 Codex 都用替身。
 set -u
 source "$(dirname "$0")/helper.sh" || exit 1
 root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
@@ -38,46 +38,10 @@ set -u
 [ "$1" = a ] && [ ! -e "$WORKER/offline" ] || exit 255
 export HOME="$WORKER" HIVE_HOME="$WORKER/.hive"
 case "$2" in
-    *codex-login-poll*)
-        if [ -e "$HOME/drop-poll" ]; then mv "$HOME/drop-poll" "$HOME/drop-poll-again"; exit 255; fi
-        if [ -e "$HOME/drop-poll-again" ]; then rm "$HOME/drop-poll-again"; exit 255; fi ;;
-    *codex-login-start*)
-        if [ -e "$HOME/drop-start" ]; then
-            rm "$HOME/drop-start"
-            /bin/bash -c "$2" >"$HOME/lost" || exit 1
-            exit 255
-        fi
-        if [ -e "$HOME/forge" ]; then echo "https://auth.openai.com.invalid/codex/device XXXX-XXXXX"; exit; fi ;;
     *receive*) if [ -e "$HOME/full" ]; then export PATH="$HOME/full:$PATH"; fi
         if [ -e "$HOME/no-ack" ]; then cat >/dev/null; echo INVALID; exit; fi ;;
 esac
 exec /bin/bash -c "$2"
-SH
-cat >"$tmp/bin/open" <<'SH'
-#!/bin/bash
-set -u
-[ "$(cat "$HOME/clipboard")" = XXXX-XXXXX ] || exit 1
-echo "$1" >>"$HOME/browser"
-SH
-cat >"$tmp/bin/osascript" <<'SH'
-#!/bin/bash
-echo "$*" >>"$HOME/dialogs"
-case $* in
-    *获取验证码*) [ ! -e "$HOME/blocked" ] || exit 1
-        if [ -e "$HOME/cancel" ]; then echo 取消; else echo 获取验证码; fi ;;
-    *复制并打开授权页*XXXX-XXXXX*)
-        if [ -e "$HOME/cancel-copy" ]; then echo 取消; else echo 复制并打开授权页; fi ;;
-    *) exit 1 ;;
-esac
-SH
-cat >"$tmp/bin/pbcopy" <<'SH'
-#!/bin/bash
-[ ! -e "$HOME/copy-fail" ] || exit 1
-cat >"$HOME/clipboard"
-SH
-cat >"$tmp/bin/pbpaste" <<'SH'
-#!/bin/bash
-cat "$HOME/clipboard"
 SH
 cat >"$tmp/bin/curl" <<'SH'
 #!/bin/bash
@@ -105,19 +69,7 @@ cat >"$WORKER/fake" <<'SH'
 set -u
 case "$*" in
     --version) echo "codex-cli 0.179.0" ;;
-    "login status")
-        if [ -e "$HOME/unreadable" ]; then echo 'cannot read credentials' >&2; exit 1; fi
-        if [ -e "$HOME/logged" ]; then echo 'Logged in using ChatGPT' >&2; exit 0; fi
-        echo 'Not logged in' >&2; exit 1 ;;
-    "login --device-auth")
-        echo start >>"$HOME/starts"
-        url=https://auth.openai.com/codex/device
-        if [ -e "$HOME/badurl" ]; then url=http://auth.openai.com/codex/device; fi
-        printf '   \033[94m%s\033[0m\r\n   \033[94mXXXX-XXXXX\033[0m\n' "$url" >&2
-        if [ -e "$HOME/badurl" ]; then exit 1; fi
-        sleep 4
-        if [ -e "$HOME/fail" ]; then exit 1; fi
-        touch "$HOME/logged" ;;
+    "login status") echo 'Not logged in' >&2; exit 1 ;;
     *) exit 1 ;;
 esac
 SH
@@ -219,122 +171,3 @@ rm -r "$dir" && mv "$dir.saved" "$dir" || exit 1
 expect not_logged_in "$(agents_status a)"
 unset -f sleep
 echo "通过：缺应用就停、清单读不懂只提醒、双架构、坏包换源、保护旧文件、回执、断点续传、补装和缓存"
-
-touch "$WORKER/unreadable"
-expect unknown "$(agents_status a)"
-if (cmd_login a) >"$tmp/error" 2>&1; then fail "查不清却登录"; fi
-contains "$tmp/error" "暂时查不到"
-absent "$tmp/error" credentials
-expect unknown "$(remote_hive a codex-login-start)"
-expect unknown "$(remote_hive a codex-login-poll)"
-[ ! -e "$HOME/dialogs" ] && [ ! -e "$WORKER/starts" ] || fail "查不清却弹窗或发码"
-rm "$WORKER/unreadable"
-for action in blocked cancel; do
-    touch "$HOME/$action"
-    if (cmd_login a) >"$tmp/error" 2>&1; then fail "没有确认却登录"; fi
-    contains "$tmp/error" "https://chatgpt.com/settings/security"
-    [ "$action" != blocked ] || contains "$tmp/error" "请在聊天里告诉我，‘设备代码登录’打开了没有"
-    [ ! -e "$WORKER/starts" ] || fail "用户没确认就发码"
-    rm "$HOME/$action"
-done
-echo "通过：查不到状态、弹窗失败和取消均不发码"
-touch "$WORKER/forge"
-if (cmd_login a) >"$tmp/error" 2>&1; then fail "蜂王接受了假网址"; fi
-unlink "$WORKER/forge"
-touch "$WORKER/badurl"
-if remote_hive a codex-login-start >"$tmp/error" 2>&1; then fail "工蜂接受了 HTTP 网址"; fi
-unlink "$WORKER/badurl"
-[ ! -e "$HOME/browser" ] || fail "打开了假网址"
-echo "通过：蜂王和工蜂均拒绝不可信网址"
-
-touch "$WORKER/fail"
-mkdir -p "$WORKER/.hive/login/lock.d" && touch "$WORKER/.hive/login/lock.d/99999999" || exit 1
-expect "https://auth.openai.com/codex/device XXXX-XXXXX" "$(remote_hive a codex-login-start)"
-[ ! -e "$WORKER/.hive/login/output" ] || fail "转发后仍保留临时验证码"
-expect pending "$(remote_hive a codex-login-poll)"
-expect "https://auth.openai.com/codex/device XXXX-XXXXX" "$(remote_hive a codex-login-start)"
-for ((i=0; i<60; i++)); do
-    [ -e "$WORKER/.hive/login/code" ] || break
-    /bin/sleep 0.1
-done
-expect failed "$(remote_hive a codex-login-poll)"
-[ ! -e "$WORKER/.hive/login/code" ] || fail "登录结束未清理验证码"
-unlink "$WORKER/fail"
-echo "通过：后台等待、重复登录互斥、失败后释放锁"
-
-rm "$WORKER/.hive/VERSION" && touch "$WORKER/drop-start" "$WORKER/drop-poll" || exit 1
-cmd_login a >"$tmp/login" || fail "登录失败"
-cmp "$root/VERSION" "$WORKER/.hive/VERSION" || fail "登录前未同步工蜂程序"
-expect "https://auth.openai.com/codex/device XXXX-XXXXX" "$(cat "$WORKER/lost")"
-[ ! -e "$WORKER/drop-poll" ] && [ ! -e "$WORKER/.hive/login/code" ] || fail "未恢复轮询或未清理验证码"
-awk '/设备代码登录/ {ready=1} /XXXX-XXXXX/ {if (!ready || $0!="XXXX-XXXXX") exit 1; count++}
-    END {if (count!=1) exit 1}' "$tmp/login" || fail "开关提示须在独行验证码之前"
-[ "$(tail -1 "$tmp/login")" = '工蜂 a 的 Codex 已登录。' ] || fail "未提示登录结果"
-expect logged_in "$(agents_status a)"
-expect XXXX-XXXXX "$(cat "$HOME/clipboard")"
-contains "$HOME/dialogs" "复制并打开授权页"
-contains "$HOME/dialogs" "按 ⌘V 粘贴"
-before=$(cat "$HOME/dialogs")
-cmd_login a >"$tmp/again" || exit 1
-expect "$before" "$(cat "$HOME/dialogs")"
-if grep -Eq 'XXXX-XXXXX|设备代码登录' "$tmp/again"; then fail "已登录却又提示授权"; fi
-expect https://auth.openai.com/codex/device "$(cat "$HOME/browser")"
-expect 3 "$(grep -c start "$WORKER/starts")"
-# 助手一次续读可能同时拿到验证码和等待提示，此时复制弹窗已经关闭。
-contains "$tmp/login" '正在等待授权'
-contains "$root/SKILL.md" '“正在等待授权”时弹窗已关闭'
-absent "$root/SKILL.md" '一见验证码就单列'
-echo "通过：设备码转发、蜂王打开浏览器、轮询成功、已登录跳过"
-
-# 推进蜂王的计时器，避免真实等待 15 分钟。
-for result in cancel pending failed offline copy-fail; do
-    [ "$result" != cancel ] || touch "$HOME/cancel-copy"
-    [ "$result" != copy-fail ] || touch "$HOME/copy-fail"
-    if (
-        remote_hive() {
-            case "$2" in
-                codex-status) echo not_logged_in ;;
-                codex-login-start) echo "https://auth.openai.com/codex/device XXXX-XXXXX" ;;
-                codex-login-poll)
-                    [ "$result" != offline ] || return 1
-                    if [ "$result" = pending ] && (( SECONDS >= 1800 )); then echo failed; else echo "$result"; fi ;;
-            esac
-        }
-        sleep() { [ "$result" != pending ] || [ "$1" = 3 ] || fail "等待授权时轮询过快"; SECONDS=$((SECONDS + 900)); }
-        cmd_login a
-    ) >"$tmp/error" 2>&1; then fail "登录未完成却返回成功"; fi
-    case $result in
-        cancel)
-            contains "$tmp/error" "已暂停登录"
-            absent "$tmp/error" "请手动复制"
-            absent "$tmp/error" "正在等待授权"
-            rm "$HOME/cancel-copy" ;;
-        pending) grep -q '已超时.*旧码作废.*重新发起登录' "$tmp/error" || fail "未提示超时" ;;
-        failed) grep -q '登录失败.*旧码作废.*重新发起登录' "$tmp/error" || fail "未提示失败" ;;
-        offline) grep -q '连接暂时断了，请先别填码' "$tmp/error" || fail "未提示断线" ;;
-        copy-fail) contains "$tmp/error" '请手动复制上面的验证码，打开授权页粘贴'; rm "$HOME/copy-fail" ;;
-    esac
-    if grep -q 'hive login' "$tmp/error"; then fail "提示中不应出现内部命令"; fi
-done
-before=$(cat "$HOME/browser")
-touch "$HOME/copy-fail"
-if _login_copy a XXXX-XXXXX; then fail "复制失败未走后备"; fi
-expect "$before" "$(cat "$HOME/browser")"
-rm "$HOME/copy-fail"
-echo "通过：失败和超时提示旧码作废，断线暂停填码，均不接入 Orca"
-
-
-# 用真正的工蜂登录锁模拟两端计时差。蜂王先超时，但工蜂仍在运行。
-rm "$WORKER/logged" || exit 1
-touch "$WORKER/fail"
-if (
-    sleep() { SECONDS=$((SECONDS + 900)); /bin/sleep 1; }
-    cmd_login a
-) >"$tmp/timeout" 2>&1; then fail "等待失败却返回成功"; fi
-grep -q '已超时.*旧码作废' "$tmp/timeout" && [ ! -e "$WORKER/.hive/login/code" ] ||
-    fail "工蜂尚未结束就宣布旧码作废"
-rm "$WORKER/fail" || exit 1
-cmd_login a --ready >"$tmp/retry" || fail "超时后立即重试失败"
-absent "$tmp/retry" "设备代码登录"
-expect 5 "$(grep -c start "$WORKER/starts")"
-echo "通过：蜂王计时提前时等工蜂结束，立即重试会重新发码"

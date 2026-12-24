@@ -138,8 +138,8 @@ Codex then opens a new chat called「main-蜂王」(main queen) and starts a pra
 
 This only appears if the other computer isn't signed in to Codex yet.
 
-1. In [ChatGPT security settings](https://chatgpt.com/settings/security), turn on device code login. Skip this if it's already on.
-2. In the window, click「获取验证码」(Get code), then「复制并打开授权页」(Copy and open sign-in page). Paste the code on that page (<kbd>⌘</kbd> + <kbd>V</kbd> on a Mac, <kbd>Ctrl</kbd> + <kbd>V</kbd> on Windows). Confirm only a sign-in you started yourself.
+1. Click「打开登录网页」(Open sign-in page). Sign in with your own ChatGPT account and confirm.
+2. When the page says “Signed in to Codex”, you can close it. Codex carries on from there.
 
 </details>
 

@@ -37,34 +37,69 @@ ln -s "$dir/bin/codex" "$HOME/.local/bin/codex"
 codex="$dir/bin/codex"
 [ "$(worker_codex_status)" = not_logged_in ] || bad '未登录时识别不出来'
 
-# 核对真的设备登录命令输出，用本机替身回一个假码，随后立即终止登录。
-python3 -I - "$codex" >"$HOME/device-output" <<'PY'
+# 登录工蜂要靠 Codex 给其他软件留的接口。照工蜂平时那样启动它，核对网址的样子、登录结果送不送得到、登录完认不认得出来。
+hive() { /bin/bash "$repo/hive/bin/hive" "$@"; }
+# shellcheck source=hive/lib/agents.sh
+source "$repo/hive/lib/agents.sh"
+url=$(hive _worker codex-login-start) && port=$(_login_port "$url") || bad "登录网址变了：${url:-没给出来}"
+[ "$(_login_probe "$port")" = 404 ] || bad '看不出登录通道通没通'
+[ "$(curl -qs --noproxy '*' "http://127.0.0.1:$port/auth/callback?code=x&state=x")" = 'State mismatch' ] || bad '登录结果送不到'
+[ "$(hive _worker codex-login-poll)" = pending ] || bad '还在等登录时认不出来'
+# 再来一次，换成登录到本机替身。它不问账号，直接当作本人点了同意。
+python3 -I - "$HOME/issuer" <<'PY' &
+from base64 import urlsafe_b64encode
+from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from subprocess import PIPE, run
-from threading import Thread
-import sys
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+import json, sys, time
 
-class DeviceCode(BaseHTTPRequestHandler):
+def encode(data):
+    return urlsafe_b64encode(data).rstrip(b'=').decode()
+
+class Issuer(BaseHTTPRequestHandler):
+    challenge = None
+
     def log_message(self, *_):
         pass
 
-    def do_POST(self):
-        is_code = self.path == '/api/accounts/deviceauth/usercode'
-        self.send_response(200 if is_code else 400)
-        self.send_header('Content-Type', 'application/json')
+    def do_GET(self):
+        query = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
+        Issuer.challenge = query['code_challenge']
+        self.send_response(302)
+        self.send_header('Location', f"{query['redirect_uri']}?code=yes&state={query['state']}")
         self.end_headers()
-        if is_code:
-            self.wfile.write(b'{"device_auth_id":"test","user_code":"ABCD-EFGH","interval":"0"}')
 
-with HTTPServer(('127.0.0.1', 0), DeviceCode) as server:
-    Thread(target=server.serve_forever, daemon=True).start()
-    issuer = f'http://127.0.0.1:{server.server_port}'
-    result = run([sys.argv[1], 'login', '--device-auth', '--experimental_issuer', issuer],
-                 stdout=PIPE, stderr=PIPE, timeout=15, check=False)
-    sys.stdout.buffer.write(result.stdout.replace(issuer.encode(), b'https://auth.openai.com'))
+    def do_POST(self):
+        form = {k: v[0] for k, v in parse_qs(self.rfile.read(int(self.headers['Content-Length'])).decode()).items()}
+        good = self.path == '/oauth/token' and encode(sha256(form.get('code_verifier', '').encode()).digest()) == Issuer.challenge
+        now = int(time.time())
+        account = {'chatgpt_plan_type': 'plus', 'chatgpt_account_id': 'test'}
+        claims = {'iat': now, 'exp': now + 3600, 'https://api.openai.com/auth': account}
+        token = '.'.join(encode(json.dumps(part).encode()) for part in ({'alg': 'none'}, claims, 'x'))
+        reply = {'id_token': token, 'access_token': token, 'refresh_token': 'test', 'token_type': 'Bearer', 'expires_in': 3600}
+        body = json.dumps(reply if good else {'error': 'invalid_grant'}).encode()
+        self.send_response(200 if good else 400)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+server = HTTPServer(('127.0.0.1', 0), Issuer)
+Path(sys.argv[1]).write_text(f'http://127.0.0.1:{server.server_port}')
+server.serve_forever()
 PY
-[ "$(_codex_device_info "$HOME/device-output")" = 'https://auth.openai.com/codex/device ABCD-EFGH' ] ||
-    bad '认不出设备登录命令的输出'
+issuer=$!
+trap 'kill "$issuer"' EXIT
+until [ -s "$HOME/issuer" ]; do sleep 0.1; done
+url=$(CODEX_APP_SERVER_LOGIN_ISSUER=$(cat "$HOME/issuer") hive _worker codex-login-start) || bad '不能换一张新的登录网页'
+curl -qsSL --noproxy '*' --max-time 20 "$url" | grep -q 'Signed in to Codex' || bad '登录完的网页变了'
+[ "$(hive _worker codex-login-poll)" = logged_in ] || bad '网页登录以后识别不出来'
+for ((i=0; i<50; i++)); do [ -e "$HOME/.hive/login/output" ] || break; sleep 0.1; done
+[ ! -e "$HOME/.hive/login/output" ] || bad '登录完没有收尾'
+rm "$HOME/.codex/auth.json"
+[ "$(worker_codex_status)" = not_logged_in ] || bad '退出登录以后识别不出来'
+
 printf '%s\n' 'test-only' | "$codex" login --with-api-key >/dev/null 2>&1 || bad '不能从输入读取登录参数'
 [ "$(worker_codex_status)" = logged_in ] || bad '登录以后识别不出来'
 "$codex" execpolicy check --rules "$repo/hive/rules/hive.rules" /@HIVE_ENTRY@/hive list |

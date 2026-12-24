@@ -166,10 +166,10 @@ enroll a arm64
 echo 0.0.0 >"$a/.hive/VERSION"
 echo 'exit 1' >"$a/.hive/lib/worker.sh"
 "$hive" login a >"$LAB/login" || fail "login a"
-contains "$LAB/login" XXXX-XXXXX
+contains "$LAB/login" '登录网页已经打开'
 contains "$LAB/login" '已登录'
 contains "$LAB/login" '工蜂 a'
-[ -f "$a/.codex/authorized" ] && [ ! -e "$a/.hive/login/output" ] || fail "设备码登录"
+[ -f "$a/.codex/authorized" ] && [ ! -e "$a/.hive/login/output" ] || fail "网页登录"
 cmp "$q/VERSION" "$a/.hive/VERSION" || fail "登录前未更新"
 passed "login a"
 enroll b x86_64
