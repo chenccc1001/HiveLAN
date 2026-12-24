@@ -463,8 +463,8 @@ say "通过：同时写入 SSH 配置时保留两台工蜂的别名"
     for round in 1 2; do
         _orca_retire a && _enroll_ssh_config "$HIVE_HOME/ssh_config" || exit 1
         alias=$(_orca_alias a)
-        /usr/bin/ssh -G -F "$HIVE_HOME/ssh_config" "$alias" true | grep -Fxq 'hostname 100.x.y.z' ||
-            fail "$alias 指向了另一台工蜂"
+        /usr/bin/ssh -G -F "$HIVE_HOME/ssh_config" "$alias" true >"$tmp/ssh-effective" &&
+            grep -Fxq 'hostname 100.x.y.z' "$tmp/ssh-effective" || fail "第 $round 次重接时 $alias 指向了另一台工蜂"
         [ "$alias" != "${previous:-}" ] || fail "又用了被删过的别名"
         previous=$alias
     done
