@@ -60,6 +60,8 @@ printf '%s\n' '#!/bin/bash' 'printf "%s\n" "$1" >"$FIXTURE/opened"; [ -z "${OPEN
 cat >"$tmp/bin/osascript" <<'SH'
 #!/bin/bash
 if [[ $* = *存成文件* || $* = *"Save as a file"* ]]; then
+    # 限制的是保存邀请的进程，替身不能先被同一个文件大小限制打断。
+    if [ "${DIALOG:-}" = limited-save ]; then echo 存成文件; exit; fi
     # 让真的 osascript 算出有哪几个按钮，只是不弹出来
     args=("$@")
     for i in "${!args[@]}"; do [[ ${args[i]} != *'display dialog'* ]] || args[i]='return choices'; done
@@ -360,7 +362,7 @@ absent "$tmp/log" '整行'
 # Bash 3.2 的 printf 写到一半也可能返回成功，必须核对文件是否完整。
 cp "$cache" "$tmp/cache"
 printf '%s\n%2048s%s\n' "$(head -1 "$cache")" '' "$line" >"$cache"
-(ulimit -f 1; DIALOG=save hive invite a) 2>&1 | cat >"$tmp/log"
+(ulimit -f 1; DIALOG=limited-save hive invite a) 2>&1 | cat >"$tmp/log"
 [ "${PIPESTATUS[0]}" != 0 ] || fail "写不下却报成功"
 contains "$tmp/log" '存不下邀请'
 absent "$tmp/log" '邀请存成了文件'
