@@ -62,7 +62,7 @@ _win_window() {
         [Windows.Forms.Application]::EnableVisualStyles()
         \$f = New-Object Windows.Forms.Form -Property @{ Text = $(_win_text "$1"); TopMost = \$true; AutoSize = \$true
             AutoSizeMode = 'GrowAndShrink'; StartPosition = 'CenterScreen'; FormBorderStyle = 'FixedDialog'; MaximizeBox = \$false; MinimizeBox = \$false
-            BackColor = 'White'; Font = New-Object Drawing.Font('Microsoft YaHei UI', 11) }
+            BackColor = 'White'; Font = New-Object Drawing.Font('$(hive_text 'Microsoft YaHei UI' 'Segoe UI')', 11) }
         \$p = New-Object Windows.Forms.FlowLayoutPanel -Property @{ FlowDirection = 'TopDown'; AutoSize = \$true; WrapContents = \$false
             Padding = New-Object Windows.Forms.Padding(16) }
         \$p.Controls.Add((New-Object Windows.Forms.Label -Property @{ Text = $(_win_text "$3"); AutoSize = \$true; UseMnemonic = \$false
@@ -93,7 +93,8 @@ hive_ask_secret() {
 }
 
 hive_open_url() { _win_ps "Start-Process $(_win_text "$1")"; }
-hive_reveal() { _win_ps "Start-Process explorer.exe $(_win_text "/select,\"$(cygpath -w "$1")\"")"; }
+# 不写 explorer.exe，窗口会开在别的窗口后面，只有任务栏闪一下
+hive_open_folder() { _win_ps "Start-Process explorer.exe $(_win_text "\"$(cygpath -w "$1")\"")"; }
 
 # 后台继续跑一段 Bash。SSH 断开时系统会结束它名下的所有程序，要请系统另外启动才留得住。
 hive_detach() {

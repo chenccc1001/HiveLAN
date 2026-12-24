@@ -219,11 +219,12 @@ hive_dialog() {
                 return app.runModalForWindow(win) == 1000 ? ok : ""
             }' "$1" "$2" "$3" "${until:-}" "$cancel" 2>/dev/null) || return 2
     else
-        # 中文的 Mac 把“取消”当成系统自己的取消，点了只报 -128，不给出按钮的名字
-        button=$(osascript -e 'on run argv' -e 'set {heading, yes, body, no} to items 1 thru 4 of argv' -e 'set choices to {no, yes}' \
-            -e 'if (count argv) > 4 then set choices to {no, item 5 of argv, yes}' -e 'try' \
-            -e 'return button returned of (display dialog body with title heading buttons choices default button yes cancel button no giving up after 86400)' \
-            -e 'on error number -128' -e 'return no' -e 'end try' -e 'end run' "$1" "$2" "$3" "$cancel" ${4+"$4"} 2>/dev/null) || return 2
+        # 中文的 Mac 把“取消”当成系统自己的取消，点了只报 -128，不给出按钮的名字。
+        # AppleScript 里 yes 和 no 是保留字，变量不能叫这两个名字
+        button=$(osascript -e 'on run argv' -e 'set {heading, okName, body, noName} to items 1 thru 4 of argv' -e 'set choices to {noName, okName}' \
+            -e 'if (count argv) > 4 then set choices to {noName, item 5 of argv, okName}' -e 'try' \
+            -e 'return button returned of (display dialog body with title heading buttons choices default button okName cancel button noName giving up after 86400)' \
+            -e 'on error number -128' -e 'return noName' -e 'end try' -e 'end run' "$1" "$2" "$3" "$cancel" ${4+"$4"} 2>/dev/null) || return 2
     fi
     [ "$button" != "$2" ] || return 0
     [ -z "${4:-}" ] || [ "$button" != "$4" ] || return 3
@@ -242,8 +243,7 @@ hive_ask_secret() {
 }
 
 hive_open_url() { open "$1" >/dev/null 2>&1; }
-# 打开所在的文件夹，并选中这个文件
-hive_reveal() { open -R "$1" >/dev/null 2>&1; }
+hive_open_folder() { hive_open_url "$1"; }
 
 shell_quote() {
     local escaped

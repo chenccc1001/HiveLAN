@@ -166,8 +166,8 @@ cmd_invite() (
     local title copy save file choice=''
     copy=$(hive_text 复制邀请 'Copy invitation')
     save=$(hive_text 存成文件 'Save as a file')
-    text=$(hive_text '点“存成文件”，会打开一个文件夹，选中的就是邀请。用 U 盘，或者你平时传文件的办法，把它拿到另一台电脑，打开，全选、复制。' \
-        'Click Save as a file. A folder opens with the invitation selected. Take that file to the other computer on a USB drive, or however you usually move files. Open it there, select everything, and copy it.')
+    text=$(hive_text '点“存成文件”，会打开一个文件夹，里面就是邀请。用 U 盘，或者你平时传文件的办法，把它拿到另一台电脑，打开，全选、复制。' \
+        'Click Save as a file. A folder opens with the invitation inside. Take that file to the other computer on a USB drive, or however you usually move files. Open it there, select everything, and copy it.')
     if [ "$system" = windows ]; then
         text="$text"$'\n\n'$(hive_text '再点“开始”，搜 PowerShell，打开“Windows PowerShell”，按 Ctrl+V 粘贴，按回车。' \
             'Then click Start, search for PowerShell, and open Windows PowerShell. Press Ctrl+V to paste, then press Enter.')
@@ -190,15 +190,16 @@ cmd_invite() (
         return 0
     fi
     file=$(_enroll_invite_file "$1")
-    if [ "$choice" = save ] && (umask 077; printf %s "$line" >"$file") && hive_reveal "$file"; then
-        say "邀请存成了文件‘${file##*/}’，打开的文件夹里，选中的就是它。"
+    if [ "$choice" = save ] && (umask 077; mkdir -p "${file%/*}" && printf %s "$line" >"$file") &&
+        hive_open_folder "${file%/*}"; then
+        say "邀请存成了文件‘${file##*/}’，就在打开的文件夹里。"
         return 0
     fi
     say "邀请没有复制，也没有存成文件。请复制上面一整行。"
 )
 
-# 带去另一台电脑的邀请文件。接好以后就删掉。
-_enroll_invite_file() { printf '%s/%s.txt\n' "$HOME" "$(hive_text "工蜂 $1 的邀请" "Invitation for worker computer $1")"; }
+# 带去另一台电脑的邀请文件，单独放一个文件夹，打开就看得见。接好以后就删掉。
+_enroll_invite_file() { printf '%s/%s.txt\n' "$HOME" "$(hive_text "工蜂的邀请/工蜂 $1 的邀请" "Worker invitations/Invitation for worker computer $1")"; }
 
 # 缓存的一次性邀请照旧保存，显示时只替换那两句提示。
 _enroll_invite_text() {
@@ -671,7 +672,7 @@ _enroll_add() (
     local add_stream=yes
     exec 3>&1
     load_config
-    local home name=$1 tmp conf probe SYSTEM HOST USER OS ARCH ADDED old_host old_user PEER_DEVICE
+    local home name=$1 tmp conf probe invite SYSTEM HOST USER OS ARCH ADDED old_host old_user PEER_DEVICE
     home=$(hive_home)
     conf="$home/workers/$name.conf"
     tmp=$(mktemp -d "$home/add.XXXXXXXX") || die "创建临时目录失败。"

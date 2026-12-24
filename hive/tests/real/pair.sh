@@ -285,7 +285,7 @@ if [ "$1" = queen-1 ]; then
     if [ "$PAIR" = mm ]; then
         grep 邀请已复制 "$out/invite" || fail "没复制"
     else
-        grep 邀请存成了文件 "$out/invite" && [ "$(cat "$HOME/工蜂 a 的邀请.txt")" = "$(cat "$out/line")" ] || fail "没存成文件"
+        grep 邀请存成了文件 "$out/invite" && [ "$(cat "$HOME/工蜂的邀请/工蜂 a 的邀请.txt")" = "$(cat "$out/line")" ] || fail "没存成文件"
         sleep 4; shot 存成文件
     fi
     exit
@@ -315,7 +315,7 @@ adding=$!
 source "$here/orca.sh" prepare
 wait "$adding" || exit 1
 hive list
-[ ! -e "$HOME/工蜂 a 的邀请.txt" ] || fail "接好了还留着邀请文件"
+[ ! -e "$HOME/工蜂的邀请/工蜂 a 的邀请.txt" ] || fail "接好了还留着邀请文件"
 # 让测试也能用蜂王连工蜂的那几个函数
 source "$HOME/.hive/lib/common.sh"; [ -z "${WINDIR:-}" ] || source "$HOME/.hive/lib/windows.sh"
 on_bee() { hive_ssh_stdin a "$1"; }

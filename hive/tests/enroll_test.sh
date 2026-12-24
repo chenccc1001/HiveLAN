@@ -56,19 +56,20 @@ esac
 echo 200
 SH
 printf '#!/bin/bash\necho '"'"'{"result":{"hosts":[]}}'"'"'\n' >"$tmp/bin/orca"
-printf '%s\n' '#!/bin/bash' '[ "$1" = -R ] && printf "%s\n" "$2" >"$FIXTURE/revealed"' >"$tmp/bin/open"
+printf '%s\n' '#!/bin/bash' 'printf "%s\n" "$1" >"$FIXTURE/opened"' >"$tmp/bin/open"
 cat >"$tmp/bin/osascript" <<'SH'
 #!/bin/bash
 if [[ $* = *存成文件* || $* = *"Save as a file"* ]]; then
-    # 两台都是 Mac 时有三个按钮，最后一项是中间那个
-    ok=${@: -3:1} more=''
-    [ "${@: -1}" != 存成文件 ] && [ "${@: -1}" != 'Save as a file' ] || { ok=${@: -4:1}; more=${@: -1}; }
-    echo "$*" >"$FIXTURE/dialog"
+    # 让真的 osascript 算出有哪几个按钮，只是不弹出来
+    args=("$@")
+    for i in "${!args[@]}"; do [[ ${args[i]} != *'display dialog'* ]] || args[i]='return choices'; done
+    buttons=$(/usr/bin/osascript "${args[@]}") || exit 1
+    echo "[$buttons] $*" >"$FIXTURE/dialog"
     case ${DIALOG:-} in
-        cancel) echo 取消 ;;
+        cancel) echo "${buttons%%, *}" ;;
         blocked) exit 1 ;;
-        save) echo "${more:-$ok}" ;;
-        *) echo "$ok" ;;
+        save) [[ $buttons = *存成文件* ]] && echo 存成文件 || echo 'Save as a file' ;;
+        *) echo "${buttons##*, }" ;;
     esac
     exit
 fi
@@ -212,16 +213,17 @@ contains "$tmp/invite" "--authkey 'fake-join-key' --ts-version '1.2.4' --release
 cache="$HIVE_HOME/secrets/invite-a"
 mode "$cache" 600
 for path in "$HIVE_HOME"/secrets/*; do [ "$path" = "$token" ] || [ "$path" = "$cache" ] || fail "留下临时凭据"; done
+contains "$tmp/dialog" '[取消, 存成文件, 复制邀请]'
 contains "$tmp/dialog" '先去另一台打开“终端”'
 contains "$tmp/dialog" '搜“终端”并打开'
 contains "$tmp/dialog" '⌘V'
 contains "$tmp/dialog" '按回车'
-[ ! -e "$HOME/工蜂 a 的邀请.txt" ] || fail "只点了复制，却多存了一个文件"
+[ ! -e "$HOME/工蜂的邀请/工蜂 a 的邀请.txt" ] || fail "只点了复制，却多存了一个文件"
 # 不能互相粘贴的两台 Mac，存成文件带过去
 DIALOG=save API_RESULT=offline hive invite a >"$tmp/log" || fail "邀请没能存成文件"
 contains "$tmp/log" 邀请存成了文件
-[ "$(cat "$tmp/revealed")" = "$HOME/工蜂 a 的邀请.txt" ] && mode "$HOME/工蜂 a 的邀请.txt" 600 &&
-    grep -F -- '--queen-key' "$tmp/invite" | tr -d '\n' | cmp - "$HOME/工蜂 a 的邀请.txt" || fail "存下的邀请不对"
+[ "$(cat "$tmp/opened")" = "$HOME/工蜂的邀请" ] && mode "$HOME/工蜂的邀请/工蜂 a 的邀请.txt" 600 &&
+    grep -F -- '--queen-key' "$tmp/invite" | tr -d '\n' | cmp - "$HOME/工蜂的邀请/工蜂 a 的邀请.txt" || fail "存下的邀请不对"
 # Windows 的邀请是另一行，和 Mac 的分开存。
 ps1_sha=$(printf "%064d" 3)
 if hive invite a --windows >"$tmp/log" 2>&1; then fail "没有摘要仍发 Windows 邀请"; fi
@@ -232,9 +234,9 @@ contains "$tmp/win" 'curl.exe -qfsL --ssl-no-revoke --connect-timeout 10 --max-t
 contains "$tmp/win" "-eq '$ps1_sha'"
 contains "$tmp/win" "-File \$f -Name 'a' -QueenKey '$(cat "$HIVE_HOME/keys/queen_ed25519.pub")' -AuthKey 'fake-join-key'"
 contains "$tmp/win" '$f="$env:TEMP\hive-join.ps1"'
-[ "$(grep -c QueenKey "$tmp/win")" = 1 ] && [ "$(grep QueenKey "$tmp/win")" = "$(cat "$HOME/工蜂 a 的邀请.txt")" ] || fail "Windows 邀请不是完整的一行"
-[[ $(cat "$HOME/工蜂 a 的邀请.txt") == *'} #' ]] || fail "Windows 邀请末尾少了 #，Ctrl+V 带进来的乱码会报错"
-absent "$tmp/dialog" 复制邀请
+[ "$(grep -c QueenKey "$tmp/win")" = 1 ] && [ "$(grep QueenKey "$tmp/win")" = "$(cat "$HOME/工蜂的邀请/工蜂 a 的邀请.txt")" ] || fail "Windows 邀请不是完整的一行"
+[[ $(cat "$HOME/工蜂的邀请/工蜂 a 的邀请.txt") == *'} #' ]] || fail "Windows 邀请末尾少了 #，Ctrl+V 带进来的乱码会报错"
+contains "$tmp/dialog" '[取消, 存成文件]'
 contains "$tmp/dialog" 'Ctrl+V'
 contains "$tmp/dialog" '打开“Windows PowerShell”'
 hive invite a >"$tmp/log" 2>&1 && cmp "$tmp/log" "$tmp/invite" || fail "两种邀请串了"
@@ -242,12 +244,12 @@ for system in mac windows; do
     options=()
     [ "$system" = mac ] || options=(--windows)
     HIVE_LANG=en DIALOG=save API_RESULT=offline hive invite a ${options[@]+"${options[@]}"} >"$tmp/english" || fail "英文邀请"
-    cp "$HOME/Invitation for worker computer a.txt" "$tmp/english-invite" || fail "英文邀请没有存成文件"
+    cp "$HOME/Worker invitations/Invitation for worker computer a.txt" "$tmp/english-invite" || fail "英文邀请没有存成文件"
     contains "$tmp/english-invite" 'Getting ready to connect. Keep this window open.'
     contains "$tmp/english-invite" 'The invitation did not download.'
     contains "$tmp/english-invite" 'fake-join-key'
-    contains "$tmp/dialog" 'Save as a file'
-    contains "$tmp/dialog" 'Cancel'
+    [ "$system" = mac ] && buttons='[Cancel, Save as a file, Copy invitation]' || buttons='[Cancel, Save as a file]'
+    contains "$tmp/dialog" "$buttons"
     no_han "$tmp/english-invite"
     no_han "$tmp/dialog"
 done
