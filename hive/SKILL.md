@@ -58,7 +58,7 @@ Windows PowerShell: this file is UTF-8. If the text below looks garbled, read it
 
 - 那一行叫什么，以输出为准。以前移除过再接回来，后面会多个编号，比如 `hive-a-2`，从 0.4 版升级上来的叫“工蜂 a”。
 - 本人点了“还是没有”，小窗口会带一句说明再弹一次，命令接着等，请本人照新窗口做。以前自己加过同一台电脑，才点那一行右边的“…”，选“移除…”（Remove…）。
-- 说“Orca 没能连上”，先运行 `~/.local/bin/hive status a`。主力电脑的 Tailscale 没连上，就请本人在主力电脑搜索并打开 Tailscale（Mac 按 ⌘ 空格，Windows 点“开始”），照提示连接。不在线，就请本人看看那台电脑是不是睡着了、断网了，或者重启后停在登录画面。好了再运行 connect。在线还是连不上，请本人把那一页截图发来。
+- 说“Orca 没能连上”，先运行 `~/.local/bin/hive status a`。主力电脑的 Tailscale 没连上，就请本人在主力电脑搜索并打开 Tailscale（Mac 按 ⌘ 空格，Windows 点“开始”），照提示连接。不在线，就请本人看看那台电脑是不是睡着了、断网了，或者重启后停在登录画面。好了再运行 connect，小窗口会再弹出来，请本人再点一次“连接”。在线的话也先这样再试一次，又没连上才请本人把那一页截图发来。
 - Orca 说下载不了 Node.js，请本人点“使用 Node.js 镜像…”，填 `https://npmmirror.com/mirrors/node` 再重试。
 - 说“Orca 没有回应”，请本人在主力电脑上打开 Orca。
 

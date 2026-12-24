@@ -113,6 +113,10 @@ case ${USER_DOES:-connect} in
         for ((i=0; i<200; i++)); do ! ls "$HIVE_HOME"/attach.*/done >/dev/null 2>&1 || break; /bin/sleep 0.05; done
         printf "$row" connecting >rows ;;
     offline) printf "$row" error >rows ;;
+    timeout) printf "$row" connecting >rows
+        n=$(grep -c '^host｜list' calls)
+        for ((i=0; i<200; i++)); do (( $(grep -c '^host｜list' calls) < n + 2 )) || break; /bin/sleep 0.05; done
+        printf ',{"kind":"ssh","name":"hive-a","id":"h1","connected":false}' >rows ;;
     *) "$CONNECT" ;;
 esac
 for ((i=0; i<200; i++)); do [ ! -e "$until" ] || { echo closed >>window; echo; exit; }; /bin/sleep 0.05; done
@@ -281,6 +285,11 @@ mv state/path "$HIVE_HOME/practice-path"
 reset
 if USER_DOES=offline hive attach a >out 2>err; then fail "没连上也算接好"; fi
 contains err 'Orca 没能连上工蜂 a'; contains state/window closed
+reset
+# 头一次就没连上，Orca 只在那一行写红字，清单里没有状态。不能一直说还在等本人点
+echo 'sleep() { /bin/sleep 0.1; SECONDS=$((SECONDS + 15)); }' >fast
+if USER_DOES=timeout BASH_ENV="$tmp/fast" hive attach a >out 2>err; then fail "连接超时也算接好"; fi
+contains err 'Orca 没能连上工蜂 a'; absent err '还没等到你点'; contains state/window closed
 reset
 # 连上以后那台睡着了：Orca 一直在重连，一分半就说清楚，不等满十五分钟
 echo 'sleep() { /bin/sleep 0.1; SECONDS=$((SECONDS + 40)); }' >fast

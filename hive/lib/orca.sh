@@ -132,7 +132,7 @@ _orca_done() {
 # 把工蜂接到 Orca，备好两边的练习文件夹。已经接好的，查一遍就过。
 cmd_attach() (
     [ "$#" = 1 ] || die "请告诉我要把哪台工蜂接到 Orca。"
-    local name=$1 home tmp label note='' was H L S E asked=no next deadline patience quiet lost=''
+    local name=$1 home tmp label note='' was H L S E asked=no next deadline patience quiet lost='' tried=''
     worker_conf "$name"
     _enroll_name "$name"
     # 那台睡着了的话，Orca 也连不上，别让本人白点
@@ -174,8 +174,10 @@ cmd_attach() (
             esac
         fi
         case $S in
-            connecting|deploying-relay|reconnecting) was='' ;;
+            connecting|deploying-relay|reconnecting) was=''; [ "$asked" = no ] || tried=$SECONDS ;;
             error|auth-failed|reconnection-failed) [ "$S" = "$was" ] || die "Orca 没能连上工蜂 ${name}。" ;;
+            # 头一次就没连上的话，Orca 只在那一行写红字，这里什么状态也没有
+            ''|disconnected) [[ -z $tried || -e "$tmp/done" ]] || (( SECONDS - tried < 10 )) || die "Orca 没能连上工蜂 ${name}。" ;;
         esac
         # 连上过又断了，Orca 会自己接着连，网一通几秒就回来。一分半还没回来，多半是那台睡着了
         if [[ ! -e "$tmp/done" || $S = connected || $S = deploying-relay ]]; then
@@ -189,7 +191,9 @@ cmd_attach() (
             die '还没等到你点“'"$(hive_text 连接 "Connect")"'”，我先停下。想接着接，请告诉我“继续”。'
         fi
         if (( SECONDS >= next )); then
-            if [ -e "$tmp/done" ]; then say "Orca 还在工蜂 $name 上做准备。"; else say "还在等你在 Orca 里点‘$(hive_text 连接 "Connect")’。"; fi
+            if [ -e "$tmp/done" ]; then say "Orca 还在工蜂 $name 上做准备。"
+            elif [ "$S" = connecting ]; then say "Orca 还在连工蜂 ${name}。"
+            else say "还在等你在 Orca 里点‘$(hive_text 连接 "Connect")’。"; fi
             next=$((SECONDS + 30))
         fi
         # Orca 更新时会重开，一两次没回应不算，连着二十多秒都这样才停
