@@ -69,7 +69,7 @@ https://github.com/user-attachments/assets/73b24490-56d0-468c-b76d-c425997f7335
 
 **Before you start:**
 
-- [ ] Both computers are online. Macs need macOS 13.5 or later. We recommend Windows 11. If you’re on Windows 10, use 64-bit 22H2 with the latest updates. If one is a laptop, plug it in and keep the lid open.
+- [ ] Both computers are online. Macs need macOS 13.5 or later. Windows 11 is best; if you're still on Windows 10, update it to 22H2 first. If one is a laptop, plug it in and keep the lid open.
 - [ ] On your main computer, install Tailscale ([Mac](https://tailscale.com/download/mac) · [Windows](https://tailscale.com/download/windows)), sign in and connect. It's free for personal use and lets your computers find each other across routers. You don't need to install it on the other one.
 - [ ] On your main computer, install Orca. It's a free, open-source app that runs several AI chats in one window.
   - Mac: download it for [Apple silicon](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg) or [Intel](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg) (Apple menu → About This Mac shows your chip), open the download, drag Orca to Applications, then open it.
@@ -127,7 +127,7 @@ Seeing a different message? Send a photo of it to Codex on your main computer, o
 
 ### 3. Watch the first task start
 
-Go back to your main computer. If Codex says it's pausing, wait until the other computer shows「准备好了」, then come back and tell it to continue. The first time, a「登录工蜂 Codex」(Sign in to worker Codex) window usually opens. If your main computer is a Mac, Codex also asks you to turn on one permission; on Windows there's no such step. Both are explained below.
+Go back to your main computer. If Codex says it's pausing, wait until the other computer shows「准备好了」, then come back and tell it to continue. The first time, you'll usually click through two windows:「登录工蜂 Codex」(Sign in to worker Codex), then a small one in the top-right corner that asks you to click「连接」(Connect) in Orca. Both are explained below.
 
 Codex then opens a new chat called「main-蜂王」(main queen) and starts a practice task on its own: the worker looks at a practice folder and reports the filenames inside.
 
@@ -144,11 +144,15 @@ This only appears if the other computer isn't signed in to Codex yet.
 </details>
 
 <details>
-<summary>Codex asks you to give Orca Computer Use a permission (Mac only)</summary>
+<summary>A small window in the top-right corner asks you to click「连接」(Connect)</summary>
 
-Codex needs it to fill in the worker's connection details in Orca for you. System Settings opens at the Accessibility page by itself. Turn on the switch next to Orca Computer Use, not the plain Orca above it. If it asks for a password, use this Mac's login password. Ignore the small window beside it. Then go back to the chat and say it's done.
+This is the last click. It lets Orca use the computer you just connected. The window is in Chinese, but Orca can be in English:
 
-If you'd rather not, tell Codex you want to fill them in yourself. A small window will guide you step by step. It's in Chinese, with Orca's English labels in parentheses.
+1. Click the gear at the bottom left of Orca. If a menu opens, choose Settings.
+2. Click Remote hosts on the left.
+3. Scroll down to the row named hive-a and move your mouse over it. A Connect button appears on the right. Click it.
+
+When the small window closes by itself, you're connected. Click Back to app at the top left to return to the chat. Codex does the rest.
 
 </details>
 

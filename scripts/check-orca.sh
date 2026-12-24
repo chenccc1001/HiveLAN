@@ -53,13 +53,10 @@ isolated_orca() {
 }
 isolated_orca agent-context --json >"$tmp/commands.json" ||
     bad "读不到 Orca 的命令清单"
-isolated_orca skills get orca-computer-use >/dev/null || bad "打不开电脑操控说明"
 isolated_orca skills get orchestration >/dev/null || bad "打不开派单说明"
 isolated_orca skills get orchestration --reference placement-and-remote >/dev/null || bad "打不开远程派活说明"
 isolated_orca skills install --skill orchestration --agent codex >/dev/null &&
     [ -s "$tmp/.agents/skills/orchestration/SKILL.md" ] || bad "Codex 的派单说明没有装到技能目录"
-[ -x "$REAL_ORCA/Contents/Resources/Orca Computer Use.app/Contents/MacOS/orca-computer-use-macos" ] ||
-    bad "找不到打开辅助功能权限时要用的 Orca Computer Use"
 python3 -I - "$REAL_ORCA/Contents/Resources/app.asar.unpacked/out" "$tmp/commands.json" \
     hive/SKILL.md hive/MAIN.md hive/README.md README.md <<'PY' || failed=1
 import glob, json, re, shlex, sys
@@ -71,18 +68,16 @@ known = {c['command']: set(c['flags']) for c in json.load(open(commands))['comma
 used = set()
 for body in text.values():
     used.update(re.findall(r'`(orca [^`]+)`', body) + re.findall(r'^(orca .+)$', body, re.M))
-# 自动填写和恢复另有几条表格里的操作和实测命令，正文没有写成长命令。
-computer = ' --environment local --app Orca --no-screenshot --json'
 used.update([
-    'orca computer click --element-index 1' + computer,
-    'orca computer set-value --element-index 1 --value example' + computer,
-    'orca computer perform-secondary-action --element-index 1 --action Expand' + computer,
-    'orca computer hotkey --key CmdOrCtrl+,' + computer,
-    'orca environment forget --environment example --yes --json',
     'orca orchestration brief --dispatch example',
     'orca orchestration send --from example --type worker_done --subject example --body example --task-id example --dispatch-id example --outcome succeeded',
     'orca agent send orca_session_id:example example --environment local --json',
 ])
+# 程序自己运行的命令也一起核对，只看命令名和参数名。
+program = open('hive/lib/orca.sh', encoding='utf-8').read()
+for name, rest in re.findall(r'_orca ((?:[a-z]+ )+)(.*)', program.replace('environment "$stop"', 'environment stop')):
+    used.add(f'orca {name}' + ' '.join(re.findall(r'--[a-z-]+', rest)))
+used.add('orca environment forget --environment --yes --json')
 for line in sorted(used):
     words = shlex.split(line)[1:]
     name = next((' '.join(words[:n]) for n in (3, 2, 1) if ' '.join(words[:n]) in known), None)
@@ -105,18 +100,16 @@ def words(pattern):
     return dict(flat(json.load(open(files[0], encoding='utf-8')))) if files else {}
 english, chinese = words('en-*.json'), words('zh-*.json')
 labels = [('远程主机', 'Remote hosts', '.settings.pages.remoteHosts'),
-          ('SSH 远程主机', 'SSH hosts', '.settings.Settings.'),
-          ('添加主机', 'Add host', '.settings.Ssh'), ('标签', 'Label', '.settings.SshTargetForm'),
-          ('主机或别名', 'Host or alias', '.settings.SshTargetForm'),
-          ('身份文件', 'Identity file', '.settings.SshTargetForm'),
           ('连接', 'Connect', '.settings.SshTargetCard'),
+          ('同步 ~/.ssh/config', 'Sync ~/.ssh/config', '.settings.SshPaneToolbar'),
+          ('返回应用', 'Back to app', '.settings.SettingsSidebar'),
           ('使用 Node.js 镜像…', 'Use a Node.js mirror…', '.settings.nodeDistMirrorDialog')]
 for zh, en, where in labels:
     if not any(where in key and str(value).rstrip(' *') == en and
                str(chinese.get(key)).rstrip(' *') == zh for key, value in english.items()):
         bad.append(f'设置页里找不到“{zh}”（{en}）')
-    if zh not in text['hive/SKILL.md']:
-        bad.append(f'说明书没提到“{zh}”')
+    if not any(zh in body for body in (*text.values(), program)):
+        bad.append(f'说明书和程序都没提到“{zh}”')
 
 other_labels = {
     '.components.onboarding.agentSurface.chat.label': '聊天界面',
@@ -128,8 +121,6 @@ other_labels = {
     '.components.native-chat.state.empty.title': '开始与 Codex 聊天',
     '.dashboard.sidebar.projects': '项目',
     '.auto.components.sidebar.SidebarSettingsHelpMenu.a428c25998': '设置',
-    '.auto.components.settings.RuntimeHostAccessForm.addServer': '添加服务器',
-    '.auto.components.settings.SshTargetForm.dc1dc52aaa': '用户名',
 }
 for key, zh in other_labels.items():
     label = re.sub(r'\{\{(?:agent|value0)\}\}', 'Codex', str(chinese.get(key)))

@@ -145,14 +145,26 @@ hive_dialog() {
             ObjC.import("Cocoa")
             var until, app = $.NSApplication.sharedApplication
             ObjC.registerSubclass({ name: "HiveWatch", methods: { "look:": { types: ["void", ["id"]], implementation: () => {
-                if ($.NSFileManager.defaultManager.fileExistsAtPath(until)) app.stopModalWithCode(0)
+                if (!$.NSFileManager.defaultManager.fileExistsAtPath(until)) return
+                app.stopModalWithCode(0)
+                // 没人动鼠标和键盘时，要补一个空事件，窗口才会马上关掉
+                app.postEventAtStart($.NSEvent.otherEventWithTypeLocationModifierFlagsTimestampWindowNumberContextSubtypeData1Data2(
+                    15, $.NSMakePoint(0, 0), 0, 0, 0, $(), 0, 0, 0), true)
             } } } })
             function run([title, ok, text, file]) {
                 until = file
                 app.setActivationPolicy(1)
-                const box = $.NSAlert.alloc.init
+                // 少了这一句，读屏软件看不见这个窗口
+                app.finishLaunching
+                const box = $.NSAlert.alloc.init, steps = $.NSTextField.wrappingLabelWithString(text)
                 box.messageText = title
-                box.informativeText = text
+                box.icon = $.NSImage.imageWithSystemSymbolNameAccessibilityDescription("cursorarrow.click.2", $())
+                    .imageWithSymbolConfiguration($.NSImageSymbolConfiguration.configurationWithPointSizeWeight(40, 0))
+                // 系统自带的正文只能居中，步骤要左对齐才好读
+                steps.font = $.NSFont.systemFontOfSize(13)
+                steps.selectable = false
+                steps.setFrameSize(steps.sizeThatFits($.NSMakeSize(300, 1000)))
+                box.accessoryView = steps
                 box.addButtonWithTitle(ok).keyEquivalent = ""
                 box.addButtonWithTitle("取消")
                 box.layout
