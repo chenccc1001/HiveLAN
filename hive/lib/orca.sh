@@ -130,6 +130,7 @@ cmd_attach() (
     [ "$#" = 1 ] || die "请告诉我要把哪台工蜂接到 Orca。"
     local name=$1 home tmp label was H L S E asked=no next deadline patience
     worker_conf "$name"
+    _enroll_name "$name"
     # 那台睡着了的话，Orca 也连不上，别让本人白点
     hive_ssh "$name" true || die "工蜂 $name 现在连不上。请看看那台电脑是不是睡着了、断网了，或者重启后停在登录画面。好了告诉我‘继续’。"
     home=$(hive_home)

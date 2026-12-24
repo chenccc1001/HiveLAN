@@ -135,6 +135,21 @@ done
 hive() { PATH="$tmp/bin:$PATH" "$root/bin/hive" "$@"; }
 reset() { rm -rf state && mkdir state; }
 
+# 原来同名的 SSH 别名不能被新接的工蜂顶掉。
+(
+    source "$root/lib/enroll.sh"
+    export HOME="$tmp/conflict"
+    mkdir -p "$HOME/.ssh"
+    printf 'Host other hive-a\n  HostName my-server\nHost *\n  User me' >"$HOME/.ssh/config"
+    touch state/dead
+    cmd_attach a >out 2>err
+    rm state/dead
+    /usr/bin/ssh -G -F "$HOME/.ssh/config" hive-a true >effective || exit 1
+    contains effective 'hostname my-server'
+    contains err '换个名字'
+    printf '\357\273\277Host "HIVE-A"\r\n' >"$HOME/.ssh/config"
+    _enroll_taken hive-a || fail "带标记的同名设置没认出来"
+) || fail "工蜂顶掉了本人原来的同名电脑"
 # 配置是链接时保留链接和权限。不能写就停，不给本人改权限。
 (
     source "$root/lib/enroll.sh"
@@ -163,7 +178,7 @@ reset() { rm -rf state && mkdir state; }
     grep() {
         local rc
         command grep "$@"; rc=$?
-        if [ "${!#}" = "$HOME/.ssh/config" ] && [ ! -e checked ]; then
+        if [ "$1" = -Fxq ] && [ "${!#}" = "$HOME/.ssh/config" ] && [ ! -e checked ]; then
             touch checked
             /bin/sleep 0.5
         fi

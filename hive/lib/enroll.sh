@@ -1,8 +1,17 @@
 # shellcheck shell=bash
 # 蜂王初始化、邀请、认领和维护。由 bin/hive 加载。
 
+# Include 放在最前面，同名会盖过本人原来的 Host。只看写明的别名，Host * 仍作默认设置。
+_enroll_taken() {
+    local bom=$'\357\273\277'
+    LC_ALL=C grep -Eiq "^($bom)?[[:space:]]*Host[[:space:]=]+([^#]*[[:space:]])?\"?$1\"?([[:space:]#]|$)" "$HOME/.ssh/config" 2>/dev/null
+}
+
 _enroll_name() {
     valid_name "${1:-}" || die "工蜂名用 1 到 16 个小写字母、数字或短横线，开头不能是短横线。"
+    if _enroll_taken "hive-$1"; then
+        die "原来的远程登录设置里已经有 hive-$1 了，请给工蜂换个名字。"
+    fi
     if [[ $1 = *-[0-9]* ]] && [ "$(_orca_alias "${1%-*}")" = "hive-$1" ]; then
         die "这个名字已经被工蜂 ${1%-*} 用来连接 Orca，请换个名字。"
     fi
@@ -305,7 +314,7 @@ _orca_retire() {
     while :; do
         printf '%s\n' "$1" >>"$home/retired" || return 1
         alias=$(_orca_alias "$1")
-        [ -f "$home/workers/${alias#hive-}.conf" ] || break
+        [ -f "$home/workers/${alias#hive-}.conf" ] || _enroll_taken "$alias" || break
     done
 }
 
