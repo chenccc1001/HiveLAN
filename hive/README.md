@@ -32,6 +32,12 @@
    - **Windows** 下载[安装程序](https://github.com/stablyai/orca/releases/latest/download/orca-windows-setup.exe)，双击它，等几分钟，装好后 Orca 会自己打开。以后双击桌面上的 Orca 图标打开。
    - 下载太慢或打不开，就换 Orca 官网的地址，文件是一样的：[Apple 芯片版](https://downloads.orca.dev/latest/orca-macos-arm64.dmg) · [Intel 芯片版](https://downloads.orca.dev/latest/orca-macos-x64.dmg) · [Windows 版](https://downloads.orca.dev/latest/orca-windows-setup.exe)。
 4. 第一次打开 Orca，选「聊天界面」，默认智能体选 Codex，其他几页点「继续」。接着点「安装 Codex」，装好后点「登录」，在打开的网页里用 ChatGPT 账号登录。Windows 上网页可能开在 Orca 后面，点任务栏上变红的浏览器图标就能看到。
+
+   <picture>
+     <source media="(max-width: 600px)" srcset="../docs/assets/guide/orca-first-mobile.webp" />
+     <img src="../docs/assets/guide/orca-first.webp" width="100%" alt="第一次打开 Orca 要点的三处：一，选「聊天界面」，点「继续」；二，默认智能体选「Codex」，后面几页都点「继续」；三，点「安装 Codex」，装好后点「登录」。" />
+   </picture>
+
 5. 回到 Orca，点顶部的「Codex Chat」标签，旁边多出来的英文标签不用管。对 Codex 说「你好」，能收到回复就行。以后找不到这个聊天，就点顶部标签栏的「＋」→ Codex，选聊天，别选带「(CLI)」的。
 6. 把下面这句话发过去：
 
@@ -125,6 +131,9 @@
 1. 点「开始」，搜 `PowerShell`，打开「Windows PowerShell」。
 2. 按 <kbd>Ctrl</kbd> + <kbd>V</kbd> 粘贴整行邀请，按 <kbd>回车</kbd>。
 3. 屏幕变暗，问「你要允许此应用对你的设备进行更改吗？」时，点「是」。别直接按回车，默认选中的是「否」。
+
+   <img src="../docs/assets/guide/uac.webp" width="380" alt="Windows 问「你要允许此应用对你的设备进行更改吗？」，要点左边的「是」，右边蓝色的「否」是默认选中的。" />
+
 4. 会多开一个窗口，在里面下载安装 Git、Tailscale 和远程登录，一共约 250 MB，网慢时要十几分钟。两个窗口都别关，装完它自己会关。
 5. 原来的窗口显示「准备好了」以后，回主力电脑看进度。
 
@@ -182,7 +191,9 @@ Codex 等了很久才会停下，原话是「我先暂停等候。请看看另�
 3. 登录好以后，屏幕右上角会弹出一个小窗口，请你在 Orca 里点一下「连接」。照它写的做，或者看下面的折叠。它自己关掉，就是连上了。点左上角的「返回应用」回到聊天，等 Codex 说「工蜂 a 接好了」。
 4. 只要求接入的话，到这里就结束了。要求了练习，Codex 会打开新对话「main-蜂王」，自动派一次练习：工蜂只看一眼练习文件夹，报回里面的文件名，不读内容。这次练习会用到工蜂那台电脑上登录的 Codex 账号额度。
 
-**看到「工蜂 a 找到了〈名字〉，第一次派活成功。」就对了。** a 是你的工蜂名，〈名字〉是随机生成的示例卡名，比如「示例卡-7Q2mK8」。
+**看到「工蜂 a 找到了〈名字〉，第一次派活成功。」就对了。** a 是你的工蜂名，〈名字〉是随机生成的示例卡名，像这样：
+
+<img src="../docs/assets/guide/first-task.webp" width="560" alt="Orca 里的「main-蜂王」对话。工蜂 a 列完练习文件夹后，Codex 说「工蜂 a 找到了〈示例卡-4dA4XN〉，第一次派活成功。以后就在这里说想做什么。」" />
 
 <details>
 <summary>主力电脑弹出「登录工蜂 Codex」</summary>
@@ -203,6 +214,8 @@ Codex 等了很久才会停下，原话是「我先暂停等候。请看看另�
 <summary>右上角的小窗口请你点「连接」</summary>
 
 Orca 会自己认出刚接好的电脑，只差你点一下。界面是英文的话，按括号里的名称找。
+
+<img src="../docs/assets/guide/connect.webp" width="100%" alt="Orca 的「远程主机」设置页。一，点左下角的齿轮；二，点左边的「远程主机」；三，点「hive-a」那一行右边的「连接」。右上角是写着这几步的小窗口。" />
 
 1. 点 Orca 左下角的齿轮，弹出菜单就再点「设置」（Settings）。
 2. 点左边的「远程主机」（Remote hosts）。
