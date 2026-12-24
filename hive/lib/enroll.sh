@@ -292,7 +292,6 @@ _enroll_write_conf() {
     printf 'HOST=%s\nUSER=%q\nOS=%s\nARCH=%s\nADDED=%s\n' "$HOST" "$USER" "$OS" "$ARCH" "$ADDED" >"$1"
 }
 
-# 在子进程中读各台工蜂的配置，避免覆盖调用方的 HOST 和 USER。
 _enroll_base() {
     local home
     home=$(hive_home)

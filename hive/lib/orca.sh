@@ -86,12 +86,13 @@ _orca_include() {
 # 在 Orca 里找这台工蜂。H 是那一行的编号，L 是名称，S 是连接状态，E 是 Orca 在工蜂上准备好以后的编号。
 # 0.4 版带着手工加的那一行叫“工蜂 a”，接着用。
 _orca_look() {
-    local file=$2 i count label
+    local file=$2 i count label alias
+    alias=$(_orca_alias "$1")
     H='' L='' S='' E=''
     _orca host list --json >"$file" && count=$(json_get "$file" result.hosts) || return 1
     for ((i=0; i<count; i++)); do
         label=$(json_get "$file" "result.hosts.$i.name")
-        [ "$label" = "$(_orca_alias "$1")" ] || [ "$label" = "工蜂 $1" ] || continue
+        [ "$label" = "$alias" ] || [ "$label" = "工蜂 $1" ] || continue
         [ "$(json_get "$file" "result.hosts.$i.kind")" = ssh ] && [ "$S" != connected ] || continue
         L=$label
         H=$(json_get "$file" "result.hosts.$i.id")
