@@ -566,7 +566,9 @@ cmd_connect() (
     hive_lock "$lock" || die "正在连接工蜂 $1，请等它接完。要接的是另一台，就换个名字。"
     hive_on_exit hive_unlock "$lock"
     conf="$(hive_home)/workers/$1.conf"
-    if [ -f "$conf" ] && ! grep -Fqx ARCH=unknown "$conf"; then
+    if grep -Fqx ARCH=unknown "$conf" 2>/dev/null; then
+        say "上次已经找到工蜂 $1，接着等它打开远程登录。"
+    elif [ -f "$conf" ]; then
         say "工蜂 $1 以前接过，这次只检查一遍。要接的是另一台电脑，就换个名字。"
     else
         _enroll_joined "$1"

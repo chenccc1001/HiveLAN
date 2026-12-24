@@ -341,6 +341,18 @@ done
 # a 的登录设置末尾没有换行，还有旧编码的字，b 是用 Bash 的老账号。
 printf 'alias a=1 # \265\304' >"$tmp/a/.zprofile"
 printf 'alias b=1\n' >"$tmp/b/.profile"
+# 上次等远程登录时被中断，旧记录还在，那台电脑也暂时不在线。
+printf 'HOST=old\nUSER=old\nOS=unknown\nARCH=unknown\n' >"$HIVE_HOME/workers/a.conf"
+touch "$tmp/alone"
+(
+    source "$root/lib/enroll.sh"
+    source "$tmp/app/lib/orca.sh"
+    cmd_add() { echo 接着添加; }
+    cmd_login() { :; }
+    cmd_attach() { :; }
+    cmd_connect a
+) >"$tmp/log" 2>&1 && contains "$tmp/log" 接着添加 || { cat "$tmp/log"; fail "中断后始终要求用原名继续"; }
+rm -f "$tmp/alone" "$tmp/waited" "$HIVE_HOME/workers/a.conf"
 touch "$tmp/duplicate"
 if BASH_ENV="$tmp/fast" hive add a >"$tmp/log" 2>&1; then fail "同名设备"; fi
 contains "$tmp/log" '多台'
