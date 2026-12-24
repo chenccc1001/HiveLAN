@@ -120,14 +120,16 @@ _orca_done() {
 # 把工蜂接到 Orca，备好两边的练习文件夹。已经接好的，查一遍就过。
 cmd_attach() (
     [ "$#" = 1 ] || die "请告诉我要把哪台工蜂接到 Orca。"
-    local name=$1 home tmp label was H L S E asked=no next deadline
+    local name=$1 home tmp label was H L S E asked=no next deadline patience
     worker_conf "$name"
+    # 那台睡着了的话，Orca 也连不上，别让本人白点
+    hive_ssh "$name" true || die "工蜂 $name 现在连不上。请看看那台电脑是不是睡着了、断网了，或者重启后停在登录画面。好了告诉我‘继续’。"
     home=$(hive_home)
     tmp=$(mktemp -d "$home/attach.XXXXXXXX") || die "创建临时文件夹失败。"
     hive_on_exit _orca_done "$tmp"
     _enroll_ssh_config "$home/ssh_config" && _orca_include || die '没能写入 ~/.ssh/config，请看看它是不是锁住了，再告诉我“重试”。'
     _orca_look "$name" "$tmp/list" || die 'Orca 没有回应。请在主力电脑上打开 Orca，再告诉我“重试”。'
-    deadline=$((SECONDS + 1800)) next=$((SECONDS + 30)) was=$S
+    deadline=$((SECONDS + 1800)) next=$((SECONDS + 30)) patience=$((SECONDS + 60)) was=$S
     until _orca_ready; do
         if [ -e "$tmp/done" ]; then
             :
@@ -135,6 +137,8 @@ cmd_attach() (
             : >"$tmp/done"
             say "Orca 连上工蜂 $name 了，正在那边做准备，要几分钟。现在可以点左上角的‘返回应用’，回到聊天。"
             deadline=$((SECONDS + 900)) next=$((SECONDS + 30))
+        elif [[ $S = connecting || $S = deploying-relay || $S = reconnecting ]] && (( SECONDS < patience )); then
+            : # Orca 正在自己连，先等一分钟
         elif [ "$asked" = no ]; then
             asked=yes label=${L:-$(_orca_alias "$name")}
             rm -f "$tmp/answer"

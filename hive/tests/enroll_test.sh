@@ -274,8 +274,8 @@ sed -i '' '1s/.*/1000000000/' "$cache"
 if API_RESULT=offline hive invite a >"$tmp/reuse" 2>&1; then fail "复用了过期邀请"; fi
 absent "$tmp/reuse" "$line"
 hive invite a >"$tmp/reuse" && [ "$(head -1 "$cache")" -gt "$(date +%s)" ] || fail "未重发邀请"
-contains "$root/SKILL.md" '新聊天里只说“继续”，先问另一台是否已准备好'
-contains "$root/SKILL.md" '还没粘贴就重新复制邀请，过期会自动换新'
+contains "$root/SKILL.md" '本人说“继续”“重试”，都原样再运行一次这条命令'
+contains "$root/SKILL.md" '过期自动换新'
 source "$root/lib/common.sh" || exit 1
 (
     source "$root/lib/enroll.sh" && source "$root/lib/depot.sh" || exit 1

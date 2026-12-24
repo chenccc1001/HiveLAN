@@ -161,6 +161,13 @@ hive attach a >out 2>err && [ ! -e state/window ] && cmp record "$Q/.hive-orca-a
 reset
 if USER_DOES=cancel hive attach a >out 2>err; then fail "取消了还算接好"; fi
 contains err '请告诉我“继续”'
+reset
+if DROP=1 hive attach a >out 2>err; then fail "那台睡着了也算接好"; fi
+contains err '工蜂 a 现在连不上'; [ ! -e state/window ] || fail "那台睡着了还请本人去点"
+printf ',{"kind":"ssh","name":"hive-a","id":"h1","connected":false,"connectionStatus":"reconnecting"}' >state/rows
+( /bin/sleep 0.5; "$CONNECT" ) &
+hive attach a >out 2>err && [ ! -e state/window ] || fail "Orca 正在自己连，还弹了小窗口"
+wait
 reset; touch state/dead
 if hive attach a >out 2>err; then fail "Orca 没开也算接好"; fi
 contains err '请在主力电脑上打开 Orca'
@@ -256,10 +263,8 @@ DROP=1 hive remove b --force >out 2>err && contains state/calls 'environment｜f
 echo "通过：移除时先退出 Orca，离线就停，那台不在了只在这边忘掉"
 
 grep -Fq '.hive-orca-a.txt' "$root/MAIN.md" && grep -Fq 'orcadDeployment.sshTargetId' "$root/MAIN.md" || fail "教程未核对记录"
-grep -q '关闭编辑页。该行未连接且不在连接中时点“连接”' "$root/SKILL.md" || fail "复用漏了连接"
-for field in '标签（Label）.*名称' '主机或别名（Host or alias）.*电脑地址' '身份文件（Identity file）.*钥匙文件'; do
-    grep -q "^| $field" "$root/SKILL.md" && grep -q "^| $field\|^| ${field%%.*} |" "$root/README.md" || fail "手填漏项 $field"
-done
+contains "$root/SKILL.md" '把鼠标移到 `hive-a` 那一行，点“连接”'
+contains "$root/SKILL.md" '都原样再运行一次这条命令'
 contains "$root/SKILL.md" 'hive invite a --new'
 for guide in SKILL.md MAIN.md; do contains "$root/$guide" "每个单引号写成 \`'\\''\`"; done
 contains "$root/SKILL.md" '另一个名字（hive-b）'
@@ -267,18 +272,18 @@ contains "$root/SKILL.md" '工蜂上已有另一份 Codex'
 # Codex 默认只把名字和位置给 AI 看，说明文字不给，名字要一看就懂
 contains "$root/SKILL.md" 'name: hivelan-connect-worker-computers'
 contains "$root/SKILL.md" '只要求接入就到此为止，不派活'
+contains "$root/SKILL.md" '.local/bin/hive practice a'
 for state in starting ready start_unknown stopping stop_unknown; do
     grep -Fq '`'"$state"'`' <<<"$(grep -F 'orca orchestration worker-list --environment local --include-remote --json' "$root/SKILL.md")" || fail "移除工蜂时漏了状态 $state"
 done
-contains "$root/SKILL.md" '--prompt "本人已要求一次只读练习。工蜂 a，练习目录「${W##*[\\/]}」'
 contains "$root/MAIN.md" '不把卡片名'
 contains "$root/MAIN.md" '逐字相同'
 contains "$root/MAIN.md" 'task-list --environment local'
+contains "$root/MAIN.md" '查原任务，不重派'
+contains "$root/MAIN.md" '工蜂 a 找到了〈名字〉，第一次派活成功'
 for guide in SKILL.md MAIN.md; do
     absent "$root/$guide" '下一步'
-    contains "$root/$guide" '查原任务，不重派'
-    contains "$root/$guide" '工蜂 a 找到了〈名字〉，第一次派活成功'
     grep -q 'ORCA_CLI_COMMAND.*未设置才用.*command -v orca' "$root/$guide" || fail "$guide 缺少命令定位"
     grep -q "普通文件夹，不用 Git 项目.*开发工具" "$root/$guide" || fail "$guide 漏了练习目录提醒"
 done
-echo "通过：连接手填三项、一次只读练习、回执丢失与核对话术"
+echo "通过：点一下连接、一次只读练习、回执丢失与核对话术"
