@@ -27,7 +27,7 @@ b="$LAB/b/home"
 hive="$HOME/.local/bin/hive"
 mkdir -p "$HOME/.ssh" "$LAB/bin" "$LAB/dist" "$LAB/src" || exit 1
 echo '# 原有内容' >"$LAB/original" && cp "$LAB/original" "$HOME/.ssh/authorized_keys" || exit 1
-for cmd in curl open orca pbcopy pbpaste osascript ssh-shim tailscale ssh sudo caffeinate; do
+for cmd in curl open orca pbcopy pbpaste osascript ssh-shim tailscale ssh sudo caffeinate defaults; do
     ln -s "$src/tests/e2e/mock" "$LAB/bin/$cmd" || exit 1
 done
 

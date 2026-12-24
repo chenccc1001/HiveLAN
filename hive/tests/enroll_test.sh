@@ -250,6 +250,12 @@ contains "$tmp/dialog" '[取消, 存成文件]'
 contains "$tmp/dialog" 'Ctrl+V'
 contains "$tmp/dialog" '打开“Windows PowerShell”'
 hive invite a >"$tmp/log" 2>&1 && cmp "$tmp/log" "$tmp/invite" || fail "两种邀请串了"
+cat >"$tmp/bin/defaults" <<'SH'
+#!/bin/bash
+[ "$*" = 'read -g AppleLanguages' ] || exit 2
+printf '(\n    "%s",\n)\n' "${INVITEE_LANGUAGE:-zh-Hans}"
+SH
+chmod +x "$tmp/bin/defaults" || exit 1
 for system in mac windows; do
     options=()
     [ "$system" = mac ] || options=(--windows)
@@ -266,15 +272,28 @@ for system in mac windows; do
         [ "$(grep -Fo "$hint" "$tmp/english-invite" | wc -l)" -eq 1 ] || fail "邀请里的 $hint 没有恰好出现一次"
     done
     contains "$tmp/english-invite" 'fake-join-key'
-    # 断网时实际执行两种邀请，只替换下载程序。PowerShell 在装有 pwsh 的测试机上跑。
+    # 主力电脑的语言不用改。断网时的首尾由粘贴邀请的电脑决定。
     if [ "$system" = mac ]; then
-        /bin/bash "$tmp/english-invite" >"$tmp/offline" 2>&1 && fail "断网却成功"
+        for language in zh-Hans en-US; do
+            if INVITEE_LANGUAGE=$language /bin/bash "$tmp/english-invite" >"$tmp/offline" 2>&1; then fail "断网却成功"; fi
+            if [ "$language" = zh-Hans ]; then
+                contains "$tmp/offline" '正在准备连接，请别关窗口。'
+                contains "$tmp/offline" '邀请没下载好。检查网络，再粘贴一次。'
+                absent "$tmp/offline" 'Getting ready'
+                absent "$tmp/offline" 'Download failed'
+            else
+                contains "$tmp/offline" 'Getting ready. Keep this window open.'
+                contains "$tmp/offline" 'Download failed. Check your connection and paste again.'
+                no_han "$tmp/offline"
+            fi
+        done
     elif command -v pwsh >/dev/null; then
+        language=$(pwsh -NoProfile -Command '$PSUICulture') || fail "读不到 PowerShell 的语言"
         TEMP="$tmp" pwsh -NoProfile -Command 'function curl.exe { }; & ([scriptblock]::Create([IO.File]::ReadAllText($env:FIXTURE + "/english-invite")))' >"$tmp/offline" || fail "PowerShell 邀请不能运行"
-    fi
-    if [ "$system" = mac ] || command -v pwsh >/dev/null; then
-        contains "$tmp/offline" '正在准备连接，请别关窗口。Getting ready.'
-        contains "$tmp/offline" '邀请没下载好。检查网络，再粘贴一次。Download failed.'
+        case "$language" in
+            ''|zh*) contains "$tmp/offline" '正在准备连接，请别关窗口。'; contains "$tmp/offline" '邀请没下载好。'; absent "$tmp/offline" 'Getting ready' ;;
+            *) contains "$tmp/offline" 'Getting ready.'; contains "$tmp/offline" 'Download failed.'; no_han "$tmp/offline" ;;
+        esac
     fi
     [ "$system" = mac ] && buttons='[Cancel, Save as a file, Copy invitation]' || buttons='[Cancel, Save as a file]'
     contains "$tmp/dialog" "$buttons"

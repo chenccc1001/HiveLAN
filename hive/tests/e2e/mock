@@ -18,6 +18,9 @@ case $cmd in
             *打开登录网页*) echo 打开登录网页 ;;
             *) exit 2 ;;
         esac ;;
+    defaults)
+        [ "$*" = 'read -g AppleLanguages' ] || exit 2
+        printf '(\n    "zh-Hans",\n)\n' ;;
     pbcopy) [[ ${LC_ALL:-} == *.UTF-8 ]] || { : >"$LAB/clipboard"; exit 0; }; cat >"$LAB/clipboard" ;;
     pbpaste) cat "$LAB/clipboard" ;;
     orca) echo '{"result":{"hosts":[]}}' ;;
@@ -65,7 +68,7 @@ case $cmd in
         [[ $out = "$LAB/"* ]] || exit 2
         case $url in
             "https://cdn.jsdelivr.net/gh/hive-a/example@$REV/hive/join.sh")
-                [ "$(head -1 "$HIVE_JOIN_ROOT/log")" = '正在准备连接，请别关窗口。Getting ready. Keep this window open.' ] &&
+                [ "$(head -1 "$HIVE_JOIN_ROOT/log")" = '正在准备连接，请别关窗口。' ] &&
                     touch "$HIVE_JOIN_ROOT/prompt-before-download"
                 echo broken >"$out"; exit ;;
             "https://gh-proxy.com/https://raw.githubusercontent.com/hive-a/example/$REV/hive/join.sh") file="$LAB/src/hive/join.sh" ;;

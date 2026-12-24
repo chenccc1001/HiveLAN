@@ -230,20 +230,22 @@ _enroll_make_invite() (
     _enroll_api "$token" tailnet/-/keys -X POST -H 'Content-Type: application/json' --data "$body" >"$response" ||
         _enroll_api_error "$?"
     auth=$(json_get "$response" key) && [ -n "$auth" ] || die "没能收到邀请，请检查主力电脑的授权。"
-    # 下载之前还不知道另一台电脑的语言。PowerShell 5.1 也会把弯引号当成代码里的引号。
-    local preparing='正在准备连接，请别关窗口。Getting ready. Keep this window open.'
-    local failed='邀请没下载好。检查网络，再粘贴一次。Download failed. Check your connection and paste again.'
+    # 这两句在另一台电脑上显示，粘贴时才读那台电脑的语言。
+    # PowerShell 5.1 也会把弯引号当成代码里的引号。
+    local preparing='正在准备连接，请别关窗口。' preparing_en='Getting ready. Keep this window open.'
+    local failed='邀请没下载好。检查网络，再粘贴一次。' failed_en='Download failed. Check your connection and paste again.'
     if [ "$2" = windows ]; then
         # 在 PowerShell 5.1 和 7 里都能直接粘贴。下得完整不完整都只看摘要。
         # 实测按 Ctrl+V 时，后面偶尔会多出“6;47;22;0;8;1_”，接好了还报一片红字。末尾的 # 让它不起作用。
-        printf "& { '$preparing'; \$f=\"\$env:TEMP\\hive-join.ps1\"; foreach (\$u in '%s','%s','%s') { curl.exe -qfsL --ssl-no-revoke --connect-timeout 10 --max-time 20 -o \$f \$u; if ((Get-FileHash \$f -Algorithm SHA256 -ea 0).Hash -eq '%s') { powershell.exe -NoProfile -ExecutionPolicy Bypass -File \$f -Name '%s' -QueenKey '%s' -AuthKey '%s'; [IO.File]::Delete(\$f); return } }; '$failed' } #\n" \
-            "$cdn" "https://gh-proxy.com/$raw/hive/$file" "$raw/hive/$file" "$sha" "$1" "$public" "$auth"
+        printf "& { \$zh=!\$PSUICulture -or \$PSUICulture -like 'zh*'; if (\$zh) { '%s' } else { '%s' }; \$f=\"\$env:TEMP\\hive-join.ps1\"; foreach (\$u in '%s','%s','%s') { curl.exe -qfsL --ssl-no-revoke --connect-timeout 10 --max-time 20 -o \$f \$u; if ((Get-FileHash \$f -Algorithm SHA256 -ea 0).Hash -eq '%s') { powershell.exe -NoProfile -ExecutionPolicy Bypass -File \$f -Name '%s' -QueenKey '%s' -AuthKey '%s'; [IO.File]::Delete(\$f); return } }; if (\$zh) { '%s' } else { '%s' } } #\n" \
+            "$preparing" "$preparing_en" "$cdn" "https://gh-proxy.com/$raw/hive/$file" "$raw/hive/$file" \
+            "$sha" "$1" "$public" "$auth" "$failed" "$failed_en"
         return
     fi
-    printf '( echo "%s"; f=$(mktemp) || exit 1; trap %s EXIT; for u in %s %s %s; do if curl -qfsSL --proto "=https" --connect-timeout 10 --max-time 20 -o "$f" "$u" 2>/dev/null && h=$(shasum -a 256 <"$f") && [ "${h%%%% *}" = %s ]; then /bin/bash "$f" --name %s --queen-key %s --authkey %s --ts-version %s --release-base %s; exit $?; fi; done; echo "%s" >&2; exit 1 )\n' \
-        "$preparing" "$(shell_quote 'rm -f "$f"')" "$(shell_quote "$cdn")" "$(shell_quote "https://gh-proxy.com/$raw/hive/join.sh")" \
+    printf '( ui=$(defaults read -g AppleLanguages 2>/dev/null | sed -n "2p"); message() { case "$ui" in ""|*zh*) echo "$1";; *) echo "$2";; esac; }; message "%s" "%s"; f=$(mktemp) || exit 1; trap %s EXIT; for u in %s %s %s; do if curl -qfsSL --proto "=https" --connect-timeout 10 --max-time 20 -o "$f" "$u" 2>/dev/null && h=$(shasum -a 256 <"$f") && [ "${h%%%% *}" = %s ]; then /bin/bash "$f" --name %s --queen-key %s --authkey %s --ts-version %s --release-base %s; exit $?; fi; done; message "%s" "%s" >&2; exit 1 )\n' \
+        "$preparing" "$preparing_en" "$(shell_quote 'rm -f "$f"')" "$(shell_quote "$cdn")" "$(shell_quote "https://gh-proxy.com/$raw/hive/join.sh")" \
         "$(shell_quote "$raw/hive/join.sh")" "$HIVE_JOIN_SHA256" "$1" "$(shell_quote "$public")" \
-        "$(shell_quote "$auth")" "$(shell_quote "$HIVE_TS_VERSION")" "$(shell_quote "$HIVE_RELEASE_BASE")" "$failed"
+        "$(shell_quote "$auth")" "$(shell_quote "$HIVE_TS_VERSION")" "$(shell_quote "$HIVE_RELEASE_BASE")" "$failed" "$failed_en"
 )
 
 # 只查 Peer，不查 Self。设备名、地址来自网络，写入可执行配置前逐项校验。
