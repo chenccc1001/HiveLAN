@@ -3,6 +3,9 @@
 
 _enroll_name() {
     valid_name "${1:-}" || die "工蜂名用 1 到 16 个小写字母、数字或短横线，开头不能是短横线。"
+    if [[ $1 = *-[0-9]* ]] && [ "$(_orca_alias "${1%-*}")" = "hive-$1" ]; then
+        die "这个名字已经被工蜂 ${1%-*} 用来连接 Orca，请换个名字。"
+    fi
 }
 
 _enroll_key() {
@@ -296,7 +299,14 @@ _orca_alias() {
 }
 
 _orca_retire() {
-    printf '%s\n' "$1" >>"$(hive_home)/retired" && _enroll_ssh_config "$(hive_home)/ssh_config"
+    local home alias
+    home=$(hive_home)
+    # 本人可能已经有一台叫 a-2，重接 a 时就要跳过这个名字。
+    while :; do
+        printf '%s\n' "$1" >>"$home/retired" || return 1
+        alias=$(_orca_alias "$1")
+        [ -f "$home/workers/${alias#hive-}.conf" ] || break
+    done
 }
 
 _enroll_hosts() (

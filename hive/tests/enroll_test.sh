@@ -455,6 +455,23 @@ hive status a >"$tmp/status" && contains "$tmp/status" 'a  在线' || fail "状�
 ) || fail "同时读写时丢了一台工蜂的 SSH 别名"
 say "通过：同时写入 SSH 配置时保留两台工蜂的别名"
 
+# a 重接的第二个别名不能指向本人起名为 a-2 的另一台。
+(
+    source "$root/lib/enroll.sh"
+    export HIVE_HOME="$tmp/parallel"
+    cp "$HIVE_HOME/workers/b.conf" "$HIVE_HOME/workers/a-2.conf" || exit 1
+    for round in 1 2; do
+        _orca_retire a && _enroll_ssh_config "$HIVE_HOME/ssh_config" || exit 1
+        alias=$(_orca_alias a)
+        /usr/bin/ssh -G -F "$HIVE_HOME/ssh_config" "$alias" true | grep -Fxq 'hostname 100.x.y.z' ||
+            fail "$alias 指向了另一台工蜂"
+        [ "$alias" != "${previous:-}" ] || fail "又用了被删过的别名"
+        previous=$alias
+    done
+    if (_enroll_name "${alias#hive-}") 2>"$tmp/log"; then fail "把已占用的别名给了新工蜂"; fi
+    contains "$tmp/log" 换个名字
+) || exit 1
+
 # 逐段比较版本。状态查询只读，写入前台失败时不得继续安装。
 remote="$tmp/a/.hive"
 echo 0.10.0 >"$tmp/app/VERSION"

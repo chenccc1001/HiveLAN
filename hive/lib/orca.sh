@@ -150,7 +150,7 @@ cmd_attach() (
             say "请照右上角的小窗口做：点 Orca 左下角的齿轮，打开‘设置 → 远程主机’，把鼠标移到‘${label}’那一行，点‘连接’。"
         elif [ -s "$tmp/answer" ]; then
             case $(cat "$tmp/answer") in
-                0) _orca_retire "$name" || die "换名字没有成功，请重试。"
+                0) _orca_retire "$name" && _enroll_ssh_config "$home/ssh_config" || die "换名字没有成功，请重试。"
                    asked=no ;;
                 1) die '还没接到 Orca。想接着接，请告诉我“继续”。' ;;
                 *) say "小窗口没能打开，照上面这句做就行，我会一直等。"
@@ -274,7 +274,7 @@ _orca_drop() (
     fi
     if [ -n "$H" ]; then
         _orca host rm --host "ssh:$H" --json >/dev/null || return 1
-        [ "$L" = "工蜂 $name" ] || printf '%s\n' "$name" >>"$home/retired"
+        [ "$L" = "工蜂 $name" ] || _orca_retire "$name" || return 1
     fi
     IFS= read -r q 2>/dev/null <"$home/practice-path" && rm -f "$q/.hive-orca-$name.txt"
     return 0
