@@ -317,6 +317,8 @@ restart_bee() {
     return 0
 }
 step "登录：网页真的打开，登录结果真的转给工蜂。没有真的 ChatGPT 账号，最后一步用假钥匙代替"
+# 这台 Windows 从没开过浏览器，先关掉 Edge 的欢迎页，截图才看得到登录页
+[ -z "${WINDIR:-}" ] || raw reg.exe add 'HKLM\SOFTWARE\Policies\Microsoft\Edge' /v HideFirstRunExperience /t REG_DWORD /d 1 /f >/dev/null
 hive login a >"$out/hint" 2>&1 &
 logging=$!
 click 打开登录网页
