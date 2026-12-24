@@ -220,8 +220,6 @@ expect not_logged_in "$(agents_status a)"
 unset -f sleep
 echo "通过：缺应用就停、清单读不懂只提醒、双架构、坏包换源、保护旧文件、回执、断点续传、补装和缓存"
 
-# 这里只验证何时把工蜂交给 Orca，具体连接资料由 Orca 测试核对。
-orca_hint() { echo "$1" >>"$tmp/hints"; }
 touch "$WORKER/unreadable"
 expect unknown "$(agents_status a)"
 if (cmd_login a) >"$tmp/error" 2>&1; then fail "查不清却登录"; fi
@@ -271,8 +269,7 @@ expect "https://auth.openai.com/codex/device XXXX-XXXXX" "$(cat "$WORKER/lost")"
 [ ! -e "$WORKER/drop-poll" ] && [ ! -e "$WORKER/.hive/login/code" ] || fail "未恢复轮询或未清理验证码"
 awk '/设备代码登录/ {ready=1} /XXXX-XXXXX/ {if (!ready || $0!="XXXX-XXXXX") exit 1; count++}
     END {if (count!=1) exit 1}' "$tmp/login" || fail "开关提示须在独行验证码之前"
-grep -q '已登录，正在帮你接到 Orca' "$tmp/login" || fail "未提示登录结果"
-expect a "$(cat "$tmp/hints")"
+[ "$(tail -1 "$tmp/login")" = '工蜂 a 的 Codex 已登录。' ] || fail "未提示登录结果"
 expect logged_in "$(agents_status a)"
 expect XXXX-XXXXX "$(cat "$HOME/clipboard")"
 contains "$HOME/dialogs" "复制并打开授权页"
@@ -281,7 +278,6 @@ before=$(cat "$HOME/dialogs")
 cmd_login a >"$tmp/again" || exit 1
 expect "$before" "$(cat "$HOME/dialogs")"
 if grep -Eq 'XXXX-XXXXX|设备代码登录' "$tmp/again"; then fail "已登录却又提示授权"; fi
-expect "$(printf 'a\na')" "$(cat "$tmp/hints")"
 expect https://auth.openai.com/codex/device "$(cat "$HOME/browser")"
 expect 3 "$(grep -c start "$WORKER/starts")"
 # 助手一次续读可能同时拿到验证码和等待提示，此时复制弹窗已经关闭。
@@ -325,7 +321,6 @@ touch "$HOME/copy-fail"
 if _login_copy a XXXX-XXXXX; then fail "复制失败未走后备"; fi
 expect "$before" "$(cat "$HOME/browser")"
 rm "$HOME/copy-fail"
-expect "$(printf 'a\na')" "$(cat "$tmp/hints")"
 echo "通过：失败和超时提示旧码作废，断线暂停填码，均不接入 Orca"
 
 

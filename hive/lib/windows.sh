@@ -54,7 +54,7 @@ hive_copy() {
         if ((Get-Clipboard -Raw) -ceq \$t) { 'ok' }" | tr -d '\r')" = ok ]
 }
 
-# 一直浮在最上面的小窗口。第四项给了秒数，到时自己关掉。带人填表时靠右上角，不盖住要填的格子。
+# 一直浮在最上面的小窗口。第四项给了秒数，到时自己关掉。beside 和 until 见 common.sh。
 _win_window() {
     _win_ps "Add-Type -AssemblyName System.Windows.Forms, System.Drawing
         [Windows.Forms.Application]::EnableVisualStyles()
@@ -76,6 +76,8 @@ _win_window() {
             \$f.Location = New-Object Drawing.Point((\$a.Right - \$f.Width - 16), (\$a.Top + 16)) }) }
         \$f.Add_Shown({ \$f.Activate(); if ('${5:-}') { \$b.Focus() } else { \$ok.Focus() } })
         if (${4:-0}) { \$t = New-Object Windows.Forms.Timer -Property @{ Interval = ${4:-0} * 1000 }; \$t.Add_Tick({ \$f.Close() }); \$t.Start() }
+        \$until = $(_win_text "${until:+$(cygpath -w "${until:-.}")}")
+        if (\$until) { \$u = New-Object Windows.Forms.Timer -Property @{ Interval = 200 }; \$u.Add_Tick({ if ([IO.File]::Exists(\$until)) { \$f.Close() } }); \$u.Start() }
         if (\$f.ShowDialog() -eq 'OK') { 'ok' + \$b.Text } else { 'no' }" | tr -d '\r'
 }
 

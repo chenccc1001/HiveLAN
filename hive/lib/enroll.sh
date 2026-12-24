@@ -281,11 +281,28 @@ _enroll_write_conf() {
 }
 
 # 在子进程中读各台工蜂的配置，避免覆盖调用方的 HOST 和 USER。
+_enroll_base() {
+    local home
+    home=$(hive_home)
+    if [ "$home" = "$HOME/.hive" ]; then echo '~/.hive'; else printf '%s\n' "$home"; fi
+}
+
+# 工蜂在 Orca 里叫什么。那一行被删掉后，Orca 不会再收同一个名字，每删一次就往后排一个号。
+_orca_alias() {
+    local count
+    count=$(grep -Fcx -- "$1" "$(hive_home)/retired" 2>/dev/null)
+    if [ "${count:-0}" = 0 ]; then echo "hive-$1"; else echo "hive-$1-$((count + 1))"; fi
+}
+
+_orca_retire() {
+    printf '%s\n' "$1" >>"$(hive_home)/retired" && _enroll_ssh_config "$(hive_home)/ssh_config"
+}
+
 _enroll_hosts() (
-    local home conf name user base=\~/.hive
+    local home base conf name user alias
     local HOST USER OS ARCH ADDED
     home=$(hive_home)
-    [ "$home" = "$HOME/.hive" ] || base=$home
+    base=$(_enroll_base)
     for conf in "$home"/workers/*.conf; do
         [ -f "$conf" ] || continue
         name=${conf##*/}
@@ -293,8 +310,11 @@ _enroll_hosts() (
         worker_conf "$name"
         user=$USER
         case $user in *' '*) user="\"$user\"" ;; esac
+        # 后一个名字给 Orca 用
+        alias=$(_orca_alias "$name")
+        [ "$alias" = "hive-$name" ] || alias="hive-$name $alias"
         cat <<HOST_BLOCK || exit 1
-Host hive-$name
+Host $alias
   HostName $HOST
   User $user
   IdentityFile "$base/keys/queen_ed25519"
@@ -516,7 +536,7 @@ _enroll_report() {
     done
 }
 
-# 发邀请、接入、登录，一步没成就停。Windows 自带的 PowerShell 不认 &&，合成一条命令才好用。
+# 发邀请、接入、登录、接到 Orca，一步没成就停。Windows 自带的 PowerShell 不认 &&，合成一条命令才好用。
 cmd_connect() (
     [[ $# = 1 || ( $# = 2 && $2 = --windows ) ]] || die "请告诉我新电脑叫什么。"
     _enroll_name "$1"
@@ -524,7 +544,7 @@ cmd_connect() (
     lock="$(hive_home)/connect-$1.lock"
     hive_lock "$lock" || die "正在连接工蜂 $1，请等它接完。要接的是另一台，就换个名字。"
     hive_on_exit hive_unlock "$lock"
-    cmd_invite "$@" && cmd_add "$1" && cmd_login "$1"
+    cmd_invite "$@" && cmd_add "$1" && cmd_login "$1" && cmd_attach "$1"
 )
 
 cmd_add() (
@@ -681,9 +701,13 @@ cmd_remove() {
     worker_conf "$name"
     home=$(hive_home)
     if [ "$force" = yes ]; then
+        _orca_drop "$name" forget || warn "Orca 里的“$(_orca_alias "$name")”没能删掉，请在“设置 → 远程主机”里点那一行右边的“…”删掉它。"
         warn "只删主力电脑上的记录。工蜂 $name 可能仍允许主力电脑连接，请在 Tailscale 里删掉那台设备。"
-    elif ! _enroll_keys "$name" remove; then
-        die "工蜂 $name" '离线或清理失败。本机记录已保留，如需只删本机记录，请告诉我“只在主力电脑移除' "$name"'”。'
+    else
+        # 顺序不能换。清理完就连不上那台电脑了，Orca 也就退不出来
+        hive_ssh "$name" true && { _orca_drop "$name" || die "Orca 没能从工蜂 $name 退出。请看看主力电脑上的 Orca 开着没有，再告诉我“重试”。"; } &&
+            _enroll_keys "$name" remove ||
+            die "工蜂 $name" '离线或清理失败。本机记录已保留，如需只删本机记录，请告诉我“只在主力电脑移除' "$name"'”。'
     fi
     rm -f "$home/workers/$name.conf" || die "删除本机工蜂记录失败。"
     # 那台电脑重装过远程登录的话，旧指纹会让它再也接不上

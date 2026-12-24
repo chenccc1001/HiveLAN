@@ -214,7 +214,7 @@ if command -v codex >/dev/null 2>&1; then
             [ "$result" = '{"matchedRules":[]}' ] || fail "误放行 $*"
         fi
     }
-    for sub in init token connect invite add login fill practice list status progress remove update; do
+    for sub in init token connect invite add login attach practice list status progress remove update; do
         check_policy miss hive "$sub"
         check_policy allow "$entry" "$sub"
     done

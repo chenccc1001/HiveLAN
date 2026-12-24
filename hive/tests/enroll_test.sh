@@ -7,7 +7,7 @@ root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 export FIXTURE="$tmp" HOME="$tmp/main" HIVE_HOME="$tmp/main/hive home"
-export HIVE_SSH_SHIM="$tmp/bin/shim" PATH="$tmp/bin:$PATH"
+export HIVE_SSH_SHIM="$tmp/bin/shim" PATH="$tmp/bin:$PATH" ORCA_CLI_COMMAND="$tmp/bin/orca"
 rev=$(printf "%040d" 1)
 export HIVE_RAW_BASE="https://raw.githubusercontent.com/hive-a/example/$rev" HIVE_RELEASE_BASE='https://example.invalid/dl' HIVE_TS_VERSION='1.2.3'
 mkdir -p "$tmp/bin" "$tmp/app/bin" "$tmp/app/lib" "$HOME" || exit 1
@@ -54,6 +54,7 @@ case ${!#} in
 esac
 echo 200
 SH
+printf '#!/bin/bash\necho '"'"'{"result":{"hosts":[]}}'"'"'\n' >"$tmp/bin/orca"
 cat >"$tmp/bin/osascript" <<'SH'
 #!/bin/bash
 if [[ $* = *复制邀请* ]]; then
@@ -305,8 +306,9 @@ source "$root/lib/common.sh" || exit 1
     cmd_invite() { printf '邀请 %s %s\n' "$1" "$2"; }
     cmd_add() { printf '接入 %s\n' "$1"; return "${ADD_RC:-0}"; }
     cmd_login() { printf '登录 %s\n' "$1"; }
+    cmd_attach() { printf '接到 Orca %s\n' "$1"; }
     cmd_connect a --windows >"$tmp/steps" &&
-        printf '邀请 a --windows\n接入 a\n登录 a\n' | cmp - "$tmp/steps" || fail "接入后没有继续登录"
+        printf '邀请 a --windows\n接入 a\n登录 a\n接到 Orca a\n' | cmp - "$tmp/steps" || fail "四步没有接着做完"
     if ADD_RC=124 cmd_connect a --windows >"$tmp/steps"; then fail "接入暂停却报成功"; fi
     absent "$tmp/steps" '登录'
     # 前一台还没接完，又用同一个名字接第二台

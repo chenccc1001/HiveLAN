@@ -65,17 +65,12 @@ _login_copy() {
     esac
 }
 
-_login_done() {
-    say "工蜂 $1 已登录，正在帮你接到 Orca。"
-    orca_hint "$1"
-}
-
 cmd_login() {
     local name=${1:-} info url code started status next
     [[ $# = 1 || ( $# = 2 && $2 = --ready ) ]] && valid_name "$name" || die "请告诉我要登录哪台工蜂。"
     _enroll_auto_update "$name"
     case "$(agents_status "$name")" in
-        logged_in) _login_done "$name"; return ;;
+        logged_in) say "工蜂 $name 的 Codex 已登录。"; return ;;
         not_installed) die "工蜂 $name 还没安装 Codex，请先完成添加工蜂的步骤。" ;;
         not_logged_in) : ;;
         bad_config) die "工蜂 $name" '上原来的 Codex 设置读不了，多半是旧版留下的。请在那台电脑的终端里运行 mv ~/.codex/config.toml ~/.codex/config-old-'"$(date +%m%d%H%M%S)"'.toml ，再告诉我“重试”。设置还在，只是改了名。' ;;
@@ -85,7 +80,7 @@ cmd_login() {
     [ "${2:-}" = --ready ] || _login_confirm
     info=$(_login_request "$name" codex-login-start) || die "没拿到验证码，请检查工蜂网络后告诉我‘继续登录’。"
     case "$info" in
-        logged_in) _login_done "$name"; return ;;
+        logged_in) say "工蜂 $name 的 Codex 已登录。"; return ;;
         unknown) die "暂时查不到工蜂 $name 的登录状态，请稍后重试。" ;;
     esac
     url=${info%% *}
@@ -104,7 +99,7 @@ cmd_login() {
         status=$(_login_request "$name" codex-login-poll) ||
             die "连接暂时断了，请先别填码，请检查工蜂网络后告诉我‘继续登录’。"
         case "$status" in
-            logged_in) _login_done "$name"; return ;;
+            logged_in) say "工蜂 $name 的 Codex 已登录。"; return ;;
             pending)
                 if (( SECONDS >= next )); then
                     say "还在等网页确认（已等 $((SECONDS - started)) 秒）"

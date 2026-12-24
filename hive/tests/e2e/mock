@@ -20,6 +20,7 @@ case $cmd in
         esac ;;
     pbcopy) [[ ${LC_ALL:-} == *.UTF-8 ]] || { : >"$LAB/clipboard"; exit 0; }; cat >"$LAB/clipboard" ;;
     pbpaste) cat "$LAB/clipboard" ;;
+    orca) echo '{"result":{"hosts":[]}}' ;;
     caffeinate) echo "$*" >>"$LAB/awake" ;;
     open)
         [ "$*" = https://auth.openai.com/codex/device ] || exit 2

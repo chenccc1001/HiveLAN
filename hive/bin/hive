@@ -31,12 +31,12 @@ cmd_help() {
 连接电脑
   init                        初始化蜂王，保留已有钥匙
   token                       在弹窗里粘贴授权信息
-  connect <工蜂名> [--windows]  依次发邀请、接入、登录，另一台是 Windows 时加 --windows
+  connect <工蜂名> [--windows]  依次做下面四步，另一台是 Windows 时加 --windows
   invite <工蜂名> [--new] [--windows]   生成一小时内有效的一次性入网命令，--new 换一条新的
   add <工蜂名>                等新电脑上线，连接并安装 Codex
   login <工蜂名>              登录工蜂上的 Codex
-  fill <工蜂名>               用小窗口带着手填 Orca 的连接资料
-  practice <工蜂名> <连接编号> <环境编号>   准备练习文件夹
+  attach <工蜂名>             接到 Orca，备好练习文件夹
+  practice <工蜂名>           打开 main-蜂王，请它派一次练习
   list                        查看所有工蜂的在线和登录状态
   status [工蜂名]             查看在线、登录和程序版本
   remove <工蜂名> [--force]   移除工蜂，保留项目（加 --force 只删主力电脑上的记录）
@@ -51,7 +51,7 @@ if [ "$#" -gt 0 ]; then shift; fi
 case $command_name in
     help|-h|--help) cmd_help ;;
     _worker) worker_main "$@" ;;
-    init|token|connect|invite|add|login|fill|practice|list|status|progress|remove|update)
+    init|token|connect|invite|add|login|attach|practice|list|status|progress|remove|update)
         "cmd_$command_name" "$@" ;;
     *) die "暂时不支持这个操作，请告诉我你想让哪台电脑做什么。" ;;
 esac

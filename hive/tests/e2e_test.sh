@@ -17,7 +17,7 @@ src=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
 LAB=$(mktemp -d /private/tmp/hive-e2e.XXXXXXXX) || exit 1
 trap 'rm -rf "$LAB"' EXIT
 export LAB TMPDIR="$LAB" HOME="$LAB/queen"
-export CODEX_HOME="$HOME/.codex" HIVE_SSH_SHIM="$LAB/bin/ssh-shim"
+export CODEX_HOME="$HOME/.codex" HIVE_SSH_SHIM="$LAB/bin/ssh-shim" ORCA_CLI_COMMAND="$LAB/bin/orca"
 export PATH="$LAB/bin:$PATH" RELEASE=https://github.com/hive-a/example/releases/download
 unset HIVE_HOME HIVE_TS_VERSION
 q="$HOME/.hive"
@@ -26,7 +26,7 @@ b="$LAB/b/home"
 hive="$HOME/.local/bin/hive"
 mkdir -p "$HOME/.ssh" "$LAB/bin" "$LAB/dist" "$LAB/src" || exit 1
 echo '# 原有内容' >"$LAB/original" && cp "$LAB/original" "$HOME/.ssh/authorized_keys" || exit 1
-for cmd in curl open pbcopy pbpaste osascript ssh-shim tailscale ssh sudo caffeinate; do
+for cmd in curl open orca pbcopy pbpaste osascript ssh-shim tailscale ssh sudo caffeinate; do
     ln -s "$src/tests/e2e/mock" "$LAB/bin/$cmd" || exit 1
 done
 
@@ -169,8 +169,6 @@ echo 'exit 1' >"$a/.hive/lib/worker.sh"
 contains "$LAB/login" XXXX-XXXXX
 contains "$LAB/login" '已登录'
 contains "$LAB/login" '工蜂 a'
-contains "$LAB/login" 'worker-a@peer-a'
-contains "$LAB/login" "$q/keys/queen_ed25519"
 [ -f "$a/.codex/authorized" ] && [ ! -e "$a/.hive/login/output" ] || fail "设备码登录"
 cmp "$q/VERSION" "$a/.hive/VERSION" || fail "登录前未更新"
 passed "login a"

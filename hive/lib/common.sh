@@ -137,11 +137,37 @@ hive_native_path() { printf '%s\n' "$1"; }
 hive_absolute() { [[ $1 = /* || $1 =~ ^[A-Za-z]:\\ ]]; }
 
 # 弹出带两个按钮的小窗口。点了指定的按钮才成功，点取消返回 1，窗口没能打开返回 2。
+# 设了 beside 就靠右上角，浮在最上面，不挡 Orca 中间的内容。until 是个文件，它一出现窗口就自己关掉。
 hive_dialog() {
     local button
-    button=$(osascript -e 'on run argv' \
-        -e 'button returned of (display dialog (item 4 of argv) with title (item 2 of argv) buttons {"取消", item 3 of argv} default button 2 giving up after (item 1 of argv as integer))' \
-        -e 'end run' "${4:-86400}" "$1" "$2" "$3" 2>/dev/null) || return 2
+    if [ -n "${beside:-}" ]; then
+        button=$(osascript -l JavaScript -e '
+            ObjC.import("Cocoa")
+            function run([title, ok, text, until]) {
+                const app = $.NSApplication.sharedApplication, box = $.NSAlert.alloc.init
+                app.setActivationPolicy(1)
+                box.messageText = title
+                box.informativeText = text
+                box.addButtonWithTitle(ok).keyEquivalent = ""
+                box.addButtonWithTitle("取消")
+                box.layout
+                const win = box.window, area = $.NSScreen.mainScreen.visibleFrame, size = win.frame.size
+                win.level = 8
+                win.hidesOnDeactivate = false
+                win.setFrameTopLeftPoint($.NSMakePoint(area.origin.x + area.size.width - size.width - 16, area.origin.y + area.size.height - 16))
+                win.makeKeyAndOrderFront(app)
+                app.activateIgnoringOtherApps(true)
+                const session = app.beginModalSessionForWindow(win)
+                let answer
+                while ((answer = app.runModalSession(session)) == -1002 && !$.NSFileManager.defaultManager.fileExistsAtPath(until)) delay(0.1)
+                app.endModalSession(session)
+                return answer == 1000 ? ok : ""
+            }' "$1" "$2" "$3" "$until" 2>/dev/null) || return 2
+    else
+        button=$(osascript -e 'on run argv' \
+            -e 'button returned of (display dialog (item 4 of argv) with title (item 2 of argv) buttons {"取消", item 3 of argv} default button 2 giving up after (item 1 of argv as integer))' \
+            -e 'end run' "${4:-86400}" "$1" "$2" "$3" 2>/dev/null) || return 2
+    fi
     [ "$button" = "$2" ]
 }
 

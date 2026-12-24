@@ -55,54 +55,125 @@ worker_orca_node_install() (
         : >"$dir/.verified" && worker_orca_node_ready "$1"
 )
 
-orca_hint() (
-    local HOST USER
-    worker_conf "$1"
-    printf '名称：工蜂 %s\n电脑地址：%s@%s\n钥匙文件位置：%s\n' "$1" "$USER" "$HOST" "$(hive_native_path "$(hive_home)/keys/queen_ed25519")"
-)
-
-# 手填时 Orca 的表格会盖住聊天。每一步都写在浮在最上面的小窗口里，要贴的内容先替用户复制好。
-cmd_fill() (
-    [ "$#" = 1 ] || die "请告诉我要填哪台工蜂。"
-    local HOST USER text
-    worker_conf "$1"
-    _fill_step 打开了 '点 Orca 左下角的齿轮或头像，有菜单就选“设置”（Settings）。点左边的“远程主机”（Remote hosts），左边没有目录就先点左上角的“浏览设置”（Browse settings）图标。往下找到“SSH 远程主机”（SSH hosts），点“添加主机”（Add host）。上面那个“添加服务器”不用点。
-
-表格打开后，点这里的“打开了”。这个小窗口一直在最上面，挡住了就拖到旁边。'
-    _fill_paste '第一行左边的“标签”（Label）' "工蜂 $1"
-    _fill_paste '第一行右边的“主机或别名”（Host or alias）' "$USER@$HOST" '点到别处后，@ 前面的会自己挪到“用户名”那一格，不用管。'
-    _fill_paste '第三行的“身份文件”（Identity file）' "$(hive_native_path "$(hive_home)/keys/queen_ed25519")" '看不到这一格，就往下滚动表格。'
-    printf -v text '点表格下面的“添加主机”（Add host）保存。把鼠标移到“工蜂 %s”那一行，点“连接”（Connect）。最后点左上角的“返回应用”（Back to app），回到聊天。
-
-连接要等几分钟，结果看聊天。' "$1"
-    _fill_step 已点连接 "$text"
-    say "工蜂 $1 的连接资料填完了，正在等 Orca 连上。"
-)
-
-_fill_paste() {
-    local text note=${3:-}
-    [ -z "$note" ] || note=$'\n\n'$note
-    hive_copy "$2" || die "没能复制连接资料，请重试。"
-    printf -v text '点表格%s，按 %s 粘贴。格子里应该出现：\n\n%s%s' "$1" "$(hive_paste_key)" "$2" "$note"
-    _fill_step 贴好了 "$text"
+# 聊天里给了 Orca 命令的位置就用那个，没给就用应用自带的。
+_orca() {
+    local cli=${ORCA_CLI_COMMAND:-}
+    [ -n "$cli" ] || cli=$(orca_resources)/bin/orca || return 1
+    MSYS2_ARG_CONV_EXCL='*' "$cli" "$@" 2>>"$(hive_home)/connection.log"
 }
 
-_fill_step() {
-    # shellcheck disable=SC2034 # windows.sh 看到它就把窗口挪到旁边
-    local beside=yes
-    hive_dialog "填 Orca 的表格" "$1" "$2" && return 0
-    [ "$?" = 1 ] || die "没能打开填写窗口。请回到聊天，让我列出三项连接资料，照着填。"
-    die "已停止填写。想接着填，请告诉我‘继续填’。"
+# Orca 会自己读 ~/.ssh/config，把里面的电脑列在设置里。只在最上面加一行，别的原样留着。
+_orca_include() {
+    local file="$HOME/.ssh/config" line old
+    line="Include \"$(_enroll_base)/ssh_config\""
+    ! grep -Fxq -- "$line" "$file" 2>/dev/null || return 0
+    mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh" || return 1
+    [ ! -s "$file" ] || cp "$file" "$file.hive-bak-$(date '+%Y%m%d-%H%M%S')" || return 1
+    old=$(cat "$file" 2>/dev/null; echo .)
+    # Windows 的记事本会在开头留个标记，只有在文件最前面才认得
+    old=${old#$'\357\273\277'}
+    printf '%s\n\n%s' "$line" "${old%.}" >"$file" && chmod 600 "$file"
 }
 
-# 练习目录分属两台电脑，都记在蜂王这边，换会话重试或新增工蜂时接着用。
-cmd_practice() (
-    local name=${1:-} host_id=${2:-} env_id=${3:-} home q='' tries=0 record old_h old_e w card file kept=no
+# 在 Orca 里找这台工蜂。H 是那一行的编号，L 是名称，S 是连接状态，E 是 Orca 在工蜂上准备好以后的编号。
+# 0.4 版带着手工加的那一行叫“工蜂 a”，接着用。
+_orca_look() {
+    local file=$2 i count label
+    H='' L='' S='' E=''
+    _orca host list --json >"$file" && count=$(json_get "$file" result.hosts) || return 1
+    for ((i=0; i<count; i++)); do
+        label=$(json_get "$file" "result.hosts.$i.name")
+        [ "$label" = "$(_orca_alias "$1")" ] || [ "$label" = "工蜂 $1" ] || continue
+        [ "$(json_get "$file" "result.hosts.$i.kind")" = ssh ] && [ "$S" != connected ] || continue
+        L=$label
+        H=$(json_get "$file" "result.hosts.$i.id")
+        S=$(json_get "$file" "result.hosts.$i.connectionStatus")
+    done
+    [ -n "$H" ] || return 0
+    _orca environment list --json >"$file" && count=$(json_get "$file" result.environments) || return 1
+    for ((i=0; i<count; i++)); do
+        [ "$(json_get "$file" "result.environments.$i.orcadDeployment.sshTargetId")" != "$H" ] ||
+            E=$(json_get "$file" "result.environments.$i.id")
+    done
+}
+
+_orca_ready() {
+    [ -n "$E" ] && [ "$(_orca status --environment "$E" --json | json_get - result.runtime.reachable)" = true ]
+}
+
+# 小窗口在后台等着，这边一直看 Orca 连上没有。放下 done 这个文件，窗口就自己关掉。
+_orca_ask() {
+    local text
+    # shellcheck disable=SC2034 # hive_dialog 看到它们就把窗口放在旁边，到时自己关掉
+    local beside=yes until="$2/done"
+    printf -v text '1. 点 Orca 左下角的齿轮，有菜单就再点“设置”。\n\n2. 点左边的“远程主机”。\n\n3. 往下找到“%s”那一行，把鼠标移上去，点右边的“连接”。\n\n没有这一行，就点它上面的“同步 ~/.ssh/config”。连上以后，这个小窗口会自己关掉。' "$1"
+    hive_dialog '最后一步：在 Orca 里点“连接”' "还是没有 $1" "$text"
+    echo "$?" >"$2/answer"
+}
+
+_orca_done() {
+    : >"$1/done"
+    wait
+    rm -rf "$1"
+}
+
+# 把工蜂接到 Orca，备好两边的练习文件夹。已经接好的，查一遍就过。
+cmd_attach() (
+    [ "$#" = 1 ] || die "请告诉我要把哪台工蜂接到 Orca。"
+    local name=$1 home tmp label was H L S E asked=no next deadline HOST USER
+    worker_conf "$name"
+    home=$(hive_home)
+    tmp=$(mktemp -d "$home/attach.XXXXXXXX") || die "创建临时文件夹失败。"
+    hive_on_exit _orca_done "$tmp"
+    _enroll_ssh_config "$home/ssh_config" && _orca_include || die '没能写入 ~/.ssh/config，请看看它是不是锁住了，再告诉我“重试”。'
+    _orca_look "$name" "$tmp/list" || die 'Orca 没有回应。请在主力电脑上打开 Orca，再告诉我“重试”。'
+    deadline=$((SECONDS + 1800)) next=$((SECONDS + 30)) was=$S
+    until _orca_ready; do
+        if [ -e "$tmp/done" ]; then
+            :
+        elif [ "$S" = connected ]; then
+            : >"$tmp/done"
+            say "Orca 连上工蜂 $name 了，正在那边做准备，要几分钟。现在可以点左上角的“返回应用”，回到聊天。"
+            deadline=$((SECONDS + 900)) next=$((SECONDS + 30))
+        elif [ "$asked" = no ]; then
+            asked=yes label=${L:-$(_orca_alias "$name")}
+            rm -f "$tmp/answer"
+            _orca_ask "$label" "$tmp" &
+            say "请照右上角的小窗口做：点 Orca 左下角的齿轮，打开“设置 → 远程主机”，把鼠标移到“${label}”那一行，点“连接”。"
+        elif [ -s "$tmp/answer" ]; then
+            case $(cat "$tmp/answer") in
+                0) _orca_retire "$name" || die "换名字没有成功，请重试。"
+                   asked=no ;;
+                1) die '还没接到 Orca。想接着接，请告诉我“继续”。' ;;
+                *) say "小窗口没能打开，照上面这句做就行，我会一直等。"
+                   : >"$tmp/answer" ;;
+            esac
+        fi
+        case $S in
+            connecting|deploying-relay|reconnecting) was='' ;;
+            error|auth-failed|reconnection-failed) [ "$S" = "$was" ] || die "Orca 没能连上工蜂 ${name}。" ;;
+        esac
+        if (( SECONDS >= deadline )); then
+            [ ! -e "$tmp/done" ] || die "Orca 在工蜂 $name 上一直没准备好。请打开“设置 → 远程主机”，把“${L}”那一行写的字告诉我。"
+            die '还没等到你点“连接”，我先停下。想接着接，请告诉我“继续”。'
+        fi
+        if (( SECONDS >= next )); then
+            if [ -e "$tmp/done" ]; then say "Orca 还在工蜂 $name 上做准备。"; else say "还在等你在 Orca 里点“连接”。"; fi
+            next=$((SECONDS + 30))
+        fi
+        sleep 2
+        _orca_look "$name" "$tmp/list"
+    done
+    : >"$tmp/done"
+    _orca_folders "$name" "$H" "$E" || exit 1
+    say "工蜂 $name 接好了。"
+)
+
+# 练习目录分属两台电脑，都记在蜂王这边，换会话重试或新增工蜂时接着用。备好就在 Orca 里登记。
+_orca_folders() (
+    local name=$1 host_id=$2 env_id=$3 home q='' tries=0 record old_h old_e w card file kept=no
     local card_re='^示例卡-[a-zA-Z0-9]{6}$'
     home=$(hive_home)
-    [[ $# -eq 3 && -n $host_id && -n $env_id && $host_id$env_id != *[[:cntrl:]]* ]] && valid_name "$name" ||
-        die "练习资料不完整，请重新核对工蜂和文件夹。"
-    worker_conf "$name"
     # 同时接两台时，两边会一起准备。排好队，免得各建一个文件夹
     until hive_lock "$home/practice.lock"; do
         (( ++tries < 50 )) || die "练习文件夹正在准备，请稍后重试。"
@@ -145,5 +216,58 @@ cmd_practice() (
             die "没能准备工蜂的练习文件夹。"
         printf '%s\n' "$host_id" "$env_id" "$w" "$card" >"$record" || die "没能保存练习资料。"
     fi
-    printf '%s\n' "$q" "$w"
+    _orca repo add --environment "$env_id" --path "$w" --kind folder --json >/dev/null &&
+        _orca repo add --environment local --path "$q" --kind folder --json >/dev/null ||
+        die "没能在 Orca 里登记练习文件夹，请稍后重试。"
+)
+
+# 打开 main-蜂王，请它派一次练习。已经开着就不再开。
+cmd_practice() (
+    [ "$#" = 1 ] || die "请告诉我想用哪台工蜂练习。"
+    local name=$1 home q w list count sid prompt
+    cmd_attach "$name" || exit 1
+    home=$(hive_home)
+    q=$(cat "$home/practice-path") && w=$(sed -n 3p "$q/.hive-orca-$name.txt") && [ -n "$w" ] || die "找不到练习资料，请重试。"
+    # 助手靠这份说明派活。本人装过就不动它
+    [ -s "$HOME/.agents/skills/orchestration/SKILL.md" ] ||
+        _orca skills install --skill orchestration --agent codex >/dev/null || die "没能装上 Orca 的派活说明，请重试。"
+    list=$(_orca agent list --environment local --worktree "path:$q" --json) && count=$(json_get - result.agents <<<"$list") ||
+        die 'Orca 没有回应。请在主力电脑上打开 Orca，再告诉我“重试”。'
+    if [ "$count" != 0 ]; then
+        # 上次来不及改名，这里补上
+        [ "$(json_get - result.agents.0.title <<<"$list")" = main-蜂王 ] ||
+            _orca chat rename --environment local --session "$(json_get - result.agents.0.orcaSessionId <<<"$list")" --name main-蜂王 --json >/dev/null
+        say "main-蜂王 已经开着了。请到那个聊天里说‘请工蜂 $name 练习一次’。"
+        return 0
+    fi
+    printf -v prompt '本人已要求一次只读练习。工蜂 %s，练习目录「%s」，用 Codex。请按《入门指引.md》直接派一次，核对文件名后教我分工。' "$name" "${w##*[\\/]}"
+    sid=$(_orca agent launch --environment local --agent codex --worktree "path:$q" --surface chat --focus --prompt "$prompt" --json |
+        json_get - result.outcome.sessionId) && [ -n "$sid" ] || die "没能打开 main-蜂王，请重试。"
+    _orca chat rename --environment local --session "$sid" --name main-蜂王 --json >/dev/null ||
+        warn "聊天打开了，只是没能改名叫 main-蜂王。"
+    say "main-蜂王 打开了，练习也交给它了。请在那个聊天里看，出现‘第一次派活成功’就对了。"
+)
+
+# 移除工蜂前，先让 Orca 从那台电脑退出，再删掉它那一行。那台电脑不在了，就只在这边忘掉它。
+_orca_drop() (
+    local name=$1 stop=${2:-stop} home q tmp handles count i H L S E
+    home=$(hive_home)
+    tmp=$(mktemp -d "$home/drop.XXXXXXXX") || return 1
+    hive_on_exit rm -rf "$tmp"
+    _orca_look "$name" "$tmp/list" || return 1
+    if [ -n "$E" ]; then
+        # 还有终端开着，Orca 不肯退出
+        if [ "$stop" = stop ] && _orca terminal list --environment "$E" --json >"$tmp/list"; then
+            count=$(json_get "$tmp/list" result.terminals) || count=0
+            handles=$(for ((i=0; i<count; i++)); do json_get "$tmp/list" "result.terminals.$i.handle"; done)
+            for i in $handles; do _orca terminal close --environment "$E" --terminal "$i" --json >/dev/null; done
+        fi
+        _orca environment "$stop" --environment "$E" --yes --json >/dev/null || return 1
+    fi
+    if [ -n "$H" ]; then
+        _orca host rm --host "ssh:$H" --json >/dev/null || return 1
+        [ "$L" = "工蜂 $name" ] || printf '%s\n' "$name" >>"$home/retired"
+    fi
+    IFS= read -r q 2>/dev/null <"$home/practice-path" && rm -f "$q/.hive-orca-$name.txt"
+    return 0
 )
