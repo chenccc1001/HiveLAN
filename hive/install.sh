@@ -58,10 +58,12 @@ if [ "$action" = uninstall ]; then
     config=$HOME/.ssh/config
     # shellcheck disable=SC2088
     [ "$root" = "$HOME/.hive" ] && line='Include "~/.hive/ssh_config"' || line="Include \"$root/ssh_config\""
-    if grep -Fxq -- "$line" "$config" 2>/dev/null; then
-        rest=$(awk -v line="$line" '$0 == line { skip = 1; next } skip && $0 == "" { skip = 0; next } { skip = 0; print }' "$config"; echo .)
+    if grep -Fxq -e "$line" -e "$line"$'\r' "$config" 2>/dev/null; then
+        # 保留原有换行，包括最后一行没换行的情况。写回原文件，不换掉本人的软链接。
+        rest=$(LINE="$line" perl -0777 -pe 's/^\Q$ENV{LINE}\E(?:\r?\n(?:\r?\n)?|\z)//m' <"$config" && echo .) ||
+            die "读不到：$config"
         rest=${rest%.}
-        if [ -n "$rest" ]; then printf '%s' "$rest" >"$config"; else rm "$config"; fi || die "未能改回：$config"
+        if [ -n "$rest" ] || [ -L "$config" ]; then printf '%s' "$rest" >"$config"; else rm "$config"; fi || die "未能改回：$config"
     fi
     # 仅删除带安装标记的专用目录。~/hive/ 是独立的项目目录。
     [[ $root != / && $root != "$HOME" && $root != "$HOME/hive" ]] || die "安装目录有误，已停止。"

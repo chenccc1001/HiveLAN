@@ -242,13 +242,18 @@ fi
 mv "$entry" "$entry.cmd"
 personal=$HOME
 mkdir -p "$HOME/.ssh" && printf 'Host my-server\n\n  User me' >"$work/mine" || fail "准备本人的连接设置"
-{ printf 'Include "%s/ssh_config"\n\n' "$root"; cat "$work/mine"; echo; } | sed "s#$HOME/.hive#~/.hive#" >"$HOME/.ssh/config"
+{ printf 'Include "~/.hive/ssh_config"\n\n'; cat "$work/mine"; } >"$HOME/.ssh/config"
 USERPROFILE=$personal HOME=$work/elsewhere BASH_ENV="$work/mock-windows" run_install --uninstall >"$work/uninstalled" && run_install --uninstall || fail "卸载"
-echo >>"$work/mine"; cmp "$work/mine" "$HOME/.ssh/config" || fail "没改回本人的连接设置"
+cmp "$work/mine" "$HOME/.ssh/config" || fail "没改回本人的连接设置"
 [ ! -e "$entry.cmd" ] || fail "Windows 的入口没删掉"
 contains "$work/uninstalled" '请重启 Codex，并到 Tailscale 后台撤销不用的令牌'
 for file in "$entry" "$root" "$skill" "$rule"; do [ ! -e "$file" ] || fail "卸载残留 $file"; done
 [ -f "$HOME/hive/repos/keep" ] && [ -f "$CODEX_HOME/rules/other.rules" ] || fail "误删用户文件"
+# 原来是指向空文件的链接，卸载后仍应指向那个空文件。
+rm "$HOME/.ssh/config" && ln -s "$work/settings" "$HOME/.ssh/config" || exit 1
+printf 'Include "~/.hive/ssh_config"\r\n\r\n' >"$work/settings"
+run_install >/dev/null && run_install --uninstall >/dev/null &&
+    [ -L "$HOME/.ssh/config" ] && [ ! -s "$work/settings" ] || fail "卸载弄丢了原来的链接"
 echo keep >"$entry" || fail "准备同名文件"
 expect_failure "同名文件"
 if run_install --uninstall 2>/dev/null; then fail "不应卸载他人程序"; fi
