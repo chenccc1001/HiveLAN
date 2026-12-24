@@ -89,6 +89,9 @@ case $cmd in
         if [[ $* == 'status --json --peers=false' ]]; then
             [[ -f $r/running ]] || exit 1
             [[ ! -f $r/delay ]] || { rm "$r/delay"; exit 1; }
+            # 上一次的报错让 up 提前退出了，后台过一会儿才加入
+            [[ ! -s $r/stale ]] || { mv "$r/stale" "$r/stale-2"; echo '{"BackendState":"NeedsLogin"}'; exit 0; }
+            [[ ! -f $r/stale-2 ]] || { mv "$r/stale-2" "$r/joined"; touch "$r/starting"; echo '{"BackendState":"NeedsLogin"}'; exit 0; }
             [[ -f $r/joined ]] || { echo '{"BackendState":"NeedsLogin"}'; exit 0; }
             host=$(cat "$r/joined")
             state=Running
@@ -103,10 +106,11 @@ case $cmd in
             [[ $value == "$prefix-auth-XXXX" ]] || exit 2
             [[ ! -f $r/expired ]] || { echo "$value" >&2; exit 1; }
             [[ ! -f $r/timeout ]] || { echo 'timeout waiting' >&2; exit 1; }
+            [[ ! -f $r/stale ]] || { echo "${3#--hostname=}" >"$r/stale"; echo 'backend error: invalid key' >&2; exit 1; }
             if [[ -f $r/slow_network ]]; then sleep 3; fi
             echo "${3#--hostname=}" >"$r/joined"
             touch "$r/starting"
-            [[ ! -f $r/stuck ]] || exit 1
+            [[ ! -f $r/stuck ]] || { echo 'timeout waiting' >&2; exit 1; }
         else exit 2; fi ;;
     systemsetup)
         if [[ $1 == -getremotelogin ]]; then
@@ -156,7 +160,7 @@ script=$tmp/join.sh
 
 reset_root() {
     rm -rf "${r:?}"/{home,usr,opt,Library,Applications,tmp,half}
-    rm -f "$r"/{remote,joined,manual,blocked,bootstrap,delay,expired,loaded,running,broken,starting}
+    rm -f "$r"/{remote,joined,manual,blocked,bootstrap,delay,expired,loaded,running,broken,starting,stale,stale-2}
     mkdir -p "$r/home" "$r/tmp" || exit 1
     echo >"$r/confirm"
 }
@@ -302,13 +306,19 @@ rm "$r/service_error"
 reset_root
 touch "$r/expired" "$r/delay"
 reject 加入失败 "${args[@]}"
-[[ $(grep -c '^tailscale status' "$log") == 3 && ! -e $file && ! -e $r/remote ]] || fail '等待后台或入网失败中止'
-if grep -q 'kickstart -k' "$log"; then fail '钥匙无效应马上停，不用重开后台'; fi
+[[ $(grep -c '^tailscale status' "$log") -le 15 && ! -e $file && ! -e $r/remote ]] || fail '等待后台或入网失败中止'
+if grep -q 'kickstart -k' "$log"; then fail '钥匙无效应几秒内就停，不用重开后台'; fi
 reset_root
 touch "$r/timeout"
 reject '打开它的「TUN」模式，再把刚才的邀请粘贴一次' "${args[@]}"
 rm "$r/timeout"
-echo '通过：等待后台、无效钥匙中止、不回显错误中的钥匙'
+# 刚贴过作废的邀请，马上再贴新的。上一次的报错让加入命令提前退出，后台其实还在接着加入。
+reset_root
+touch "$r/stale"
+invoke "${args[@]}" || { cat "$tmp/out"; fail '后台还在加入就说没加入'; }
+[[ $(grep -c '^tailscale up' "$log") == 1 ]] || fail '后台还在加入，不该再用一次钥匙'
+if grep -q 'kickstart -k' "$log"; then fail '后台还在加入，不该重开它'; fi
+echo '通过：等待后台、无效钥匙中止、不回显错误中的钥匙、不被上一次的报错骗到'
 
 reset_root
 mkdir "$r/home/.ssh" || exit 1

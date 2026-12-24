@@ -66,7 +66,7 @@ else
     sudo mv /usr/local/bin/tailscale /usr/local/bin/tailscale.real || fail "没装上 Tailscale"
     printf '#!/bin/bash\n[ "$1" = up ] || exec /usr/local/bin/tailscale.real "$@"\nexec /usr/local/bin/tailscale.real up --login-server=%s "${@:2}"\n' "$url" | sudo tee /usr/local/bin/tailscale >/dev/null
     sudo chmod 755 /usr/local/bin/tailscale
-    bash -c "$line" </dev/null || fail "没能加入"
+    bash -c "$line" </dev/null || { tail -n 30 "$HOME"/.hive-join.*; /usr/local/bin/tailscale.real status; fail "没能加入"; }
     bee_home=$HOME
 fi
 role="$bee_home/.hive/role"

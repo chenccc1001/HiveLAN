@@ -227,18 +227,26 @@ await_network() {
 }
 
 join_network() {
-    local network said
+    local network said i
     await_network
     if [[ $network == login ]]; then
         # 邀请命令本身仍含钥匙。子进程只收到文件路径，钥匙通过管道传递，不落盘。
         # 成不成都以状态为准。钥匙无效时仍是未登录，马上就停。
         if said=$(printf '%s\n' "$authkey" | admin "$cli" up --auth-key=file:/dev/stdin --hostname="$hostname" --timeout=90s 2>&1); then
             await_network
-        else
-            await_network 30
+        elif [[ $said == *'timeout waiting'* ]]; then
             # 钥匙不对会马上报错。等满时间的是连不上 Tailscale，换邀请没有用。
-            [[ $network == joined || $said != *'timeout waiting'* ]] ||
+            await_network 30
+            [[ $network == joined ]] ||
                 die "这台电脑连不上 Tailscale。请检查它的网络，靠代理软件上网的话，打开它的「TUN」模式，再把刚才的邀请粘贴一次。"
+        else
+            # 刚贴过作废的邀请时，那次的报错会混进来，这次刚开始就被说成失败，后台其实还在接着加入。多看几秒。
+            for ((i=0; i<10; i++)); do
+                check_network
+                [[ $network == login ]] || break
+                run sleep 1
+            done
+            await_network
         fi
     fi
     [[ $network != waiting ]] || die "等了很久还没连上网络。请检查这台电脑的网络，再粘贴一次邀请。"
