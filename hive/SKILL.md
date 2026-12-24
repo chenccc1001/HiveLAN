@@ -11,7 +11,7 @@ Windows PowerShell: this file is UTF-8. If the text below looks garbled, read it
 
 两台电脑的界面语言各自独立。弹窗的按钮照抄本次命令输出，没看到就先续读，不按聊天语言猜。“准备好了”在英文里是 Ready，“加入失败”是 Couldn't join，听到哪种都照同一条办。
 
-主力电脑和工蜂都可以是 Mac 或 Windows，步骤相同，不同的地方会写明。主力电脑是 Windows 时，你的命令在 PowerShell 里运行，照这几条换写法：
+主力电脑是 Windows 就用 PowerShell，按下面换写法。
 
 - 本文件和 `~/.hive` 里的文字文件都是 UTF-8，用 `Get-Content -Encoding UTF8` 读，不然中文是乱码。`~/.hive` 就是 `$env:USERPROFILE\.hive`。
 - 旧版 PowerShell 不认 `&&` 和 `||`。一条成功了再运行下一条。
@@ -54,7 +54,7 @@ Windows PowerShell: this file is UTF-8. If the text below looks garbled, read it
 
 登录好以后，屏幕右上角会弹出一个小窗口，带本人在 Orca 里打开“设置 → 远程主机”（Settings → Remote hosts），把鼠标移到 `hive-a` 那一行，点“连接”（Connect）。这一下要本人点，你别用电脑操控替他点。输出“请照右上角的小窗口做”时，只请本人照小窗口点“连接”（Connect），小窗口自己关掉后点左上角的“返回应用”（Back to app）。然后继续续读，直到输出“工蜂 a 接好了”。本人进了设置页就看不到聊天，别在聊天里一步步教。
 
-- 那一行叫什么，以输出为准。以前移除过再接回来，后面会多个编号，比如 `hive-a-2`，从 0.4 版升级上来的叫“工蜂 a”。
+- 那一行叫什么，以输出为准。以前移除过再接回来，后面会多个编号，比如 `hive-a-2`，从 0.4 版升级上来的叫“工蜂 a”。 点“还是没有”后小窗口会带一句说明再出现，原命令接着等，请本人照新窗口做。以前自己加过同一台，才点旧行右边的“…”删旧行。
 - 说“Orca 没能连上”，先运行 `~/.local/bin/hive status a`。主力电脑的 Tailscale 没连上，就请本人在主力电脑搜索并打开 Tailscale（Mac 按 ⌘ 空格，Windows 点“开始”），照提示连接。不在线，就请本人看看那台电脑是不是睡着了、断网了，或者重启后停在登录画面。好了再运行 connect。在线还是连不上，请本人把那一页截图发来。
 - Orca 说下载不了 Node.js，请本人点“使用 Node.js 镜像…”，填 `https://npmmirror.com/mirrors/node` 再重试。
 - 说“Orca 没有回应”，请本人在主力电脑上打开 Orca。
