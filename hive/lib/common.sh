@@ -143,9 +143,14 @@ hive_dialog() {
     if [ -n "${beside:-}" ]; then
         button=$(osascript -l JavaScript -e '
             ObjC.import("Cocoa")
-            function run([title, ok, text, until]) {
-                const app = $.NSApplication.sharedApplication, box = $.NSAlert.alloc.init
+            var until, app = $.NSApplication.sharedApplication
+            ObjC.registerSubclass({ name: "HiveWatch", methods: { "look:": { types: ["void", ["id"]], implementation: () => {
+                if ($.NSFileManager.defaultManager.fileExistsAtPath(until)) app.stopModalWithCode(0)
+            } } } })
+            function run([title, ok, text, file]) {
+                until = file
                 app.setActivationPolicy(1)
+                const box = $.NSAlert.alloc.init
                 box.messageText = title
                 box.informativeText = text
                 box.addButtonWithTitle(ok).keyEquivalent = ""
@@ -155,13 +160,11 @@ hive_dialog() {
                 win.level = 8
                 win.hidesOnDeactivate = false
                 win.setFrameTopLeftPoint($.NSMakePoint(area.origin.x + area.size.width - size.width - 16, area.origin.y + area.size.height - 16))
-                win.makeKeyAndOrderFront(app)
+                win.orderFrontRegardless
                 app.activateIgnoringOtherApps(true)
-                const session = app.beginModalSessionForWindow(win)
-                let answer
-                while ((answer = app.runModalSession(session)) == -1002 && !$.NSFileManager.defaultManager.fileExistsAtPath(until)) delay(0.1)
-                app.endModalSession(session)
-                return answer == 1000 ? ok : ""
+                const timer = $.NSTimer.timerWithTimeIntervalTargetSelectorUserInfoRepeats(0.2, $.HiveWatch.alloc.init, "look:", $(), true)
+                $.NSRunLoop.currentRunLoop.addTimerForMode(timer, $.NSModalPanelRunLoopMode)
+                return app.runModalForWindow(win) == 1000 ? ok : ""
             }' "$1" "$2" "$3" "${until:-}" 2>/dev/null) || return 2
     else
         button=$(osascript -e 'on run argv' \

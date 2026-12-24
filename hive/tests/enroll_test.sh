@@ -304,6 +304,7 @@ source "$root/lib/common.sh" || exit 1
 (
     source "$root/lib/enroll.sh" || exit 1
     cmd_invite() { printf '邀请 %s %s\n' "$1" "$2"; }
+    _enroll_joined() { return "${JOINED_RC:-3}"; }
     cmd_add() { printf '接入 %s\n' "$1"; return "${ADD_RC:-0}"; }
     cmd_login() { printf '登录 %s\n' "$1"; }
     cmd_attach() { printf '接到 Orca %s\n' "$1"; }
@@ -311,6 +312,14 @@ source "$root/lib/common.sh" || exit 1
         printf '邀请 a --windows\n接入 a\n登录 a\n接到 Orca a\n' | cmp - "$tmp/steps" || fail "四步没有接着做完"
     if ADD_RC=124 cmd_connect a --windows >"$tmp/steps"; then fail "接入暂停却报成功"; fi
     absent "$tmp/steps" '登录'
+    # 再运行一次就接着做。那台电脑已经加入了，不再发邀请
+    JOINED_RC=0 cmd_connect a >"$tmp/steps" && contains "$tmp/steps" '不用再粘贴' && absent "$tmp/steps" '邀请 a' &&
+        contains "$tmp/steps" '接到 Orca a' || fail "加入过的还要再粘贴一次"
+    if JOINED_RC=1 cmd_connect a >"$tmp/steps"; then fail "主力电脑断网了还往下做"; fi
+    [ ! -s "$tmp/steps" ] || fail "主力电脑断网了还发邀请"
+    printf 'HOST=hive-a\nUSER=worker-a\nOS=darwin\nARCH=arm64\n' >"$HIVE_HOME/workers/a.conf"
+    cmd_connect a >"$tmp/steps" && contains "$tmp/steps" '以前接过' && absent "$tmp/steps" '邀请 a' && contains "$tmp/steps" '接入 a' || fail "接过的又发邀请"
+    rm "$HIVE_HOME/workers/a.conf"
     # 前一台还没接完，又用同一个名字接第二台
     sleep 60 & mkdir "$HIVE_HOME/connect-a.lock" && : >"$HIVE_HOME/connect-a.lock/$!" || exit 1
     if cmd_connect a >"$tmp/steps" 2>&1; then fail "同一个名字接了两台"; fi
@@ -389,6 +398,21 @@ printf 'alias b=1\n%s\n' "$path_line" | cmp - "$tmp/b/.profile" && [ ! -e "$tmp/
     [ ! -e "$tmp/b/.zprofile" ] || fail "Bash 的登录设置"
 hive list >"$tmp/list" && contains "$tmp/list" '已登录' || fail "登录状态"
 hive status a >"$tmp/status" && contains "$tmp/status" 'a  在线' || fail "状态"
+
+# 上次停在半路的，再接时先看那台电脑是不是加入了、进不进得去。只是试一试，不留记录。
+(
+    source "$root/lib/common.sh"
+    source "$root/lib/enroll.sh"
+    mv "$HIVE_HOME/workers/a.conf" "$tmp/a.conf" || exit 1
+    _enroll_joined a || fail "加入过的没认出来"
+    touch "$tmp/a/offline"; _enroll_joined a
+    [ "$?" = 3 ] && rm "$tmp/a/offline" || fail "进不去仍说加入过"
+    touch "$tmp/stopped"; _enroll_joined a 2>"$tmp/log"
+    [ "$?" = 1 ] && rm "$tmp/stopped" && contains "$tmp/log" '主力电脑的 Tailscale 没连上' || fail "主力电脑没联网却往下做"
+    [ ! -e "$HIVE_HOME/workers/a.conf" ] && [ "$(grep ^Host "$HIVE_HOME/ssh_config")" = 'Host hive-b' ] &&
+        [ -z "$(find "$HIVE_HOME" -name 'joined.*')" ] || fail "试完留下了记录"
+    mv "$tmp/a.conf" "$HIVE_HOME/workers/" && _enroll_ssh_config "$HIVE_HOME/ssh_config"
+) || exit 1
 
 # 模拟 a 已读完旧列表但还没写回时，b 正在接入。
 (

@@ -91,14 +91,13 @@ step "main-蜂王 开着的时候，把 b 只在主力电脑移除，再接回�
 # 只清蜂王的记录。工蜂在原网络上，已有授权和登录，连回来不必再次粘贴。Orca 记得删过 hive-b，这次用第二个名字。
 bee=b
 hive remove b --force >"$out/local-remove-b" 2>&1 || fail "不能准备工蜂 b 的重接"
-TRIO_BEE=b-retry hive connect b --windows >"$out/reconnect-b" 2>&1 &
+hive connect b --windows >"$out/reconnect-b" 2>&1 &
 reconnect=$!
-click 复制邀请 || fail "重接工蜂 b 没弹出邀请"
 last_step "$reconnect" "$out/reconnect-b" hive-b-2
 click_row b hive-b-2
 attached "$reconnect" "$out/reconnect-b" b hive-b-2 >/dev/null
 trio_progress "$out/reconnect-b"
-contains "$out/reconnect-b" "工蜂 b 准备好了"
+contains "$out/reconnect-b" "不用再粘贴"
 hb=$H eb=$E wb=$W cb=$card
 cmp -s "$out/record-a" "$Q/.hive-orca-a.txt" || fail "重接 b 覆盖了 a 的记录"
 [ "$(main_ids)" = "$sid" ] || fail "重接 b 后没有继续用原 main-蜂王"

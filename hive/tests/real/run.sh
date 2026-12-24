@@ -202,7 +202,6 @@ source "$here/orca.sh"
 
 step "只在主力电脑移除，再接回来"
 "$hive" remove a --force || fail "只在主力电脑移除"
-click 复制邀请 &
 "$hive" connect a >"$out/again" 2>&1 &
 again=$!
 # Orca 记得删过 hive-a，不会再列出来，这次用第二个名字。旧版手工加的那一行删了不影响
@@ -210,6 +209,7 @@ if [ "$row" = 'hive-a' ]; then row='hive-a-2'; else row='hive-a'; fi
 for ((i=0; i<90; i++)); do ! grep -q "‘${row}’那一行" "$out/again" && kill -0 "$again" 2>/dev/null || break; sleep 2; done
 click_row a "$row"
 attached "$again" "$out/again" a "$row"
+contains "$out/again" '不用再粘贴'
 
 step "移除工蜂，Orca 里的那一行、那边 HiveLAN 的文件和主力电脑的钥匙都删掉"
 "$hive" remove a || fail "移除"

@@ -537,15 +537,46 @@ _enroll_report() {
     done
 }
 
-# 发邀请、接入、登录、接到 Orca，一步没成就停。Windows 自带的 PowerShell 不认 &&，合成一条命令才好用。
+# 那台电脑已经加入，主力电脑也进得去，就不用再发邀请。上次停在半路，或者只在这边移除过，都会这样。
+# 没找到、进不去返回 3。
+_enroll_joined() (
+    local name=$1 home conf tmp rc HOST USER SYSTEM PEER_DEVICE ADDED='' OS=unknown ARCH=unknown
+    home=$(hive_home)
+    conf="$home/workers/$name.conf"
+    tmp=$(mktemp -d "$home/joined.XXXXXXXX") || die "创建临时目录失败。"
+    hive_on_exit rm -rf "$tmp"
+    _enroll_peer "$name" "$tmp/status" "$((SECONDS + 15))" || exit 3
+    [ "$SYSTEM" != windows ] || OS=windows
+    _enroll_write_conf "$conf" && _enroll_ssh_config "$home/ssh_config" &&
+        hive_ssh "$name" true "$((SECONDS + 15))" >/dev/null 2>&1
+    rc=$?
+    # 只是试一试，记录都收回
+    _enroll_rollback "$conf" "$home/ssh_config" "$tmp"
+    [ "$rc" = 0 ] || exit 3
+)
+
+# 发邀请、接入、登录、接到 Orca，一步没成就停。再运行一次会接着做，做过的不重复。
+# Windows 自带的 PowerShell 不认 &&，合成一条命令才好用。
 cmd_connect() (
     [[ $# = 1 || ( $# = 2 && $2 = --windows ) ]] || die "请告诉我新电脑叫什么。"
     _enroll_name "$1"
-    local lock
+    local lock conf
+    load_config
     lock="$(hive_home)/connect-$1.lock"
     hive_lock "$lock" || die "正在连接工蜂 $1，请等它接完。要接的是另一台，就换个名字。"
     hive_on_exit hive_unlock "$lock"
-    cmd_invite "$@" && cmd_add "$1" && cmd_login "$1" && cmd_attach "$1"
+    conf="$(hive_home)/workers/$1.conf"
+    if [ -f "$conf" ] && ! grep -Fqx ARCH=unknown "$conf"; then
+        say "工蜂 $1 以前接过，这次只检查一遍。要接的是另一台电脑，就换个名字。"
+    else
+        _enroll_joined "$1"
+        case $? in
+            0) say "工蜂 $1 已经加入过，不用再粘贴，接着往下做。" ;;
+            3|124) cmd_invite "$@" || exit 1 ;;
+            *) exit 1 ;;
+        esac
+    fi
+    cmd_add "$1" && cmd_login "$1" && cmd_attach "$1"
 )
 
 cmd_add() (
