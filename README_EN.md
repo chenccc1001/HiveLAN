@@ -60,10 +60,10 @@ https://github.com/user-attachments/assets/73b24490-56d0-468c-b76d-c425997f7335
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/assets/start-steps-en-mobile-dark.svg?v=3" />
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/start-steps-en-dark.svg?v=2" />
-    <source media="(max-width: 600px)" srcset="docs/assets/start-steps-en-mobile.svg?v=3" />
-    <img src="docs/assets/start-steps-en.svg?v=2" width="100%" alt="Send a message on your main computer, paste one line on the other one, then watch the first task start." />
+    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/assets/start-steps-en-mobile-dark.svg?v=4" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/start-steps-en-dark.svg?v=3" />
+    <source media="(max-width: 600px)" srcset="docs/assets/start-steps-en-mobile.svg?v=4" />
+    <img src="docs/assets/start-steps-en.svg?v=3" width="100%" alt="Send a message on your main computer, paste one line on the other one, then watch the first task start." />
   </picture>
 </p>
 
@@ -139,7 +139,7 @@ Seeing a different message? Send a photo of it to Codex on your main computer, o
 
 Go back to your main computer and give it a few minutes. You'll usually click through two windows: **Sign in to Codex for the worker computer**, then a small one in the top-right corner that asks you to click **Connect** in Orca. Both are explained below. If Codex says it's pausing, wait until the other computer says Ready, then tell it to continue.
 
-Codex then opens a new chat called **main-蜂王** (“main queen”) and starts a practice task on its own: the worker looks at a practice folder and reports the filenames inside.
+Codex then opens a new chat called **main-queen** and starts a practice task on its own: the worker looks at a practice folder and reports the filenames inside.
 
 **You're on track when it says the first task succeeded.**
 
@@ -172,15 +172,15 @@ If the row is missing, click **Sync ~/.ssh/config** above the list. When the sma
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/assets/chat-demo-en-mobile-dark.svg?v=2" />
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/chat-demo-en-dark.svg?v=2" />
-    <source media="(max-width: 600px)" srcset="docs/assets/chat-demo-en-mobile.svg?v=2" />
-    <img src="docs/assets/chat-demo-en.svg?v=2" width="100%" alt="In main-蜂王, the queen sends worker a its first task and it reports back the card name. Then you ask for the tests, and the queen reports 3 tests failed." />
+    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/assets/chat-demo-en-mobile-dark.svg?v=3" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/chat-demo-en-dark.svg?v=3" />
+    <source media="(max-width: 600px)" srcset="docs/assets/chat-demo-en-mobile.svg?v=3" />
+    <img src="docs/assets/chat-demo-en.svg?v=3" width="100%" alt="In main-queen, the queen sends worker a its first task and it reports back the card name. Then you ask for the tests, and the queen reports 3 tests failed." />
   </picture><br />
-  <sub>Illustration. The real conversation happens in the main-蜂王 chat in Orca.</sub>
+  <sub>Illustration. The real conversation happens in the main-queen chat in Orca.</sub>
 </p>
 
-Just say it in **main-蜂王** (your first worker is a, the second b; you don't have to name one, the queen can decide):
+Just say it in **main-queen** (your first worker is a, the second b; you don't have to name one, the queen can decide):
 
 - “Run the project tests on worker a and tell me only what failed.”<br>→ The tests run on worker a's computer. The queen passes on only the failures.
 
@@ -235,7 +235,7 @@ Tell Codex on your main computer which computer and step you're on. For example,
 </details>
 
 <details>
-<summary><b>I can't find main-蜂王 any more</b></summary>
+<summary><b>I can't find main-queen any more</b></summary>
 
 Closing its tab is harmless. Under Projects on the left of Orca, look for two rows named Hive-practice or 蜂群练习. Click the lower one and a new Codex chat opens. Tell it what you want the worker to do, and it carries on. For work you sent out earlier, just ask how it's going.
 

@@ -33,17 +33,17 @@ MSGS = [  # (谁, 文字, 附件)
 ]
 LOOP = 12
 
-# 英文版：5 条按中文意译；对话名 main-蜂王、卡名「示例卡-7Q2mK8」是真实程序里的名字，保持原样（加引号）。
+# 英文版：5 条按中文意译；对话名 main-queen、卡名 card-7Q2mK8 是英文系统上程序真的会用的名字。
 # 每条可以是几行（元组）；"ok" 的对勾和 First task done 在英文里总是另起一行。
 MSGS_EN = [
     ("q", "I'll hand out the first task", None),
     ("q", "Sent to worker a: find the practice card", "codex"),
-    ("q", "Worker a reported “示例卡-7Q2mK8”", "ok"),
+    ("q", "Worker a reported card-7Q2mK8", "ok"),
     ("me", "Run all the tests on worker a", None),
     ("q", "Done: 3 tests failed", None),
 ]
 MSGS_EN_MOBILE = [MSGS_EN[0], ("q", ("Sent to worker a:", "find the practice card"), "codex"),
-                  ("q", "Worker a: “示例卡-7Q2mK8”", "ok"), MSGS_EN[3], MSGS_EN[4]]
+                  ("q", "Worker a: card-7Q2mK8", "ok"), MSGS_EN[3], MSGS_EN[4]]
 
 
 class Layout:
@@ -135,7 +135,7 @@ def _render(m):
     parts.append("".join(f'<circle cx="{WX+28+i*20}" cy="{WY+28}" r="6" fill="{c}"/>'
                          for i, c in enumerate(("#e7b0a3", "#efd39a", "#b9d6a8"))))
     parts.append(f'<text x="{WX+WW_/2:g}" y="{WY+38}" text-anchor="middle" font-family="{FONT}" font-size="{FS_BODY}" '
-                 f'font-weight="500" fill="{NAVY}">{latin_hyphen("main-蜂王")}</text>')
+                 f'font-weight="500" fill="{NAVY}">{latin_hyphen("main-queen" if m.en else "main-蜂王")}</text>')
     parts.append(f'<path d="M{WX} {WY+HEAD}H{WX+WW_}" stroke="{NAVY}" stroke-opacity=".08" stroke-width="{LW_FINE}"/>')
     parts.append(f'<clipPath id="body"><rect x="{WX}" y="{WY+HEAD+6}" width="{WW_}" height="{WH_-HEAD-8}"/></clipPath>')
 
@@ -228,10 +228,10 @@ def _render(m):
 
     if m.en:
         where = "To the right" if not m.mobile else "Below"
-        return svg_doc(W_, m.H, "Handing out tasks in the main-蜂王 chat",
-                       "A chat window named main-蜂王. The queen says “I'll hand out the first task”, then “Sent to "
+        return svg_doc(W_, m.H, "Handing out tasks in the main-queen chat",
+                       "A chat window named main-queen. The queen says “I'll hand out the first task”, then “Sent to "
                        "worker a: find the practice card” with a Codex bubble beside it, then reports that worker a "
-                       "sent back the card name “示例卡-7Q2mK8”, followed by a checkmark and “First task done”. "
+                       "sent back the card name card-7Q2mK8, followed by a checkmark and “First task done”. "
                        "Then you say “Run all the tests on worker a” and the queen replies “Done: 3 tests failed”. "
                        f"{where}, a line connects to worker a's laptop: when a task is sent, a bubble travels along "
                        "the line, honey rises on the laptop, and when it's done a checkmark travels back.",

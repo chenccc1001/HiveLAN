@@ -235,6 +235,7 @@ Q=$(cat "$HIVE_HOME/practice-path")
 [ "$(ls -A "$W")" = "$card" ] && cmp "$root/MAIN.md" "$Q/入门指引.md" && cmp "$root/VERSION" "$HOME/a/.hive/VERSION" || fail "目录不符"
 absent out "$card"; absent "$Q/入门指引.md" "$card"
 contains "$Q/AGENTS.md" '先读这里的《入门指引.md》'
+contains "$Q/AGENTS.md" '就是 main-蜂王，替本人'
 mode "$Q/.hive-orca-a.txt" 600
 contains state/calls "repo｜add｜--environment｜e1｜--path｜${W}｜--kind｜folder｜--json｜"
 contains state/calls "repo｜add｜--environment｜local｜--path｜${Q}｜--kind｜folder｜--json｜"
@@ -275,6 +276,7 @@ contains out "点左上角的‘Back to app’"
 no_han state/window
 english=$(cat "$HIVE_HOME/practice-path")
 [[ ${english##*/} = Hive-practice.* && $(sed -n 4p "$english/.hive-orca-a.txt") = card-?????? ]] || fail "英文系统上，练习文件夹还是中文名"
+contains "$english/AGENTS.md" '就是 main-queen，替本人'
 mv state/path "$HIVE_HOME/practice-path"
 reset
 if USER_DOES=offline hive attach a >out 2>err; then fail "没连上也算接好"; fi
@@ -309,17 +311,21 @@ echo "通过：接到 Orca 只加一行设置，窗口自己关，换名、取�
 # 练习只开一个 main-蜂王。
 mkdir -p "$HOME/.agents/skills/orchestration" && rm -f state/calls || exit 1
 export ROW=hive-a-2
-HIVE_LANG=en hive practice a 中文 >out 2>err || { cat out err; fail "没打开 main-蜂王"; }
+hive practice a 中文 >out 2>err || { cat out err; fail "没打开 main-蜂王"; }
 contains state/calls 'skills｜install｜--skill｜orchestration｜--agent｜codex｜'
 contains state/calls "agent｜launch｜--environment｜local｜--agent｜codex｜--worktree｜path:${Q}｜--surface｜chat｜--focus｜--prompt｜本人已要求一次只读练习。工蜂 a，练习目录「${W##*/}」"
 contains state/calls 'chat｜rename｜--environment｜local｜--session｜chat-1｜--name｜main-蜂王｜'
 contains state/calls '用中文回复'
 contains out '等工蜂 a 报回文件名'
+contains out 'main-蜂王 打开了'
 absent out '第一次派活成功'
 absent out "$card"
 rm state/calls
-HIVE_LANG=zh hive practice a English >out 2>err || fail "没有打开英文练习"
+HIVE_LANG=en hive practice a English >out 2>err || fail "没有打开英文练习"
 contains state/calls 'Reply in English.'
+contains state/calls 'chat｜rename｜--environment｜local｜--session｜chat-1｜--name｜main-queen｜'
+contains out 'main-queen 打开了'
+absent out 'main-蜂王'
 contains out '等工蜂 a 报回文件名'
 absent out '第一次派活成功'
 sed -n 's/^.*｜--prompt｜\(.*\)｜$/\1/p' state/calls | sed "s@${W##*/}@worker-practice@g" >english-prompt
@@ -327,6 +333,8 @@ no_han english-prompt
 echo 说明 >"$HOME/.agents/skills/orchestration/SKILL.md"
 printf '{"title":"main-蜂王","orcaSessionId":"chat-1"}' >state/agents; rm state/calls
 hive practice a >out 2>err && contains out '已经开着了' && absent state/calls launch && absent state/calls rename && absent state/calls skills || fail "又开了一个"
+# 升级上来的英文系统，聊天还是老名字。照旧认得，也照它实际的名字说
+HIVE_LANG=en hive practice a English >out 2>err && contains out 'main-蜂王 已经开着了' && absent state/calls launch && absent state/calls rename || fail "不认得旧名字的聊天"
 printf '{"title":"新聊天","orcaSessionId":"chat-7"}' >state/agents
 hive practice a >out 2>err && absent state/calls launch && contains state/calls 'chat｜rename｜--environment｜local｜--session｜chat-7｜--name｜main-蜂王｜' || fail "没补上改名"
 rm state/calls

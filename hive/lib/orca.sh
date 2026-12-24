@@ -227,7 +227,7 @@ _orca_folders() (
     # Windows 上开头要有标记，旧版 PowerShell 才不会读成乱码。
     [ -e "$q/AGENTS.md" ] || {
         ! hive_on_windows || printf '\357\273\277'
-        printf '%s\n' '这个文件夹里的 Codex 就是 main-蜂王，替本人把活派给其他电脑上的工蜂。除了闲聊和几句话能答的，都先读这里的《入门指引.md》，照着做。本人不懂电脑，从第一句话起就只说要替本人做什么，别说用什么工具、照什么指引，也别提技能、派单、只读、终端这些词。用本人说的那种语言回话。'
+        printf '%s\n' "这个文件夹里的 Codex 就是 $(_orca_main)，"'替本人把活派给其他电脑上的工蜂。除了闲聊和几句话能答的，都先读这里的《入门指引.md》，照着做。本人不懂电脑，从第一句话起就只说要替本人做什么，别说用什么工具、照什么指引，也别提技能、派单、只读、终端这些词。用本人说的那种语言回话。'
     } >"$q/AGENTS.md" || die "没能准备蜂王的练习文件夹。"
     hive_unlock "$home/practice.lock"
     _enroll_auto_update "$name" || exit 1
@@ -255,16 +255,19 @@ _orca_folders() (
         die "没能在 Orca 里登记练习文件夹，请稍后重试。"
 )
 
+# 派活的聊天叫什么。看英文界面的人认不出“蜂王”两个字
+_orca_main() { hive_text main-蜂王 main-queen; }
+
 _orca_rename() {
-    [ -n "$1" ] && [ "$(_orca chat rename --environment local --session "$1" --name main-蜂王 --json | json_get - result.applied)" = true ]
+    [ -n "$1" ] && [ "$(_orca chat rename --environment local --session "$1" --name "$(_orca_main)" --json | json_get - result.applied)" = true ]
 }
 
 # 打开 main-蜂王，请它派一次练习。已经开着就不再开。
 cmd_practice() (
     [ "$#" = 1 ] || [ "$#" = 2 ] || die "请告诉我想用哪台工蜂练习。"
-    local name=$1 home q w list count sid prompt i
+    local name=$1 home q w list count sid prompt i title chat
     cmd_attach "$name" || exit 1
-    home=$(hive_home)
+    home=$(hive_home) chat=$(_orca_main)
     q=$(cat "$home/practice-path") && w=$(sed -n 3p "$q/.hive-orca-$name.txt") && [ -n "$w" ] || die "找不到练习资料，请重试。"
     # 助手靠这份说明派活。本人装过就不动它
     [ -s "$HOME/.agents/skills/orchestration/SKILL.md" ] ||
@@ -274,14 +277,16 @@ cmd_practice() (
     if [ "$count" != 0 ]; then
         # 同一个文件夹能开多个聊天。只有一个、上次来不及改名时才补上。
         for ((i=0; i<count; i++)); do
-            [ "$(json_get - "result.agents.$i.title" <<<"$list")" != main-蜂王 ] || break
+            title=$(json_get - "result.agents.$i.title" <<<"$list")
+            # 换过系统语言，或者从 0.5 版升级上来，名字会是另一个
+            case $title in main-蜂王|main-queen) chat=$title; break ;; esac
         done
         if [ "$i" = "$count" ]; then
             [ "$count" = 1 ] || die "${q##*[\\/]} 里有多个聊天，请到想用的那个聊天里说‘请工蜂 $name 练习一次’。"
             _orca_rename "$(json_get - result.agents.0.orcaSessionId <<<"$list")" ||
                 die "${q##*[\\/]} 的聊天已经开着了，只是没能改名。请到那里说‘请工蜂 $name 练习一次’。"
         fi
-        say "main-蜂王 已经开着了。请到那个聊天里说‘请工蜂 $name 练习一次’。"
+        say "$chat 已经开着了。请到那个聊天里说‘请工蜂 $name 练习一次’。"
         return 0
     fi
     # 旧调用没传聊天语言时，才沿用系统语言。
@@ -292,12 +297,12 @@ cmd_practice() (
         printf -v prompt 'I asked for a practice task that only reads files. Use Codex on worker computer %s in folder "%s". Follow the setup guide referenced in AGENTS.md and send the task once. Check the filenames, then show me how to assign work. Reply in %s.' "$name" "${w##*[\\/]}" "$language"
     fi
     sid=$(_orca agent launch --environment local --agent codex --worktree "path:$q" --surface chat --focus --prompt "$prompt" --json |
-        json_get - result.outcome.sessionId) && [ -n "$sid" ] || die "没能打开 main-蜂王，请重试。"
+        json_get - result.outcome.sessionId) && [ -n "$sid" ] || die "没能打开 ${chat}，请重试。"
     if ! _orca_rename "$sid"; then
-        say "练习已交给刚打开的聊天，只是没能改名叫 main-蜂王。请在那个聊天里看结果。"
+        say "练习已交给刚打开的聊天，只是没能改名叫 ${chat}。请在那个聊天里看结果。"
         return 0
     fi
-    say "main-蜂王 打开了，练习也交给它了。请在那个聊天里等工蜂 $name 报回文件名。"
+    say "$chat 打开了，练习也交给它了。请在那个聊天里等工蜂 $name 报回文件名。"
 )
 
 # 移除工蜂前，先让 Orca 从那台电脑退出，再删掉它那一行。那台电脑不在了，就只在这边忘掉它。

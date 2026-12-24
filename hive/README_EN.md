@@ -196,11 +196,11 @@ Codex only pauses after waiting a long time. It asks you to look at the other co
 1. Go back to the same chat on your main computer. Codex waits for the connection, sends the worker the files it needs, and checks whether it's signed in to Codex. You don't need to do anything.
 2. The first time, you'll usually see a window called **Sign in to Codex for the worker computer**. The steps are explained below. It doesn't appear if that computer is already signed in to Codex.
 3. After you sign in, a small window in the top-right corner asks you to click **Connect** in Orca. Do what it says, or follow the steps below. When it closes by itself, click **Back to app** at the top left, and wait in the chat until Codex says worker a is connected.
-4. Codex then opens a new chat called **main-蜂王** (“main queen”) and starts a practice task on its own: the worker looks at a practice folder and reports the filenames inside, without reading the files. The practice run counts toward the usage limits of the Codex account signed in on the worker.
+4. Codex then opens a new chat called **main-queen** and starts a practice task on its own: the worker looks at a practice folder and reports the filenames inside, without reading the files. The practice run counts toward the usage limits of the Codex account signed in on the worker.
 
 **You're on track when it says worker a found 〈name〉 and the first task succeeded.** Here, “a” is your worker's name, and 〈name〉 is the randomly generated name of a practice card. It looks like this:
 
-<img src="../docs/assets/guide/first-task-en.webp" width="560" alt="The main-蜂王 chat in Orca. Worker a has listed the files in the practice folder. Codex gives the name of the card it found, says the first task succeeded, and invites you to say what you want done next." />
+<img src="../docs/assets/guide/first-task-en.webp" width="560" alt="The main-queen chat in Orca. Worker a has listed the files in the practice folder. Codex gives the name of the card it found, says the first task succeeded, and invites you to say what you want done next." />
 
 <details>
 <summary>Your main computer shows “Sign in to Codex for the worker computer”</summary>
@@ -250,11 +250,11 @@ Make sure the other computer is on, online and awake. If it has just restarted, 
 <details>
 <summary>Five minutes have passed and nothing has come back</summary>
 
-Ask **main-蜂王** “Why is there no result yet?” It checks where the worker is stuck. If it says the worker can't get online, check that computer's internet connection first. If it uses a proxy app, turn on the app's TUN mode (also called enhanced mode). Once the connection is back, the worker carries on by itself, so you don't need to send the task again. If you're asked to sign the worker in to Codex again, repeat the sign-in steps above.
+Ask **main-queen** “Why is there no result yet?” It checks where the worker is stuck. If it says the worker can't get online, check that computer's internet connection first. If it uses a proxy app, turn on the app's TUN mode (also called enhanced mode). Once the connection is back, the worker carries on by itself, so you don't need to send the task again. If you're asked to sign the worker in to Codex again, repeat the sign-in steps above.
 
 </details>
 
-From now on, [hand out tasks](../README_EN.md#everyday-tasks) in **main-蜂王**. **Files don't sync between your computers.** If a file is on your main computer, tell the queen where it is. It sends the worker a copy and brings the finished result back to your main computer's desktop. If your files are already on a worker that's a Mac, the last item below explains where to keep them. Any tools a task needs must already be installed on the worker. To add one more computer, say “Connect another computer.”
+From now on, [hand out tasks](../README_EN.md#everyday-tasks) in **main-queen**. **Files don't sync between your computers.** If a file is on your main computer, tell the queen where it is. It sends the worker a copy and brings the finished result back to your main computer's desktop. If your files are already on a worker that's a Mac, the last item below explains where to keep them. Any tools a task needs must already be installed on the worker. To add one more computer, say “Connect another computer.”
 
 **After that computer restarts, it reconnects by itself. You don't need to connect it or sign in again.** The one exception is a Mac with FileVault turned on: after a restart, someone first has to type the login password on that Mac. A new installation of macOS 26 has FileVault on by default.
 

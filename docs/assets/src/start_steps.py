@@ -98,12 +98,14 @@ def _scene(lang="zh"):
     # ③ 主力电脑：Orca 的 main-蜂王 窗口，一条派活消息，Codex 气泡飞进工蜂格子；右上角趴着蜂王
     c3 = XS[2] + PW / 2
     ix, iy, iw, ih = screen_box(c3, TOP, LW_, LH_)
+    # 英文名长一点：标签靠左、加宽，工蜂格子往右让，免得气泡碰到标签
+    chat_name, tx3, tw, gr = ("main-queen", 6, 158, 48) if lang == "en" else ("main-蜂王", 12, 132, 56)
     tab = (f'<path d="M{ix:g} {iy+42:g}h{iw:g}" stroke="{NAVY}" stroke-opacity=".12" stroke-width="{LW_FINE}"/>'
-           f'<path d="M{ix+12:g} {iy+42:g}V{iy+14:g}q0-6 6-6h132q6 0 6 6V{iy+42:g}" fill="#ffffff" '
+           f'<path d="M{ix+tx3:g} {iy+42:g}V{iy+14:g}q0-6 6-6h{tw}q6 0 6 6V{iy+42:g}" fill="#ffffff" '
            f'stroke="{NAVY}" stroke-opacity=".3" stroke-width="{LW_FINE}"/>'
-           f'<text x="{ix+84:g}" y="{iy+35:g}" text-anchor="middle" font-family="{FONT}" font-size="{FS_BODY}" '
-           f'font-weight="500" fill="{NAVY}">{latin_hyphen("main-蜂王")}</text>')
-    gx, gy = ix + iw - 56, iy + ih - 50          # 工蜂格子中心
+           f'<text x="{ix+tx3+6+tw/2:g}" y="{iy+35:g}" text-anchor="middle" font-family="{FONT}" font-size="{FS_BODY}" '
+           f'font-weight="500" fill="{NAVY}">{latin_hyphen(chat_name)}</text>')
+    gx, gy = ix + iw - gr, iy + ih - 50          # 工蜂格子中心
     msg = (pill(ix + 16, iy + 62, 86) +
            f'<rect x="{ix+16:g}" y="{iy+84:g}" width="104" height="36" rx="13" fill="{HONEY}" fill-opacity=".22" '
            f'stroke="{HONEY}" stroke-width="{LW_FINE}"/>' + pill(ix + 30, iy + 96, 62, HONEY, ".55"))
@@ -198,7 +200,7 @@ H_EN, EN_LY = 424, 362
 DESC_EN = ("Three laptops light up in turn. Step 1, “Send a message on the main one”: on the main computer (a queen "
            "perched on the screen corner), the chat window sends “Install HiveLAN”. Step 2, “Paste one line on the "
            "other one”: on the other computer (a worker bee perched on the corner), one command is pasted into its "
-           "terminal and a checkmark appears. Step 3, “Watch the first task start”: back on the main computer, in Orca's main-蜂王 "
+           "terminal and a checkmark appears. Step 3, “Watch the first task start”: back on the main computer, in Orca's main-queen "
            "window, a Codex bubble flies from the task message into the worker's cell and the honey rises.")
 
 
