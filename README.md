@@ -70,7 +70,7 @@ https://github.com/user-attachments/assets/7329d40d-ef99-45eb-9590-93d2e2ba5b53
 **出发前检查：**
 
 - [ ] 两台都联网。Mac 要 macOS 13.5 或更新版本。Windows 最好是 11，还在用 10 的话，先更新到最新。是笔记本的话，插上电源、别合盖子。
-- [ ] 主力电脑装好 Tailscale（[Mac 版](https://tailscale.com/download/mac) · [Windows 版](https://tailscale.com/download/windows)），用苹果、微软或谷歌账号登录并连接。Mac 问要不要允许扩展、VPN 时，都点允许。它让两台电脑隔着路由器也能互相找到，个人免费。另一台别装，接入时会自动装上。
+- [ ] 主力电脑装好 Tailscale（[Mac 版](https://tailscale.com/download/mac) · [Windows 版](https://tailscale.com/download/windows)），用苹果、微软或谷歌账号登录并连接。Mac 说它想用网络扩展时，点「打开系统设置」，在那里允许它；问 VPN 时点「允许」。它让两台电脑隔着路由器也能互相找到，个人免费。另一台别装，接入时会自动装上。
 - [ ] 主力电脑装好 Orca。它是免费开源的桌面应用，一个窗口能开好几个 AI 对话。
   - Mac：下载 [Apple 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg)或 [Intel 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg)（芯片看苹果菜单 →「关于本机」），打开下载的文件，把 Orca 拖进「应用程序」再打开。
   - Windows：下载[安装程序](https://github.com/stablyai/orca/releases/latest/download/orca-windows-setup.exe)，双击它，等几分钟，装好后 Orca 会自己打开。
@@ -157,7 +157,7 @@ https://github.com/user-attachments/assets/7329d40d-ef99-45eb-9590-93d2e2ba5b53
 2. 点左边的「远程主机」。
 3. 往下找到「hive-a」那一行，把鼠标移上去，右边才会出现「连接」，点它。
 
-小窗口自己关掉，就是连上了。点左上角的「返回应用」回到聊天，剩下的 Codex 会接着做。
+小窗口自己关掉后，点左上角的「返回应用」回到聊天，听 Codex 说连上没有。剩下的它会接着做。
 
 </details>
 

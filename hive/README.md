@@ -26,7 +26,7 @@
    另一台要用平时装软件的那个账号（管理员）登录，浏览器能打开 chatgpt.com。是 Mac 的话，这个账号要有开机密码，接入时要输。没设过就先到「系统设置 → 用户与群组」，点账号旁边的 ⓘ，再点「更改…」设一个。
 
    另一台要是靠代理软件上网，打开那个软件的「TUN」模式（也叫「虚拟网卡」或「增强模式」）。只开「系统代理」的话，网页能打开，工蜂的 Codex 却连不上。
-2. 只在主力电脑上安装 Tailscale（[Mac 版](https://tailscale.com/download/mac) · [Windows 版](https://tailscale.com/download/windows)），用苹果、微软或谷歌账号登录并连接，它不能用邮箱注册。Mac 问要不要允许扩展、VPN 时，都点允许。Windows 上装好后会看到英文的欢迎窗口，点「Get Started」再登录。另一台别装，接入时会自动装上。
+2. 只在主力电脑上安装 Tailscale（[Mac 版](https://tailscale.com/download/mac) · [Windows 版](https://tailscale.com/download/windows)），用苹果、微软或谷歌账号登录并连接，它不能用邮箱注册。Mac 说它想用网络扩展时，点「打开系统设置」，在那里允许它；问 VPN 时点「允许」。Windows 上装好后会看到英文的欢迎窗口，点「Get Started」再登录。另一台别装，接入时会自动装上。
 3. 在主力电脑上安装 Orca。
    - **Mac** 下载 [Apple 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg)或 [Intel 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg)，是哪种芯片看苹果菜单 →「关于本机」。打开下载的文件，把 Orca 拖进「应用程序」，再从那里打开。
    - **Windows** 下载[安装程序](https://github.com/stablyai/orca/releases/latest/download/orca-windows-setup.exe)，双击它，等几分钟，装好后 Orca 会自己打开。以后双击桌面上的 Orca 图标打开。
@@ -192,7 +192,7 @@ Codex 等了很久才会停下，原话是「我先暂停等候。请看看另�
 
 1. 回到主力电脑原来的对话。Codex 会自己等连接、传文件、检查工蜂的 Codex 登录，你不用操作。
 2. 第一次接入一般会弹出「登录工蜂 Codex」，照下面折叠里的步骤做。那台已经登录过 Codex 就不会弹。
-3. 登录好以后，屏幕右上角会弹出一个小窗口，请你在 Orca 里点一下「连接」。照它写的做，或者看下面的折叠。它自己关掉，就是连上了。点左上角的「返回应用」回到聊天，等 Codex 说「工蜂 a 接好了」。
+3. 登录好以后，屏幕右上角会弹出一个小窗口，请你在 Orca 里点一下「连接」。照它写的做，或者看下面的折叠。它自己关掉后，点左上角的「返回应用」回到聊天，等 Codex 说「工蜂 a 接好了」。
 4. 接着 Codex 会打开新对话「main-蜂王」，自动派一次练习：工蜂只看一眼练习文件夹，报回里面的文件名，不读内容。这次练习会用到工蜂那台电脑上登录的 Codex 账号额度。
 
 **看到「工蜂 a 找到了〈名字〉，第一次派活成功。」就对了。** a 是你的工蜂名，〈名字〉是随机生成的示例卡名，像这样：
@@ -225,7 +225,7 @@ Orca 会自己认出刚接好的电脑，只差你点一下。界面是英文的
 2. 点左边的「远程主机」（Remote hosts）。
 3. 往下找到「hive-a」那一行，把鼠标移上去，右边才会出现「连接」（Connect），点它。a 是你的工蜂名。
 
-小窗口自己关掉，就是连上了。点左上角的「返回应用」（Back to app）回到聊天。Orca 还要在那台电脑上准备一会儿，等 Codex 说「工蜂 a 接好了」。
+小窗口自己关掉后，点左上角的「返回应用」（Back to app）回到聊天。Orca 还要在那台电脑上准备一会儿，等 Codex 说「工蜂 a 接好了」。
 
 | 你看到的 | 怎么办 |
 |---|---|
@@ -344,11 +344,11 @@ Windows 笔记本也要一直插着电源，别合盖子。（Mac 上的名称�
 先读 [蜂王操作说明](SKILL.md)。更新照它的「更新 HiveLAN」做，也用下面的命令。下面两行仍有占位符时停止。主力电脑是 Mac 就运行第一行，是 Windows 就在 PowerShell 里运行第二行。安装成功后立即读 `~/.agents/skills/hive/SKILL.md`，按它核实钥匙、需要时打开弹窗，再发邀请。
 
 ```bash
-( d=$(mktemp -d) || exit 1; trap 'rm -r "$d"' EXIT; u='https://github.com/chenccc1001/HiveLAN/releases/download/hive-0.4.1/hive-0.4.1.tar.gz'; for url in "https://gh-proxy.com/$u" "$u"; do if { curl -qfsSL --proto '=https' --connect-timeout 10 --max-time 30 -o "$d/pkg" "$url" && h=$(shasum -a 256 <"$d/pkg") && [ "${h%% *}" = 'ce3358797f2b83024743cac904741481e56e07f5a7ca5ccf85560cf6a78d83ac' ] && tar -xzf "$d/pkg" -C "$d"; } 2>>"$d/download.log"; then /bin/bash "$d/hive/install.sh"; exit $?; fi; done; echo '暂时没装上。请稍后说“重试安装”。' >&2; exit 1 )
+( d=$(mktemp -d) || exit 1; trap 'rm -r "$d"' EXIT; u='https://github.com/chenccc1001/HiveLAN/releases/download/hive-0.5.0/hive-0.5.0.tar.gz'; for url in "https://gh-proxy.com/$u" "$u"; do if { curl -qfsSL --proto '=https' --connect-timeout 10 --max-time 30 -o "$d/pkg" "$url" && h=$(shasum -a 256 <"$d/pkg") && [ "${h%% *}" = '521c977699464eafa5748326616ec005b41fa8f6820e4202df3c1b1c1fa4c2f0' ] && tar -xzf "$d/pkg" -C "$d"; } 2>>"$d/download.log"; then /bin/bash "$d/hive/install.sh"; exit $?; fi; done; echo '暂时没装上。请稍后说“重试安装”。' >&2; exit 1 )
 ```
 
 ```powershell
-& { $ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol='Tls12'; $u='https://github.com/chenccc1001/HiveLAN/releases/download/hive-0.4.1/hive-0.4.1.tar.gz'; $d="$env:LOCALAPPDATA\Temp\hive-$([guid]::NewGuid())"; New-Item -ItemType Directory $d | Out-Null; foreach ($url in "https://gh-proxy.com/$u",$u) { & "$env:SystemRoot\System32\curl.exe" -q -fsL --proto '=https' --connect-timeout 10 --max-time 30 -o "$d\pkg" $url; if ($LASTEXITCODE -ne 0) { continue }; if ((Get-FileHash "$d\pkg" -Algorithm SHA256).Hash -eq 'ce3358797f2b83024743cac904741481e56e07f5a7ca5ccf85560cf6a78d83ac') { & "$env:SystemRoot\System32\tar.exe" -xzf "$d\pkg" -C $d; if ($LASTEXITCODE -ne 0) { continue }; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$d\hive\install.ps1"; return } }; '暂时没装上。请稍后说“重试安装”。' }
+& { $ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol='Tls12'; $u='https://github.com/chenccc1001/HiveLAN/releases/download/hive-0.5.0/hive-0.5.0.tar.gz'; $d="$env:LOCALAPPDATA\Temp\hive-$([guid]::NewGuid())"; New-Item -ItemType Directory $d | Out-Null; foreach ($url in "https://gh-proxy.com/$u",$u) { & "$env:SystemRoot\System32\curl.exe" -q -fsL --proto '=https' --connect-timeout 10 --max-time 30 -o "$d\pkg" $url; if ($LASTEXITCODE -ne 0) { continue }; if ((Get-FileHash "$d\pkg" -Algorithm SHA256).Hash -eq '521c977699464eafa5748326616ec005b41fa8f6820e4202df3c1b1c1fa4c2f0') { & "$env:SystemRoot\System32\tar.exe" -xzf "$d\pkg" -C $d; if ($LASTEXITCODE -ne 0) { continue }; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$d\hive\install.ps1"; return } }; '暂时没装上。请稍后说“重试安装”。' }
 ```
 
 本人要求卸载时，先用安装后的完整入口运行 `list`，还有工蜂就照 SKILL.md 逐台移除。再按上面的地址和摘要重新下载、核对并解压发布包，运行 `/bin/bash <解压位置>/hive/install.sh --uninstall`。Windows 用 Git 自带的 `bash.exe` 运行同一个文件，自动装的那份在 `$env:LOCALAPPDATA\Programs\Git\bin`。

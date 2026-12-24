@@ -70,7 +70,7 @@ https://github.com/user-attachments/assets/73b24490-56d0-468c-b76d-c425997f7335
 **Before you start:**
 
 - [ ] Both computers are online. Macs need macOS 13.5 or later. Windows 11 is best; if you're still on Windows 10, install all its updates first. If one is a laptop, plug it in and keep the lid open.
-- [ ] On your main computer, install Tailscale ([Mac](https://tailscale.com/download/mac) · [Windows](https://tailscale.com/download/windows)), sign in with an Apple, Microsoft or Google account, and connect. If your Mac asks to allow an extension or a VPN, allow both. It's free for personal use and lets your computers find each other across routers. Don't install it on the other one: that happens by itself when you connect it.
+- [ ] On your main computer, install Tailscale ([Mac](https://tailscale.com/download/mac) · [Windows](https://tailscale.com/download/windows)), sign in with an Apple, Microsoft or Google account, and connect. If your Mac says Tailscale wants to use a network extension, click Open System Settings and allow it there. If it asks about a VPN, click Allow. It's free for personal use and lets your computers find each other across routers. Don't install it on the other one: that happens by itself when you connect it.
 - [ ] On your main computer, install Orca. It's a free, open-source app that runs several AI chats in one window.
   - Mac: download it for [Apple silicon](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg) or [Intel](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg) (Apple menu → About This Mac shows your chip), open the download, drag Orca to Applications, then open it.
   - Windows: download the [installer](https://github.com/stablyai/orca/releases/latest/download/orca-windows-setup.exe) and double-click it. After a few minutes, Orca opens by itself.
@@ -164,7 +164,7 @@ This is the last click. It lets Orca use the computer you just connected. The wi
 2. Click Remote hosts on the left.
 3. Scroll down to the row named hive-a and move your mouse over it. A Connect button appears on the right. Click it.
 
-When the small window closes by itself, you're connected. Click Back to app at the top left to return to the chat. Codex does the rest.
+When the small window closes by itself, click Back to app at the top left. Codex tells you in the chat whether it connected, then does the rest.
 
 </details>
 
