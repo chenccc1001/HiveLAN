@@ -163,10 +163,12 @@ step "另一台电脑粘贴。这把钥匙是假的，应当加入失败"
 paste_invite join1 "$out/line"
 [ "$rc" = 10 ] || fail "结果应当是加入失败，实际 $rc"
 
-step "说「加入失败」，换一条新邀请。先输错一次密码，再加入"
-click 复制邀请 &
+step "说「加入失败」，换一条新邀请，这次存成文件。先输错一次密码，再加入"
+click 存成文件 &
 "$hive" invite a --new >"$out/invite2" && grep -F -- '--queen-key' "$out/invite2" >"$out/line2" || fail "没有新邀请"
 if cmp -s "$out/line" "$out/line2"; then fail "还是旧邀请"; fi
+[ "$(cat "$HOME/工蜂 a 的邀请.txt")" = "$(cat "$out/line2")" ] || fail "没存成文件"
+sleep 3; mkdir -p "$out/shots"; shot 存成文件
 # 邀请不改。只在入网时把地址换成临时服务器，把假钥匙换成它发的真钥匙。
 sudo mv /usr/local/bin/tailscale /usr/local/bin/tailscale.real || fail "没装上 Tailscale"
 cat >"$out/tailscale-worker" <<SH

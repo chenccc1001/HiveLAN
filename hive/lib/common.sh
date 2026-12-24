@@ -157,6 +157,7 @@ hive_native_path() { printf '%s\n' "$1"; }
 hive_absolute() { [[ $1 = /* || $1 =~ ^[A-Za-z]:\\ ]]; }
 
 # 弹出带两个按钮的小窗口。点了指定的按钮才成功，点取消返回 1，窗口没能打开返回 2。
+# 第四项是中间多出来的一个按钮，点它返回 3。只有 Mac 对 Mac 发邀请时用得到。
 # 设了 beside 就靠右上角，浮在最上面，不挡 Orca 中间的内容。until 是个文件，它一出现窗口就自己关掉。
 hive_dialog() {
     local button cancel
@@ -219,11 +220,14 @@ hive_dialog() {
             }' "$1" "$2" "$3" "${until:-}" "$cancel" 2>/dev/null) || return 2
     else
         # 中文的 Mac 把“取消”当成系统自己的取消，点了只报 -128，不给出按钮的名字
-        button=$(osascript -e 'on run argv' -e 'try' \
-            -e 'return button returned of (display dialog (item 3 of argv) with title (item 1 of argv) buttons {item 4 of argv, item 2 of argv} default button 2 cancel button 1 giving up after 86400)' \
-            -e 'on error number -128' -e 'return item 4 of argv' -e 'end try' -e 'end run' "$1" "$2" "$3" "$cancel" 2>/dev/null) || return 2
+        button=$(osascript -e 'on run argv' -e 'set {heading, yes, body, no} to items 1 thru 4 of argv' -e 'set choices to {no, yes}' \
+            -e 'if (count argv) > 4 then set choices to {no, item 5 of argv, yes}' -e 'try' \
+            -e 'return button returned of (display dialog body with title heading buttons choices default button yes cancel button no giving up after 86400)' \
+            -e 'on error number -128' -e 'return no' -e 'end try' -e 'end run' "$1" "$2" "$3" "$cancel" ${4+"$4"} 2>/dev/null) || return 2
     fi
-    [ "$button" = "$2" ]
+    [ "$button" != "$2" ] || return 0
+    [ -z "${4:-}" ] || [ "$button" != "$4" ] || return 3
+    return 1
 }
 
 # 用不显示内容的格子请用户粘贴。点取消返回 1，窗口没能打开返回 2。
@@ -238,6 +242,8 @@ hive_ask_secret() {
 }
 
 hive_open_url() { open "$1" >/dev/null 2>&1; }
+# 打开所在的文件夹，并选中这个文件
+hive_reveal() { open -R "$1" >/dev/null 2>&1; }
 
 shell_quote() {
     local escaped

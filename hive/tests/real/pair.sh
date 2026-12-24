@@ -276,11 +276,18 @@ if [ "$1" = queen-1 ]; then
         source "$here/trio.sh" invite
         exit
     fi
-    [ -z "${WINDIR:-}" ] || { (sleep 6; shot 复制邀请) & }
-    click 复制邀请 &
+    # 只有两台都是 Mac 才点「复制邀请」，别的存成文件带过去
+    button=存成文件
+    [ "$PAIR" != mm ] || button=复制邀请
+    click "$button" &
     if [ "$worker" = w ]; then hive invite a --windows; else hive invite a; fi | tr -d '\r' >"$out/invite" || fail "邀请"
     grep -Ei -- '-?-queen-?key' "$out/invite" >"$out/line" || { cat "$out/invite"; fail "没有邀请"; }
-    grep 邀请已复制 "$out/invite" || fail "没复制"
+    if [ "$PAIR" = mm ]; then
+        grep 邀请已复制 "$out/invite" || fail "没复制"
+    else
+        grep 邀请存成了文件 "$out/invite" && [ "$(cat "$HOME/工蜂 a 的邀请.txt")" = "$(cat "$out/line")" ] || fail "没存成文件"
+        sleep 4; shot 存成文件
+    fi
     exit
 fi
 
@@ -308,6 +315,7 @@ adding=$!
 source "$here/orca.sh" prepare
 wait "$adding" || exit 1
 hive list
+[ ! -e "$HOME/工蜂 a 的邀请.txt" ] || fail "接好了还留着邀请文件"
 # 让测试也能用蜂王连工蜂的那几个函数
 source "$HOME/.hive/lib/common.sh"; [ -z "${WINDIR:-}" ] || source "$HOME/.hive/lib/windows.sh"
 on_bee() { hive_ssh_stdin a "$1"; }

@@ -93,6 +93,7 @@ hive_ask_secret() {
 }
 
 hive_open_url() { _win_ps "Start-Process $(_win_text "$1")"; }
+hive_reveal() { _win_ps "Start-Process explorer.exe $(_win_text "/select,\"$(cygpath -w "$1")\"")"; }
 
 # 后台继续跑一段 Bash。SSH 断开时系统会结束它名下的所有程序，要请系统另外启动才留得住。
 hive_detach() {

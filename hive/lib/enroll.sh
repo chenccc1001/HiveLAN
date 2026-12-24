@@ -163,22 +163,42 @@ cmd_invite() (
     say '邀请从首次生成起一小时内有效，只能用一次，请勿转发。'
     line=$(_enroll_invite_text "$line")
     say "$line"
-    text=$(hive_text '复制后，把邀请私下传到另一台电脑，比如存成文本文件，用 U 盘带过去，在那边再复制一次。然后' \
-        'After you copy it, take it to the other computer privately, for example in a text file on a USB drive, and copy it again there. Then ')
+    local title copy save file choice=''
+    copy=$(hive_text 复制邀请 'Copy invitation')
+    save=$(hive_text 存成文件 'Save as a file')
+    text=$(hive_text '点“存成文件”，会打开一个文件夹，选中的就是邀请。用 U 盘，或者你平时传文件的办法，把它拿到另一台电脑，打开，全选、复制。' \
+        'Click Save as a file. A folder opens with the invitation selected. Take that file to the other computer on a USB drive, or however you usually move files. Open it there, select everything, and copy it.')
     if [ "$system" = windows ]; then
-        text="$text$(hive_text '点“开始”，搜 PowerShell，打开“Windows PowerShell”。按 Ctrl+V 粘贴，再按回车。' \
-            'click Start, search for PowerShell, and open Windows PowerShell. Press Ctrl+V to paste, then press Enter.')"
-    elif hive_on_windows; then
-        text="$text$(hive_text '按 ⌘ 空格，搜“终端”并打开。按 ⌘V 粘贴，再按回车。' \
-            'press Command-Space, search for Terminal, and open it. Press Command-V to paste, then press Return.')"
+        text="$text"$'\n\n'$(hive_text '再点“开始”，搜 PowerShell，打开“Windows PowerShell”，按 Ctrl+V 粘贴，按回车。' \
+            'Then click Start, search for PowerShell, and open Windows PowerShell. Press Ctrl+V to paste, then press Enter.')
     else
-        text=$(hive_text '先去另一台 Mac，按 ⌘ 空格，搜“终端”并打开。再回来点“复制邀请”，两分钟内过去按 ⌘V 粘贴，再按回车。粘贴不出来，就把邀请私下传过去，在那边再复制。' \
-            'First go to the other Mac, press Command-Space, search for Terminal, and open it. Then come back and click Copy invitation. Within two minutes, press Command-V over there, then press Return. If nothing pastes, take the invitation to that Mac privately and copy it again there.')
+        text="$text"$'\n\n'$(hive_text '再按 ⌘ 空格，搜“终端”并打开，按 ⌘V 粘贴，按回车。' \
+            'Then press Command-Space, search for Terminal, and open it. Press Command-V to paste, then press Return.')
     fi
-    hive_dialog "$(hive_text "复制邀请：工蜂 $1" "Copy invitation for worker computer $1")" \
-        "$(hive_text 复制邀请 'Copy invitation')" "$text" && hive_copy "$line" && { say "邀请已复制。"; return 0; }
-    say "没有自动复制，请复制上面一整行。"
+    title=$(hive_text "工蜂 $1 的邀请" "Invitation for worker computer $1")
+    # 只有两台 Mac 之间才可能互相粘贴
+    if [ "$system" = windows ] || hive_on_windows; then
+        hive_dialog "$title" "$save" "$text"
+        [ "$?" != 0 ] || choice=save
+    else
+        hive_dialog "$title" "$copy" "$(hive_text '两台 Mac 登录的是同一个 Apple 账户：先去另一台打开“终端”（按 ⌘ 空格搜），再回来点“复制邀请”，两分钟内过去按 ⌘V 粘贴，按回车。' \
+            'Both Macs use the same Apple Account: open Terminal on the other Mac first (press Command-Space to search). Then come back, click Copy invitation, and within two minutes press Command-V over there, then Return.')"$'\n\n'"$(hive_text '不是同一个账户，或者粘贴不出来：' 'Different accounts, or nothing pastes: ')$text" "$save"
+        case $? in 0) choice=copy ;; 3) choice=save ;; esac
+    fi
+    if [ "$choice" = copy ] && hive_copy "$line"; then
+        say "邀请已复制。"
+        return 0
+    fi
+    file=$(_enroll_invite_file "$1")
+    if [ "$choice" = save ] && (umask 077; printf %s "$line" >"$file") && hive_reveal "$file"; then
+        say "邀请存成了文件‘${file##*/}’，打开的文件夹里，选中的就是它。"
+        return 0
+    fi
+    say "邀请没有复制，也没有存成文件。请复制上面一整行。"
 )
+
+# 带去另一台电脑的邀请文件。接好以后就删掉。
+_enroll_invite_file() { printf '%s/%s.txt\n' "$HOME" "$(hive_text "工蜂 $1 的邀请" "Invitation for worker computer $1")"; }
 
 # 缓存的一次性邀请照旧保存，显示时只替换那两句提示。
 _enroll_invite_text() {

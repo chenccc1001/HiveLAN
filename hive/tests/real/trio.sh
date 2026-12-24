@@ -9,9 +9,9 @@ trio_progress() {
 if [ "$1" = invite ]; then
     step "发两条各自有效的 Windows 邀请"
     for bee in a b; do
-        click 复制邀请 &
+        click 存成文件 &
         TRIO_BEE="$bee" hive invite "$bee" --windows >"$out/invite-$bee" 2>&1 || fail "工蜂 $bee 没收到邀请"
-        wait "$!" && grep -q 邀请已复制 "$out/invite-$bee" || fail "工蜂 $bee 的邀请没复制"
+        wait "$!" && grep -q 邀请存成了文件 "$out/invite-$bee" || fail "工蜂 $bee 的邀请没存成文件"
         tr -d '\r' <"$out/invite-$bee" | grep -F -- "-Name '$bee' -QueenKey" >"$out/line-$bee" || fail "工蜂 $bee 的邀请名称不对"
     done
     auth_a=$(sed -n "s/.*-AuthKey '\([^']*\)'.*/\1/p" "$out/line-a")
@@ -37,7 +37,7 @@ step "两台工蜂同时粘贴，主力电脑的两个 connect 同时等待"
 for bee in a b; do
     TRIO_BEE="$bee" hive connect "$bee" --windows >"$out/connect-$bee" 2>&1 &
     case $bee in a) connect_a=$! ;; b) connect_b=$! ;; esac
-    click 复制邀请 || fail "connect $bee 没弹出邀请"
+    click 存成文件 || fail "connect $bee 没弹出邀请"
     for ((i=0; i<15; i++)); do
         grep -q "^正在等另一台电脑（工蜂 ${bee}）" "$out/connect-$bee" && break
         sleep 1

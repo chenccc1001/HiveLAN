@@ -105,20 +105,11 @@ Codex then asks whether the other computer is a Mac or a Windows PC. If you're a
 When the invitation window opens:
 
 - **Both are Macs signed in to the same Apple Account (Apple ID):** first go to the other Mac, press <kbd>⌘</kbd> + <kbd>Space</kbd>, search for `Terminal` and open it. Then come back, click **Copy invitation**, and paste it over there within two minutes.
-- **Anything else:** click **Copy invitation**, then take it with you as shown in “The two computers can't share a clipboard” below.
+- **Anything else:** click **Save as a file**. A folder opens with the invitation selected. Take that file to the other computer on a USB drive, or however you usually move files. Open it there, select everything, and copy it.
 
-The invitation works once, expires in an hour, and is only for your own computer.
+The invitation works once, expires in an hour, and is only for your own computer. Keep it out of group chats and public places.
 
-**You're on track when you see the Copy invitation window.**
-
-<details>
-<summary>The two computers can't share a clipboard</summary>
-
-Once you've clicked **Copy invitation**, the invitation is already copied. Paste it into a text file and carry it over on a USB drive (in TextEdit on a Mac, choose Format → Make Plain Text first), or use AirDrop between Macs. We haven't tested these yet. Keep it out of group chats and public places. On the other computer, open the file, select everything, copy it and paste it. Don't add any line breaks.
-
-If the window has already closed, ask Codex to copy the invitation again. Do the same if nothing pastes between two Macs on the same Apple Account: you probably took longer than two minutes.
-
-</details>
+**You're on track when you see the invitation window.**
 
 ### 2. Paste one line on the other computer
 
@@ -127,6 +118,13 @@ If the window has already closed, ask Codex to copy the invitation again. Do the
 **If it's a Windows PC:** click Start, search for `PowerShell` and open Windows PowerShell. Paste the invitation with <kbd>Ctrl</kbd> + <kbd>V</kbd> (it fills several lines, which is normal), then press <kbd>Enter</kbd>. When Windows asks whether to allow this app to make changes to your device, click **Yes**. Don't just press <kbd>Enter</kbd>: **No** is selected by default. A second window opens and downloads about 250 MB, which can take over ten minutes on a slow connection. Leave both windows open.
 
 **You're on track when it says Ready. Then go back to your main computer.**
+
+<details>
+<summary>Nothing pastes</summary>
+
+Between two Macs on the same Apple Account, copied text only lasts about two minutes. Go back to your main computer and ask Codex to send the invitation again. If it still doesn't work, click **Save as a file** this time, take the file over, open it, select everything, copy it and paste it.
+
+</details>
 
 <details>
 <summary>Terminal asks you to turn on Remote Login</summary>
