@@ -129,7 +129,7 @@ _orca_done() {
 # 把工蜂接到 Orca，备好两边的练习文件夹。已经接好的，查一遍就过。
 cmd_attach() (
     [ "$#" = 1 ] || die "请告诉我要把哪台工蜂接到 Orca。"
-    local name=$1 home tmp label was H L S E asked=no next deadline patience quiet
+    local name=$1 home tmp label was H L S E asked=no next deadline patience quiet lost=''
     worker_conf "$name"
     _enroll_name "$name"
     # 那台睡着了的话，Orca 也连不上，别让本人白点
@@ -167,6 +167,13 @@ cmd_attach() (
             connecting|deploying-relay|reconnecting) was='' ;;
             error|auth-failed|reconnection-failed) [ "$S" = "$was" ] || die "Orca 没能连上工蜂 ${name}。" ;;
         esac
+        # 连上过又断了，Orca 会自己接着连，网一通几秒就回来。一分半还没回来，多半是那台睡着了
+        if [[ ! -e "$tmp/done" || $S = connected || $S = deploying-relay ]]; then
+            lost=''
+        else
+            (( SECONDS - ${lost:=$SECONDS} < 90 )) ||
+                die "Orca 和工蜂 $name 断开了。请看看那台电脑是不是睡着了，或者断网了。好了告诉我‘继续’。"
+        fi
         if (( SECONDS >= deadline )); then
             [ ! -e "$tmp/done" ] || die "Orca 在工蜂 $name 上一直没准备好。请打开‘设置 → 远程主机’，把‘${L}’那一行写的字告诉我。"
             die '还没等到你点“连接”，我先停下。想接着接，请告诉我“继续”。'

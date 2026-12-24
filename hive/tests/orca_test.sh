@@ -100,13 +100,17 @@ cat >bin/osascript <<'SH'
 cd "$STATE" || exit 1
 title=${@: -4:1} ok=${@: -3:1} text=${@: -2:1} until=${@: -1}
 printf '%s\n%s\n%s\n' "$title" "$ok" "$text" >>window
+row=',{"kind":"ssh","name":"hive-a","id":"h1","connectionStatus":"%s"}'
 case ${USER_DOES:-connect} in
     quit) touch dead ;;
     restart) touch dead; /bin/sleep 0.3; rm dead; "$CONNECT" ;;
     none) echo "$ok"; exit ;;
     cancel) echo; exit ;;
     blocked) ( /bin/sleep 0.3; "$CONNECT" ) >/dev/null 2>&1 & exit 1 ;;
-    offline) printf ',{"kind":"ssh","name":"hive-a","id":"h1","connected":false,"connectionStatus":"error"}' >rows ;;
+    gone) printf "$row" connected >rows
+        for ((i=0; i<200; i++)); do ! ls "$HIVE_HOME"/attach.*/done >/dev/null 2>&1 || break; /bin/sleep 0.05; done
+        printf "$row" connecting >rows ;;
+    offline) printf "$row" error >rows ;;
     *) "$CONNECT" ;;
 esac
 for ((i=0; i<200; i++)); do [ ! -e "$until" ] || { echo closed >>window; echo; exit; }; /bin/sleep 0.05; done
@@ -247,6 +251,11 @@ USER_DOES=restart hive attach a >out 2>err && contains out '工蜂 a 接好了' 
 reset
 if USER_DOES=offline hive attach a >out 2>err; then fail "没连上也算接好"; fi
 contains err 'Orca 没能连上工蜂 a'; contains state/window closed
+reset
+# 连上以后那台睡着了：Orca 一直在重连，一分半就说清楚，不等满十五分钟
+echo 'sleep() { /bin/sleep 0.1; SECONDS=$((SECONDS + 40)); }' >fast
+if USER_DOES=gone BASH_ENV="$tmp/fast" hive attach a >out 2>err; then fail "中途断开了也算接好"; fi
+contains out 'Orca 连上工蜂 a 了'; contains err 'Orca 和工蜂 a 断开了'; contains state/window closed
 reset
 USER_DOES=blocked hive attach a >out 2>err || fail "小窗口打不开就停了"
 contains out '小窗口没能打开，照上面这句做就行'
