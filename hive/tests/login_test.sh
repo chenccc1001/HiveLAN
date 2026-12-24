@@ -187,8 +187,15 @@ for ((i=0; i<100; i++)); do [ "$(wc -l <"$WORKER/forwards" | tr -d ' ')" != 2 ] 
 expect $'1457\n1457' "$(cat "$WORKER/forwards")"
 echo back >"$WORKER/callback"
 wait "$login" && contains "$tmp/login" '小窗口没能打开' && contains "$tmp/login" '已登录' || fail "通道断了没有接上"
-rm "$HOME/blocked" "$HOME/slow"
-echo "通过：小窗口打不开、通道断一下，都能登录完"
+# 断了又一直接不上，就别让本人干等十分钟
+rm "$WORKER/logged" "$HOME/blocked" && : >"$WORKER/forwards" && touch "$WORKER/blip"
+(sleep() { command sleep 0.3; }; cmd_login a) >"$tmp/error" 2>&1 & login=$!
+until [ -s "$WORKER/forwards" ] || ! kill -0 "$login" 2>/dev/null; do sleep 0.1; done
+touch "$WORKER/no-forward"
+if wait "$login"; then fail "通道接不上还说登录好了"; fi
+contains "$tmp/error" '登录网页已经打开'; contains "$tmp/error" '之间断了'
+rm "$WORKER/no-forward" "$HOME/slow" && touch "$WORKER/logged"
+echo "通过：小窗口打不开、通道断一下，都能登录完；一直接不上就说清楚"
 
 # 同时登录两台时，另一台先等着
 rm "$WORKER/logged" "$HOME/browser"

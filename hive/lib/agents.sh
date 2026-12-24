@@ -73,7 +73,7 @@ _login_tunnel() {
 }
 
 cmd_login() (
-    local name=${1:-} url port tunnel='' started status next lock
+    local name=${1:-} url port tunnel='' lost=0 started status next lock
     [ "$#" = 1 ] && valid_name "$name" || die "请告诉我要登录哪台工蜂。"
     _enroll_auto_update "$name"
     case "$(agents_status "$name")" in
@@ -106,8 +106,8 @@ cmd_login() (
     esac
     port=$(_login_port "$url") && _login_tunnel "$name" "$port" "$lock" ||
         die "这次没能在主力电脑上登录，可以告诉我‘重试’。还不行，就到工蜂 $name 那台电脑，打开‘终端’（Windows 先重启，再打开 PowerShell），输入 codex login 按回车，在弹出的网页里登录，再告诉我‘继续’。"
-    hive_open_url "$url" || say "网页没能自动打开，请在主力电脑的浏览器里打开这个网址：$url"
-    say "登录网页已经打开。请照网页提示登录并确认，看到 Signed in to Codex（已登录 Codex）就可以关掉它。最多等 10 分钟。"
+    if hive_open_url "$url"; then say "登录网页已经打开。"; else say "网页没能自动打开，请在主力电脑的浏览器里打开这个网址：$url"; fi
+    say "请照网页提示登录并确认，看到 Signed in to Codex（已登录 Codex）就可以关掉网页。最多等 10 分钟。"
     started=$SECONDS next=$((SECONDS + 30))
     while :; do
         status=$(_login_request "$name" codex-login-poll) ||
@@ -118,7 +118,8 @@ cmd_login() (
                 sleep 3
                 say "工蜂 $name 的 Codex 已登录。"; return ;;
             pending)
-                kill -0 "$tunnel" 2>/dev/null || _login_tunnel "$name" "$port" "$lock" || :
+                kill -0 "$tunnel" 2>/dev/null || _login_tunnel "$name" "$port" "$lock" || (( ++lost < 3 )) ||
+                    die "登录网页和工蜂 $name 之间断了。请关掉原来的网页，告诉我‘继续登录’，我再打开一张新的。"
                 if (( SECONDS >= next )); then
                     say "还在等你登录（已等 $((SECONDS - started)) 秒）"
                     next=$((SECONDS + 30))

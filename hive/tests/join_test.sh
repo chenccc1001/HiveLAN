@@ -90,6 +90,7 @@ case $cmd in
             [[ -f $r/running ]] || exit 1
             [[ ! -f $r/delay ]] || { rm "$r/delay"; exit 1; }
             # 上一次的报错让 up 提前退出了，后台过一会儿才加入
+            [[ ! -s $r/stale || ! -f $r/deaf ]] || { rm "$r/deaf"; exit 1; }
             [[ ! -s $r/stale ]] || { mv "$r/stale" "$r/stale-2"; echo '{"BackendState":"NeedsLogin"}'; exit 0; }
             [[ ! -f $r/stale-2 ]] || { mv "$r/stale-2" "$r/joined"; touch "$r/starting"; echo '{"BackendState":"NeedsLogin"}'; exit 0; }
             [[ -f $r/joined ]] || { echo '{"BackendState":"NeedsLogin"}'; exit 0; }
@@ -314,8 +315,9 @@ reject '打开它的「TUN」模式，再把刚才的邀请粘贴一次' "${args
 rm "$r/timeout"
 # 刚贴过作废的邀请，马上再贴新的。上一次的报错让加入命令提前退出，后台其实还在接着加入。
 reset_root
-touch "$r/stale"
+touch "$r/stale" "$r/deaf"
 invoke "${args[@]}" || { cat "$tmp/out"; fail '后台还在加入就说没加入'; }
+[[ ! -e $r/deaf ]] || fail '没有走到后台不回话的那一步'
 [[ $(grep -c '^tailscale up' "$log") == 1 ]] || fail '后台还在加入，不该再用一次钥匙'
 if grep -q 'kickstart -k' "$log"; then fail '后台还在加入，不该重开它'; fi
 echo '通过：等待后台、无效钥匙中止、不回显错误中的钥匙、不被上一次的报错骗到'

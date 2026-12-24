@@ -243,7 +243,7 @@ join_network() {
             # 刚贴过作废的邀请时，那次的报错会混进来，这次刚开始就被说成失败，后台其实还在接着加入。多看几秒。
             for ((i=0; i<10; i++)); do
                 check_network
-                [[ $network == login ]] || break
+                [[ $network != joined ]] || break
                 run sleep 1
             done
             await_network
