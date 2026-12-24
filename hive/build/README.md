@@ -15,10 +15,10 @@ work=$(mktemp -d)
   revision=$(git rev-parse HEAD) &&
   git archive "$revision" hive | tar -xf - -C "$work" &&
   cd "$work" &&
-  printf '%s\n' 0.4.1 >hive/VERSION &&
+  printf '%s\n' 0.5.0 >hive/VERSION &&
   printf '%s\n' chenccc1001/HiveLAN "$revision" >hive/SOURCE &&
-  COPYFILE_DISABLE=1 tar -czf hive-0.4.1.tar.gz -T hive/build/runtime-files.txt hive/SOURCE &&
-  shasum -a 256 hive-0.4.1.tar.gz
+  COPYFILE_DISABLE=1 tar -czf hive-0.5.0.tar.gz -T hive/build/runtime-files.txt hive/SOURCE &&
+  shasum -a 256 hive-0.5.0.tar.gz
 )
 ```
 
