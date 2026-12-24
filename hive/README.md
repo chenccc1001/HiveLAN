@@ -1,5 +1,9 @@
 # 接入另一台电脑，练习第一次分工
 
+<p>
+  <a href="README_EN.md"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/Read_in-English-eda94a?labelColor=3a4158&style=flat-square" /><img alt="Read in English" src="https://img.shields.io/badge/Read_in-English-eda94a?labelColor=1d2233&style=flat-square" /></picture></a>
+</p>
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="../docs/assets/start-steps-mobile-dark.svg?v=3" />

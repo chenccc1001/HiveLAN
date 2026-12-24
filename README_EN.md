@@ -75,7 +75,7 @@ https://github.com/user-attachments/assets/73b24490-56d0-468c-b76d-c425997f7335
   - Mac: download it for [Apple silicon](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg) or [Intel](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg) (Apple menu → About This Mac shows your chip), open the download, drag Orca to Applications, then open it.
   - Windows: download the [installer](https://github.com/stablyai/orca/releases/latest/download/orca-windows-setup.exe) and double-click it. After a few minutes, Orca opens by itself.
   - If GitHub is slow or won't open, get the same files from Orca's own site: [Apple silicon](https://downloads.orca.dev/latest/orca-macos-arm64.dmg) · [Intel](https://downloads.orca.dev/latest/orca-macos-x64.dmg) · [Windows](https://downloads.orca.dev/latest/orca-windows-setup.exe).
-- [ ] Open Orca for the first time: choose **Chat UI**, pick **Codex** as the default agent, and click **Continue** on the other pages. Then click **Install Codex**. When it's done, click **Sign in** and use your ChatGPT account on the page that opens (on Windows, if you don't see it, click the browser icon highlighted on the taskbar). If it says “Couldn't install Codex” and **Try again** doesn't help, follow the macOS or Windows steps in [OpenAI's own instructions](https://developers.openai.com/codex/cli), then quit Orca, open it again and sign in.
+- [ ] Open Orca for the first time: choose **Chat UI**, pick **Codex** as the default agent, and click **Continue** on the other pages. Then click **Install Codex**. When it's done, click **Sign in** and use your ChatGPT account on the page that opens (on Windows, if you don't see it, click the browser icon highlighted on the taskbar). If it says “Couldn't install Codex” and **Try again** doesn't help, see the [setup guide](hive/README_EN.md#send-a-message-on-your-main-computer).
 - [ ] Back in Orca, click the **Codex Chat** tab at the top and close the intro card with ×. Say “hi” to Codex and get a reply.
 - [ ] On the other computer, you're signed in with the account you normally install apps with (an administrator), and chatgpt.com opens in the browser. If it's a Mac, that account needs a login password. Never set one? Do it in System Settings → Users & Groups.
 - [ ] If the other computer goes online through a proxy app, turn on the app's TUN mode (also called enhanced mode). With only the system proxy on, web pages open but the worker's Codex can't connect.
@@ -88,7 +88,7 @@ This can appear on either Mac if it's brand new. It's Apple's own prompt, becaus
 </details>
 
 > [!IMPORTANT]
-> **Only connect computers you control and trust.** Setup turns on remote login (SSH) on the other computer so your main one can control it, and AI working there may read and change files without asking you each time. [What changes on the other computer (Chinese)](hive/README.md#接入后另一台电脑会开放什么)
+> **Only connect computers you control and trust.** Setup turns on remote login (SSH) on the other computer so your main one can control it, and AI working there may read and change files without asking you each time. [What changes on the other computer](hive/README_EN.md#what-changes-on-the-other-computer)
 
 ### 1. Send a message on your main computer
 
@@ -133,7 +133,7 @@ Open System Settings → General → Sharing and turn on Remote Login. Click the
 
 </details>
 
-Seeing a different message? Send a photo of it to Codex on your main computer, or look it up in the [setup guide (Chinese)](hive/README.md#另一台粘贴一行).
+Seeing a different message? Send a photo of it to Codex on your main computer, or look it up in the [setup guide](hive/README_EN.md#paste-one-line-on-the-other-computer).
 
 ### 3. Watch the first task start
 
@@ -244,14 +244,14 @@ Closing its tab is harmless. Under Projects on the left of Orca, look for two ro
 <details>
 <summary><b>How do I update?</b></summary>
 
-Turn on your workers and make sure they're online. Then tell Codex on your main computer, “Update HiveLAN and my workers: <https://github.com/chenccc1001/HiveLAN>”. Connected workers stay connected. To switch main computers or uninstall, see the [setup guide (Chinese)](hive/README.md#更新换电脑和卸载).
+Turn on your workers and make sure they're online. Then tell Codex on your main computer, “Update HiveLAN and my workers: <https://github.com/chenccc1001/HiveLAN>”. Connected workers stay connected. To switch main computers or uninstall, see the [setup guide](hive/README_EN.md#update-switch-computers-or-uninstall).
 
 </details>
 
 <details>
 <summary><b>How do I remove a computer?</b></summary>
 
-Once tasks finish, say “Remove worker a” using your worker's name. Your project files stay in place. Remote login stays on, Codex stays signed in on that computer, and you need to delete its device entry in Tailscale yourself; see the [setup guide (Chinese)](hive/README.md#接入后另一台电脑会开放什么).
+Once tasks finish, say “Remove worker a” using your worker's name. Your project files stay in place. Remote login stays on, Codex stays signed in on that computer, and you need to delete its device entry in Tailscale yourself; see the [setup guide](hive/README_EN.md#what-changes-on-the-other-computer).
 
 </details>
 
@@ -266,6 +266,6 @@ Once tasks finish, say “Remove worker a” using your worker's name. Your proj
   </picture>
 </p>
 
-<p align="center"><a href="#start">Back to start</a> · <a href="hive/README.md">Setup guide (Chinese)</a> · <a href="docs/00-设计-v3.md">Design notes (Chinese)</a> · <a href="https://github.com/chenccc1001/HiveLAN/issues/new?template=stuck.yml">Report a problem</a></p>
+<p align="center"><a href="#start">Back to start</a> · <a href="hive/README_EN.md">Setup guide</a> · <a href="docs/00-设计-v3.md">Design notes (Chinese)</a> · <a href="https://github.com/chenccc1001/HiveLAN/issues/new?template=stuck.yml">Report a problem</a></p>
 
 <p align="center"><sub>HiveLAN is an independent open-source project, not affiliated with the products mentioned. Icons belong to their respective owners. Released under the <a href="LICENSE">MIT license</a>.</sub></p>
