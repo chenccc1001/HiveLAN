@@ -111,7 +111,7 @@ contains "$tmp/out" '请一次只指定一台'
     _win_ps() {
         case $1 in
             *'Get-Clipboard -Raw'*) printf 'ok\r\n' ;;
-            *'$f.AcceptButton = $ok;'*) printf 'no\r\n' ;;
+            *'$f.CancelButton = $no'*) printf 'no\r\n' ;;
             *) return 1 ;;
         esac
     }

@@ -197,9 +197,10 @@ hive_dialog() {
                 return app.runModalForWindow(win) == 1000 ? ok : ""
             }' "$1" "$2" "$3" "${until:-}" 2>/dev/null) || return 2
     else
-        button=$(osascript -e 'on run argv' \
-            -e 'button returned of (display dialog (item 3 of argv) with title (item 1 of argv) buttons {"取消", item 2 of argv} default button 2 giving up after 86400)' \
-            -e 'end run' "$1" "$2" "$3" 2>/dev/null) || return 2
+        # 中文的 Mac 把“取消”当成系统自己的取消，点了只报 -128，不给出按钮的名字
+        button=$(osascript -e 'on run argv' -e 'try' \
+            -e 'return button returned of (display dialog (item 3 of argv) with title (item 1 of argv) buttons {"取消", item 2 of argv} default button 2 giving up after 86400)' \
+            -e 'on error number -128' -e 'return ""' -e 'end try' -e 'end run' "$1" "$2" "$3" 2>/dev/null) || return 2
     fi
     [ "$button" = "$2" ]
 }

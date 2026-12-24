@@ -131,7 +131,8 @@ enroll() {
     ln -s "$r/mock/uname" "$w/.local/bin/uname" &&
         ln -s "$LAB/bin/curl" "$w/.local/bin/curl" || exit 1
     "$hive" add "$name" >"$r/front" || fail "add $name"
-    contains "$r/front" "等另一台电脑"
+    # 已经上线的，就不再说在等人粘贴邀请
+    absent "$r/front" "粘贴邀请"
     contains "$r/front" "远程登录"
     contains "$r/front" "正在下载工蜂要用的 Codex"
     contains "$r/front" "正在给工蜂 $name 传 Codex，0%"

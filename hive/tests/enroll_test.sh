@@ -261,11 +261,9 @@ mv "$tmp/config" "$HIVE_HOME/config" && hive invite a >"$tmp/reuse" && contains 
 for args in 'a --old' 'a --new b' ''; do
     if hive invite $args >"$tmp/reuse" 2>&1; then fail "接受错误参数 $args"; fi
 done
-# 刚找到、还没连上时也有记录，不能说成重名。
+# 刚找到、还没连上时也有记录，不能说成重名。本人还没粘贴就丢了邀请，能再要一次。
 printf 'HOST=hive-a\nUSER=worker-a\nOS=unknown\nARCH=unknown\n' >"$HIVE_HOME/workers/a.conf"
-if hive invite a --new >"$tmp/reuse" 2>&1; then fail "没接完仍发邀请"; fi
-contains "$tmp/reuse" '还没接完'
-absent "$tmp/reuse" '换个名字'
+API_RESULT=offline hive invite a >"$tmp/reuse" 2>&1 && contains "$tmp/reuse" "$line" || fail "没接完就不给再看邀请"
 sed -i '' 's/unknown/known/' "$HIVE_HOME/workers/a.conf"
 if hive invite a >"$tmp/reuse" 2>&1; then fail "重名仍发邀请"; fi
 contains "$tmp/reuse" '换个名字'
@@ -318,6 +316,9 @@ source "$root/lib/common.sh" || exit 1
     if JOINED_RC=1 cmd_connect a >"$tmp/steps"; then fail "主力电脑断网了还往下做"; fi
     [ ! -s "$tmp/steps" ] || fail "主力电脑断网了还发邀请"
     printf 'HOST=hive-a\nUSER=worker-a\nOS=darwin\nARCH=arm64\n' >"$HIVE_HOME/workers/a.conf"
+    hive_ssh() { return "${SSH_RC:-0}"; }
+    if SSH_RC=255 cmd_connect a >"$tmp/steps" 2>&1; then fail "那台睡着了还往下做"; fi
+    contains "$tmp/steps" '工蜂 a 现在连不上' && absent "$tmp/steps" '接入 a' || fail "那台睡着了，没说清楚"
     cmd_connect a >"$tmp/steps" && contains "$tmp/steps" '以前接过' && absent "$tmp/steps" '邀请 a' && contains "$tmp/steps" '接入 a' || fail "接过的又发邀请"
     rm "$HIVE_HOME/workers/a.conf"
     # 前一台还没接完，又用同一个名字接第二台
@@ -355,13 +356,13 @@ touch "$tmp/alone"
 rm -f "$tmp/alone" "$tmp/waited" "$HIVE_HOME/workers/a.conf"
 touch "$tmp/duplicate"
 if BASH_ENV="$tmp/fast" hive add a >"$tmp/log" 2>&1; then fail "同名设备"; fi
-contains "$tmp/log" '多台'
+contains "$tmp/log" '两台在线的电脑都叫工蜂 a'
 mv "$tmp/duplicate" "$tmp/a/offline" || exit 1
 BASH_ENV="$tmp/fast" hive add a >"$tmp/log" 2>&1
 [ "$?" = 124 ] || fail "远程登录超时没有暂停"
 contains "$tmp/log" '15 分钟'
 contains "$tmp/log" '我先暂停等候'
-[ ! -e "$cache" ] || fail "上线后仍留着邀请"
+[ -s "$cache" ] || fail "还没连上就丢了邀请"
 [ ! -e "$HIVE_HOME/workers/a.conf" ] && [ ! -s "$HIVE_HOME/ssh_config" ] || fail "首次连接失败没有撤回"
 touch "$tmp/stopped"
 BASH_ENV="$tmp/fast" hive add a >"$tmp/log" 2>&1
@@ -373,6 +374,7 @@ printf 'HOST=old\nUSER=old\nOS=unknown\nARCH=unknown\n' >"$HIVE_HOME/workers/a.c
 echo 'sleep() { if [ -f "$FIXTURE/a/late" ]; then SECONDS=$((SECONDS + 550)); else SECONDS=$((SECONDS + 90)); fi; }' >"$tmp/fast"
 BASH_ENV="$tmp/fast" hive add a && hive add a && hive add b >"$tmp/log" 2>&1 || fail "认领和重试"
 [ -e "$tmp/a/tried" ] || fail "未重试远程登录"
+[ ! -e "$cache" ] || fail "接好了仍留着邀请"
 [ -e "$tmp/waited" ] || fail "未等待第一台工蜂"
 contains "$tmp/expiry" '/api/v2/device/node-a/key'
 contains "$tmp/expiry" '/api/v2/device/3/key'

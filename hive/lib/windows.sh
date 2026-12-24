@@ -71,10 +71,10 @@ _win_window() {
         \$no = New-Object Windows.Forms.Button -Property @{ Text = '取消'; AutoSize = \$true; DialogResult = 'Cancel' }
         \$ok = New-Object Windows.Forms.Button -Property @{ Text = $(_win_text "$2"); AutoSize = \$true; DialogResult = 'OK' }
         \$r.Controls.AddRange(@(\$no, \$ok)); \$p.Controls.Add(\$r); \$f.Controls.Add(\$p)
-        \$f.AcceptButton = \$ok; \$f.CancelButton = \$no
+        \$f.CancelButton = \$no
         if ('${beside:-}') { \$f.Add_Load({ \$a = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-            \$f.Location = New-Object Drawing.Point((\$a.Right - \$f.Width - 16), (\$a.Top + 16)) }) }
-        \$f.Add_Shown({ \$f.Activate(); if ('${4:-}') { \$b.Focus() } else { \$ok.Focus() } })
+            \$f.Location = New-Object Drawing.Point((\$a.Right - \$f.Width - 16), (\$a.Top + 16)) }) } else { \$f.AcceptButton = \$ok }
+        \$f.Add_Shown({ \$f.Activate(); if ('${4:-}') { \$b.Focus() } elseif ('${beside:-}') { \$f.ActiveControl = \$null } else { \$ok.Focus() } })
         \$until = $(_win_text "${until:+$(cygpath -w "${until:-.}")}")
         if (\$until) { \$u = New-Object Windows.Forms.Timer -Property @{ Interval = 200 }; \$u.Add_Tick({ if ([IO.File]::Exists(\$until)) { \$f.Close() } }); \$u.Start() }
         if (\$f.ShowDialog() -eq 'OK') { 'ok' + \$b.Text } else { 'no' }" | tr -d '\r'

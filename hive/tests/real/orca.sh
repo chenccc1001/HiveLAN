@@ -94,6 +94,15 @@ settings_open() {
     done
     ui shot 设置没打开; fail "点了「设置」，没有打开设置"
 }
+# 等 Orca 从 ~/.ssh/config 里读出那一行
+there() {
+    local i
+    for ((i=0; i<30; i++)); do
+        [ "$(ui eval "!!document.querySelector(\"[data-ssh-target-label='$1']\")")" != true ] || return 0
+        sleep 1
+    done
+    ui shot "没有那一行-$1"; fail "Orca 里没有「$1」那一行"
+}
 # 小窗口弹出来以后照它做：打开设置，找到那一行，点“连接”。用法：click_row 工蜂名 那一行的名称
 click_row() {
     # 登录时打开的浏览器还盖着 Orca，它看不见就不画新内容，先点回来。小窗口这时也不能被盖住
@@ -139,6 +148,12 @@ orca_attach() {
     grep 继续 "$out/cancel" || { cat "$out/cancel"; fail "取消后没说怎么接着做"; }
     "$hive" attach "$bee" >"$out/attach" 2>&1 &
     attaching=$!
+    # 小窗口弹出来时本人可能正在打字，按到回车不能算点了按钮
+    beside && return_key || { cat "$out/attach"; fail "小窗口没再出来"; }
+    # 那一行明明在，却点了“还是没有”。小窗口要再弹一次，写的还是原来的名字
+    front_orca; settings_open; press_soon 远程主机; there "$2"
+    click "还是没有 $2" || { cat "$out/attach"; fail "小窗口里没有「还是没有」"; }
+    sleep 3
     click_row "$bee" "$2"
     attached "$attaching" "$out/attach" "$bee" "$2"
 }

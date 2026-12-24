@@ -133,10 +133,8 @@ cmd_invite() (
     load_config
     local home cache expires now sha line='' text
     home=$(hive_home)
-    if [ -e "$home/workers/$1.conf" ]; then
-        # 刚找到、还没连上的电脑也有记录，不能让用户误以为重名。
-        grep -Fqx ARCH=unknown "$home/workers/$1.conf" &&
-            die "已经找到工蜂 $1，只是还没接完。请用原名继续接入，不用再发邀请。"
+    # 刚找到、还没连上的电脑也有记录，那不算重名。本人可能还要再粘贴一次。
+    if [ -e "$home/workers/$1.conf" ] && ! grep -Fqx ARCH=unknown "$home/workers/$1.conf"; then
         die "已经有工蜂 $1" '了，请换个名字。要是同一台电脑重装过系统，请先告诉我“只在主力电脑移除' "$1"'”，再重新接入。'
     fi
     orca_resources >/dev/null || exit 1
@@ -233,7 +231,7 @@ _enroll_find_peer() {
         fi
         address=$(json_get "$file" "Peer.$peer.TailscaleIPs.0") || continue
         case $address in ''|-*|*[!A-Za-z0-9.:-]*) die "工蜂的网络地址无效。" ;; esac
-        [ -z "$HOST" ] || die "有多台在线电脑叫 $2，请先在 Tailscale 里核对设备名。"
+        [ -z "$HOST" ] || die "有两台在线的电脑都叫工蜂 $2。请把不用的那台关机，或者在它的 Tailscale 里退出登录，再告诉我‘重试’。"
         PEER_DEVICE=$device
         HOST=$address
         USER=$decoded
@@ -267,12 +265,11 @@ _enroll_retry() {
 _enroll_wait() {
     # Windows 工蜂入网前可能还要安装 Git、Tailscale 和远程登录组件。
     local deadline=$((SECONDS + 1800))
+    ! _enroll_peer "$1" "$2" "$deadline" || return 0
     say "正在等另一台电脑（工蜂 $1）粘贴邀请并上线，最多等 30 分钟。"
-    while (( SECONDS < deadline )); do
-        _enroll_peer "$1" "$2" "$deadline" && return 0
-        _enroll_retry "$deadline"
+    while _enroll_retry "$deadline"; do
+        ! _enroll_peer "$1" "$2" "$deadline" || return 0
     done
-    exit 124
 }
 
 _enroll_probe() {
@@ -466,7 +463,7 @@ _enroll_remote_keys() {
 _enroll_remote_windows() {
     set -u
     umask 077
-    local home="$HOME/.hive" keys rest
+    local home="$HOME/.hive" keys rest i
     ps() {
         MSYS2_ARG_CONV_EXCL='*' powershell.exe -NoProfile -EncodedCommand "$(printf '%s' "$1" | iconv -f UTF-8 -t UTF-16LE | base64 -w0)" 2>/dev/null
     }
@@ -487,7 +484,9 @@ _enroll_remote_windows() {
         $old = [string]$k.GetValue("Path", "", "DoNotExpandEnvironmentNames")
         $k.SetValue("Path", (@($old -split ";" | Where-Object { $_ -and $_ -notlike "*\.hive\opt\codex\*" }) -join ";"), "ExpandString")
         Get-CimInstance Win32_Process -Filter "Name = '\''codex.exe'\''" | Where-Object { $_.ExecutablePath -like "$env:USERPROFILE\.hive\*" } | Invoke-CimMethod -MethodName Terminate' >/dev/null
-    rm -rf "$home" || return 1
+    # 刚关掉的程序可能还占着文件，等一等再删。还是删不净就留着身份，下次能接着收
+    for i in 1 2 3 4 5; do rm -rf "$home" && break; sleep 1; done
+    [ ! -e "$home" ] || { mkdir -p "$home" && printf 'worker\n' >"$home/role"; return 1; }
     for keys in "$HOME/.ssh/authorized_keys" "$(cygpath "$ALLUSERSPROFILE")/ssh/administrators_authorized_keys"; do
         grep -Fq "$2" "$keys" 2>/dev/null || continue
         cp "$keys" "$keys.hive-bak-$(date '+%Y%m%d-%H%M%S')" || return 1
@@ -591,6 +590,9 @@ cmd_connect() (
         say "上次已经找到工蜂 $1，接着等它打开远程登录。"
     elif [ -f "$conf" ]; then
         say "工蜂 $1 以前接过，这次只检查一遍。要接的是另一台电脑，就换个名字。"
+        # 睡着的刚叫醒时，要过一会儿才连得上
+        hive_ssh "$1" true || hive_ssh "$1" true ||
+            die "工蜂 $1 现在连不上。请看看那台电脑是不是睡着了、断网了，或者重启后停在登录画面。好了告诉我‘继续’。重装过系统的话，就说‘工蜂 $1 重装过系统’。"
     else
         _enroll_joined "$1"
         case $? in
@@ -659,7 +661,6 @@ _enroll_add() (
         hive_on_exit _enroll_rollback "$conf" "$home/ssh_config" "$tmp"
     fi
     _enroll_ssh_config "$home/ssh_config" || die "生成蜂王连接配置失败。"
-    rm -f "$home/secrets/invite-$name" "$home/secrets/invite-$name-windows"
     _enroll_probe "$name" "$tmp/status"
     case $probe in *$'\n'*) ;; *) die "工蜂没有返回完整的系统信息。" ;; esac
     OS=$(printf '%s\n' "${probe%%$'\n'*}" | tr '[:upper:]' '[:lower:]')
@@ -671,6 +672,7 @@ _enroll_add() (
     [ "$ARCH" != aarch64 ] || ARCH=arm64
     case $ARCH in ''|*[!A-Za-z0-9_-]*) die "无法识别工蜂处理器。" ;; esac
     _enroll_write_conf "$tmp/conf" && mv -f "$tmp/conf" "$conf" || die "保存工蜂资料失败。"
+    rm -f "$home/secrets/invite-$name" "$home/secrets/invite-$name-windows"
     say "远程登录已打开，正在准备工蜂 ${name}。"
     _enroll_keys "$name" add || die "工蜂 $name" '还没准备好，请确认它没睡眠，然后说“重试”。'
     hive_on_exit rm -rf "$tmp"

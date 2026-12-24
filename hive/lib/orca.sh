@@ -113,10 +113,10 @@ _orca_ready() {
 # 小窗口在后台等着，这边一直看 Orca 连上没有。放下 done 这个文件，窗口就自己关掉。
 _orca_ask() {
     local text
-    # shellcheck disable=SC2034 # hive_dialog 看到它们就把窗口放在旁边，到时自己关掉
+    # shellcheck disable=SC2034 # hive_dialog 看到它们就把窗口放在旁边，不接键盘，到时自己关掉
     local beside=yes until="$2/done"
     printf -v text '1. 点 Orca 左下角的齿轮，有菜单就再点“设置”。\n\n2. 点左边的“远程主机”。\n\n3. 往下找到“%s”那一行，把鼠标移上去，点右边的“连接”。\n\n没有这一行，就点它上面的“同步 ~/.ssh/config”。连上以后，这个小窗口会自己关掉。' "$1"
-    hive_dialog '最后一步：在 Orca 里点“连接”' "还是没有 $1" "$text"
+    hive_dialog '最后一步：在 Orca 里点“连接”' "还是没有 $1" "${3:+$3$'\n\n'}$text"
     echo "$?" >"$2/answer"
 }
 
@@ -129,7 +129,7 @@ _orca_done() {
 # 把工蜂接到 Orca，备好两边的练习文件夹。已经接好的，查一遍就过。
 cmd_attach() (
     [ "$#" = 1 ] || die "请告诉我要把哪台工蜂接到 Orca。"
-    local name=$1 home tmp label was H L S E asked=no next deadline patience quiet lost=''
+    local name=$1 home tmp label note='' was H L S E asked=no next deadline patience quiet lost=''
     worker_conf "$name"
     _enroll_name "$name"
     # 那台睡着了的话，Orca 也连不上，别让本人白点
@@ -152,12 +152,18 @@ cmd_attach() (
         elif [ "$asked" = no ]; then
             asked=yes label=${L:-$(_orca_alias "$name")}
             rm -f "$tmp/answer"
-            _orca_ask "$label" "$tmp" &
+            _orca_ask "$label" "$tmp" "$note" &
             say "请照右上角的小窗口做：点 Orca 左下角的齿轮，打开‘设置 → 远程主机’，把鼠标移到‘${label}’那一行，点‘连接’。"
         elif [ -s "$tmp/answer" ]; then
             case $(cat "$tmp/answer") in
-                0) _orca_retire "$name" && _enroll_ssh_config "$home/ssh_config" || die "换名字没有成功，请重试。"
-                   asked=no ;;
+                0) asked=no
+                   # 同一台电脑，Orca 只收一行。已经有了还换名字，就再也等不到
+                   if [ -n "$H" ]; then
+                       note='“'"$label"'”已经在“远程主机”那一页里了，再往下找找。'
+                   else
+                       note='以前自己把这台电脑加进过 Orca 的话，它不会再加一行。请先点那一行右边的“…”删掉它。'
+                       _orca_retire "$name" && _enroll_ssh_config "$home/ssh_config" || die "换名字没有成功，请重试。"
+                   fi ;;
                 1) die '还没接到 Orca。想接着接，请告诉我“继续”。' ;;
                 *) say "小窗口没能打开，照上面这句做就行，我会一直等。"
                    : >"$tmp/answer" ;;

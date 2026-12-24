@@ -60,7 +60,11 @@ cat >"$tmp/bin/osascript" <<'SH'
 #!/bin/bash
 echo "$*" >>"$HOME/dialogs"
 [[ $* = *打开登录网页* ]] && [ ! -e "$HOME/blocked" ] || exit 1
-if [ -e "$HOME/cancel" ]; then echo 取消; else echo 打开登录网页; fi
+[ -e "$HOME/cancel" ] || { echo 打开登录网页; exit; }
+# 中文的 Mac 上点“取消”，真的 osascript 只报 -128
+args=()
+for arg; do [[ $arg != *'display dialog'* ]] || arg='error number -128'; args+=("$arg"); done
+exec /usr/bin/osascript "${args[@]}"
 SH
 cat >"$tmp/bin/curl" <<'SH'
 #!/bin/bash

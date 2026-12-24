@@ -104,7 +104,7 @@ row=',{"kind":"ssh","name":"hive-a","id":"h1","connectionStatus":"%s"}'
 case ${USER_DOES:-connect} in
     quit) touch dead ;;
     restart) touch dead; /bin/sleep 0.3; rm dead; "$CONNECT" ;;
-    none) echo "$ok"; exit ;;
+    again) if [ ! -e again ]; then touch again; echo "$ok"; exit; fi; "$CONNECT" ;;
     cancel) echo; exit ;;
     blocked) ( /bin/sleep 0.3; "$CONNECT" ) >/dev/null 2>&1 & exit 1 ;;
     gone) printf "$row" connected >rows
@@ -264,14 +264,18 @@ printf ',{"kind":"ssh","name":"工蜂 a","id":"h1","connected":false}' >state/ro
 ROW='工蜂 a' hive attach a >out 2>err || fail "旧版手工加的那一行没接着用"
 contains state/window '找到“工蜂 a”那一行'
 
+# 那一行明明在，只是没看见。Orca 不会给同一台电脑再加一行，换了名字就再也等不到
+reset
+printf ',{"kind":"ssh","name":"hive-a","id":"h1","connected":false}' >state/rows
+USER_DOES=again hive attach a >out 2>err || { cat out err; fail "点错一次就接不上了"; }
+contains state/window '“hive-a”已经在“远程主机”那一页里了'
+[ ! -e "$HIVE_HOME/retired" ] || fail "那一行还在就换了名字"
 # 那一行在 Orca 里被删掉过，同名的不会再出现，说一声就换个名字
 reset
-sed 's/case \${USER_DOES:-connect} in/[ -e again ] || { touch again; echo "$ok"; exit; }; export ROW=hive-a-2\n&/' bin/osascript >bin/osascript.new &&
-    cp bin/osascript bin/osascript.old && mv bin/osascript.new bin/osascript && chmod +x bin/osascript || exit 1
-hive attach a >out 2>err || { cat out err; fail "换了名字还是接不上"; }
-mv bin/osascript.old bin/osascript
+USER_DOES=again ROW=hive-a-2 hive attach a >out 2>err || { cat out err; fail "换了名字还是接不上"; }
 contains "$HIVE_HOME/ssh_config" 'Host hive-a hive-a-2'
 contains state/window '找到“hive-a-2”那一行'
+contains state/window '以前自己把这台电脑加进过 Orca'
 echo "通过：接到 Orca 只加一行设置，窗口自己关，换名、取消、没开、连不上都说得清"
 
 # 练习只开一个 main-蜂王。

@@ -188,6 +188,10 @@ pgrep -u bee -lf 'caffeinate -i -t 7200' || fail "没让工蜂保持清醒"
 step "登录：这台临时 Mac 一机两用，登录要用的端口撞在一起，正好走一遍‘到那台电脑上登录’"
 "$hive" login a >"$out/hint" 2>&1 &
 login=$!
+click 取消
+! wait "$login" && contains "$out/hint" '先不登录了' || { cat "$out/hint"; fail "点了取消，还是去登录了"; }
+"$hive" login a >"$out/hint" 2>&1 &
+login=$!
 click 打开登录网页
 ! wait "$login" || fail "端口撞在一起却说登录好了"
 cat "$out/hint"; contains "$out/hint" '输入 codex login 按回车'
