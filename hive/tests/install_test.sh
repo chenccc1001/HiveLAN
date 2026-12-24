@@ -219,8 +219,11 @@ if command -v codex >/dev/null 2>&1; then
         check_policy allow "$entry" "$sub"
     done
     for sub in send tasks show more fetch; do check_policy miss "$entry" "$sub"; done
-    for pair in 'host list' 'environment list' status 'repo list' 'repo add' 'agent launch' 'agent list' 'agent models' 'orchestration task-list' 'orchestration worker-list' 'chat rename' 'skills get' 'skills installed' 'skills install' 'computer permissions' 'computer capabilities' 'computer list-apps' 'computer get-app-state' 'computer click' 'computer set-value'; do
+    for pair in 'host list' 'environment list' status 'repo list' 'repo add' 'agent models' 'orchestration task-list' 'orchestration worker-list' 'orchestration worker-read' 'chat rename' 'skills get'; do
         check_policy allow "$ORCA_CLI_COMMAND" $pair --json
+    done
+    for pair in 'agent launch' 'agent list' 'skills installed' 'skills install' 'computer permissions' 'computer capabilities' 'computer list-apps' 'computer get-app-state' 'computer click' 'computer set-value' 'computer hotkey' 'computer perform-secondary-action'; do
+        check_policy miss "$ORCA_CLI_COMMAND" $pair --json
     done
     check_policy miss orca host list
     check_policy miss "$ORCA_CLI_COMMAND" computer
