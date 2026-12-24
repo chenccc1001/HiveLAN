@@ -6,10 +6,10 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="../docs/assets/start-steps-en-mobile-dark.svg?v=3" />
-    <source media="(prefers-color-scheme: dark)" srcset="../docs/assets/start-steps-en-dark.svg?v=2" />
-    <source media="(max-width: 600px)" srcset="../docs/assets/start-steps-en-mobile.svg?v=3" />
-    <img src="../docs/assets/start-steps-en.svg?v=2" width="100%" alt="Send a message on your main computer, paste one line on the other one, then watch the first task start." />
+    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="../docs/assets/start-steps-en-mobile-dark.svg?v=4" />
+    <source media="(prefers-color-scheme: dark)" srcset="../docs/assets/start-steps-en-dark.svg?v=3" />
+    <source media="(max-width: 600px)" srcset="../docs/assets/start-steps-en-mobile.svg?v=4" />
+    <img src="../docs/assets/start-steps-en.svg?v=3" width="100%" alt="Send a message on your main computer, paste one line on the other one, then watch the first task start." />
   </picture>
 </p>
 
