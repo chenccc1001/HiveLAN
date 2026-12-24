@@ -51,7 +51,7 @@ Windows PowerShell: this file is UTF-8. If the text below looks garbled, read it
 登录好以后，屏幕右上角会弹出一个小窗口，带本人在 Orca 里打开“设置 → 远程主机”（Settings → Remote hosts），把鼠标移到 `hive-a` 那一行，点“连接”（Connect）。这一下要本人点，你别用电脑操控替他点。输出“请照右上角的小窗口做”时，只说“还差最后一下。请照屏幕右上角的小窗口，在 Orca 里点‘连接’。点完它会自己关掉，再点左上角的‘返回应用’回来。”然后继续续读，直到输出“工蜂 a 接好了”。本人进了设置页就看不到聊天，别在聊天里一步步教。
 
 - 那一行叫什么，以输出为准。以前移除过再接回来，会叫 `hive-a-2`，从 0.4 版升级上来的叫“工蜂 a”。
-- 说“Orca 没能连上”，先运行 `~/.local/bin/hive status a`。说主力电脑的 Tailscale 没连上，就请本人先在这台电脑上打开它、连接好。不在线，就请本人看看那台电脑是不是睡着了、断网了，或者重启后停在登录画面。好了再运行 connect。在线还是连不上，请本人把那一页截图发来。
+- 说“Orca 没能连上”，先运行 `~/.local/bin/hive status a`。主力电脑的 Tailscale 没连上，就请本人在主力电脑搜索并打开 Tailscale（Mac 按 ⌘ 空格，Windows 点“开始”），照提示连接。不在线，就请本人看看那台电脑是不是睡着了、断网了，或者重启后停在登录画面。好了再运行 connect。在线还是连不上，请本人把那一页截图发来。
 - Orca 说下载不了 Node.js，请本人点“使用 Node.js 镜像…”，填 `https://npmmirror.com/mirrors/node` 再重试。
 - 说“Orca 没有回应”，请本人在主力电脑上打开 Orca。
 
