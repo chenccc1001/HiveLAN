@@ -144,37 +144,55 @@ hive_dialog() {
         button=$(osascript -l JavaScript -e '
             ObjC.import("Cocoa")
             var until, app = $.NSApplication.sharedApplication
-            ObjC.registerSubclass({ name: "HiveWatch", methods: { "look:": { types: ["void", ["id"]], implementation: () => {
-                if (!$.NSFileManager.defaultManager.fileExistsAtPath(until)) return
-                app.stopModalWithCode(0)
-                // 没人动鼠标和键盘时，要补一个空事件，窗口才会马上关掉
-                app.postEventAtStart($.NSEvent.otherEventWithTypeLocationModifierFlagsTimestampWindowNumberContextSubtypeData1Data2(
-                    15, $.NSMakePoint(0, 0), 0, 0, 0, $(), 0, 0, 0), true)
-            } } } })
+            ObjC.registerSubclass({ name: "HiveWatch", methods: {
+                "press:": { types: ["void", ["id"]], implementation: button => app.stopModalWithCode(button.tag) },
+                "look:": { types: ["void", ["id"]], implementation: () => {
+                    if (!$.NSFileManager.defaultManager.fileExistsAtPath(until)) return
+                    app.stopModalWithCode(0)
+                    // 没人动鼠标和键盘时，要补一个空事件，窗口才会马上关掉
+                    app.postEventAtStart($.NSEvent.otherEventWithTypeLocationModifierFlagsTimestampWindowNumberContextSubtypeData1Data2(
+                        15, $.NSMakePoint(0, 0), 0, 0, 0, $(), 0, 0, 0), true)
+                } }
+            } })
             function run([title, ok, text, file]) {
                 until = file
                 app.setActivationPolicy(1)
                 // 少了这一句，读屏软件看不见这个窗口
                 app.finishLaunching
-                const box = $.NSAlert.alloc.init, steps = $.NSTextField.wrappingLabelWithString(text)
-                box.messageText = title
-                box.icon = $.NSImage.imageWithSystemSymbolNameAccessibilityDescription("cursorarrow.click.2", $())
-                    .imageWithSymbolConfiguration($.NSImageSymbolConfiguration.configurationWithPointSizeWeight(40, 0))
-                // 系统自带的正文只能居中，步骤要左对齐才好读
-                steps.font = $.NSFont.systemFontOfSize(13)
-                steps.selectable = false
-                steps.setFrameSize(steps.sizeThatFits($.NSMakeSize(300, 1000)))
-                box.accessoryView = steps
-                box.addButtonWithTitle(ok).keyEquivalent = ""
-                box.addButtonWithTitle("取消")
-                box.layout
-                const win = box.window, area = $.NSScreen.mainScreen.visibleFrame, size = win.frame.size
+                // 不用系统的 NSAlert：它要先等图标服务，刚开机时能等上二十秒，步骤也只能居中
+                const win = $.NSPanel.alloc.initWithContentRectStyleMaskBackingDefer($.NSMakeRect(0, 0, 340, 0), 32769, 2, false)
+                const watch = $.HiveWatch.alloc.init, area = $.NSScreen.mainScreen.visibleFrame
+                const add = (view, x, y, size) => {
+                    view.frame = $.NSMakeRect(x, y, size.width, size.height)
+                    win.contentView.addSubview(view)
+                }
+                let right = 320, top = 0
+                for (const [words, code] of [[ok, 1000], ["取消", 0]]) {
+                    const button = $.NSButton.buttonWithTitleTargetAction(words, watch, "press:"), size = button.fittingSize
+                    button.tag = code
+                    add(button, right -= size.width, 20, size)
+                    right -= 8
+                    top = size.height + 36
+                }
+                for (const [words, font] of [[text, $.NSFont.systemFontOfSize(13)], [title, $.NSFont.boldSystemFontOfSize(15)]]) {
+                    const label = $.NSTextField.wrappingLabelWithString(words)
+                    label.font = font
+                    label.selectable = false
+                    const height = label.sizeThatFits($.NSMakeSize(300, 1000)).height
+                    add(label, 20, top, $.NSMakeSize(300, height))
+                    top += height + 12
+                }
+                win.setContentSize($.NSMakeSize(340, top + 8))
+                win.title = title
+                win.titleVisibility = 1
+                win.titlebarAppearsTransparent = true
+                win.movableByWindowBackground = true
                 win.level = 8
                 win.hidesOnDeactivate = false
-                win.setFrameTopLeftPoint($.NSMakePoint(area.origin.x + area.size.width - size.width - 16, area.origin.y + area.size.height - 16))
+                win.setFrameTopLeftPoint($.NSMakePoint(area.origin.x + area.size.width - 356, area.origin.y + area.size.height - 16))
                 win.orderFrontRegardless
                 app.activateIgnoringOtherApps(true)
-                const timer = $.NSTimer.timerWithTimeIntervalTargetSelectorUserInfoRepeats(0.2, $.HiveWatch.alloc.init, "look:", $(), true)
+                const timer = $.NSTimer.timerWithTimeIntervalTargetSelectorUserInfoRepeats(0.2, watch, "look:", $(), true)
                 $.NSRunLoop.currentRunLoop.addTimerForMode(timer, $.NSModalPanelRunLoopMode)
                 return app.runModalForWindow(win) == 1000 ? ok : ""
             }' "$1" "$2" "$3" "${until:-}" 2>/dev/null) || return 2
