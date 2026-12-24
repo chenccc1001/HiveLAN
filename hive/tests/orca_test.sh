@@ -90,6 +90,7 @@ case "$1 $2" in
     'status --environment') echo "{\"result\":{\"runtime\":{\"reachable\":$(cat "reach-$3" 2>/dev/null || echo false)}}}" ;;
     'agent list') echo "{\"result\":{\"agents\":[$(cat agents 2>/dev/null)]}}" ;;
     'agent launch') echo '{"result":{"outcome":{"kind":"structured","sessionId":"chat-1"}}}' ;;
+    'chat rename') echo "{\"result\":{\"applied\":${APPLIED:-true}}}" ;;
     'terminal list') echo '{"result":{"terminals":[{"handle":"t1"},{"handle":"t2"}]}}' ;;
     *) echo '{"result":{}}' ;;
 esac
@@ -258,6 +259,13 @@ printf '{"title":"main-蜂王","orcaSessionId":"chat-1"}' >state/agents; rm stat
 hive practice a >out 2>err && contains out '已经开着了' && absent state/calls launch && absent state/calls rename && absent state/calls skills || fail "又开了一个"
 printf '{"title":"新聊天","orcaSessionId":"chat-7"}' >state/agents
 hive practice a >out 2>err && absent state/calls launch && contains state/calls 'chat｜rename｜--environment｜local｜--session｜chat-7｜--name｜main-蜂王｜' || fail "没补上改名"
+rm state/calls
+printf '{"title":"本人的聊天","orcaSessionId":"other"},{"title":"main-蜂王","orcaSessionId":"chat-1"}' >state/agents
+hive practice a >out 2>err && absent state/calls rename && absent state/calls launch || fail "已有蜂王却改了另一个聊天的名字"
+printf '{"title":"新聊天","orcaSessionId":"chat-7"}' >state/agents
+if APPLIED=false hive practice a >out 2>err; then fail "改名失败却请本人去找 main-蜂王"; fi
+contains err '没能改名'
+absent state/calls launch
 if hive practice 2>/dev/null || hive practice 没有 2>/dev/null; then fail "接受错误的工蜂名"; fi
 echo "通过：练习只开一个 main-蜂王，来不及改名就补上"
 unset ROW

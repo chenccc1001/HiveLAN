@@ -233,10 +233,14 @@ _orca_folders() (
         die "没能在 Orca 里登记练习文件夹，请稍后重试。"
 )
 
+_orca_rename() {
+    [ -n "$1" ] && [ "$(_orca chat rename --environment local --session "$1" --name main-蜂王 --json | json_get - result.applied)" = true ]
+}
+
 # 打开 main-蜂王，请它派一次练习。已经开着就不再开。
 cmd_practice() (
     [ "$#" = 1 ] || die "请告诉我想用哪台工蜂练习。"
-    local name=$1 home q w list count sid prompt
+    local name=$1 home q w list count sid prompt i
     cmd_attach "$name" || exit 1
     home=$(hive_home)
     q=$(cat "$home/practice-path") && w=$(sed -n 3p "$q/.hive-orca-$name.txt") && [ -n "$w" ] || die "找不到练习资料，请重试。"
@@ -246,17 +250,25 @@ cmd_practice() (
     list=$(_orca agent list --environment local --worktree "path:$q" --json) && count=$(json_get - result.agents <<<"$list") ||
         _orca_unavailable
     if [ "$count" != 0 ]; then
-        # 上次来不及改名，这里补上
-        [ "$(json_get - result.agents.0.title <<<"$list")" = main-蜂王 ] ||
-            _orca chat rename --environment local --session "$(json_get - result.agents.0.orcaSessionId <<<"$list")" --name main-蜂王 --json >/dev/null
+        # 同一个文件夹能开多个聊天。只有一个、上次来不及改名时才补上。
+        for ((i=0; i<count; i++)); do
+            [ "$(json_get - "result.agents.$i.title" <<<"$list")" != main-蜂王 ] || break
+        done
+        if [ "$i" = "$count" ]; then
+            [ "$count" = 1 ] || die "蜂群练习里有多个聊天，请到想用的那个聊天里说‘请工蜂 $name 练习一次’。"
+            _orca_rename "$(json_get - result.agents.0.orcaSessionId <<<"$list")" ||
+                die "蜂群练习的聊天已经开着了，只是没能改名。请到那里说‘请工蜂 $name 练习一次’。"
+        fi
         say "main-蜂王 已经开着了。请到那个聊天里说‘请工蜂 $name 练习一次’。"
         return 0
     fi
     printf -v prompt '本人已要求一次只读练习。工蜂 %s，练习目录「%s」，用 Codex。请按《入门指引.md》直接派一次，核对文件名后教我分工。' "$name" "${w##*[\\/]}"
     sid=$(_orca agent launch --environment local --agent codex --worktree "path:$q" --surface chat --focus --prompt "$prompt" --json |
         json_get - result.outcome.sessionId) && [ -n "$sid" ] || die "没能打开 main-蜂王，请重试。"
-    _orca chat rename --environment local --session "$sid" --name main-蜂王 --json >/dev/null ||
-        warn "聊天打开了，只是没能改名叫 main-蜂王。"
+    if ! _orca_rename "$sid"; then
+        say "练习已交给刚打开的聊天，只是没能改名叫 main-蜂王。请在那个聊天里看结果。"
+        return 0
+    fi
     say "main-蜂王 打开了，练习也交给它了。请在那个聊天里看，出现‘第一次派活成功’就对了。"
 )
 
