@@ -22,7 +22,7 @@
 派别的活时也这样办。本人说没动静，用 `orca orchestration worker-read --dispatch <派单编号> --source terminal --json` 看工蜂的屏幕，看最后几行。这里的工蜂都开在终端里，不加 `--source terminal` 看不到断网提示。除了要重新登录，哪种情况都不再派第二单。
 
 - 写着 Reconnecting 或 Connection failed，说“工蜂 a 的 Codex 连不上网。请看看那台电脑能不能上网。要是靠代理软件上网，请打开它的 TUN 模式，也叫虚拟网卡。网络好了它会自己接着做，等回报就行。”
-- 命令报错，说连不上（connect、timed out 之类），先运行 `~/.local/bin/hive status a`。它说主力电脑的 Tailscale 没连上，就请本人先打开 Tailscale 并连接。它说没有这台电脑，就请本人看看主力电脑的 Tailscale 是不是换过账号。都不是，就说“工蜂 a 那台电脑连不上了。请看看它是不是睡着了、断网了，或者重启后停在登录画面。好了告诉我。”它要是常自己睡着，那台是 Mac，就请本人在它的“系统设置 → 能耗”（笔记本在“电池 → 选项…”）里，打开“显示器关闭时，防止自动进入睡眠”。是 Windows，就在“设置 → 系统 → 电源”（笔记本叫“电源和电池”）里，把插电时的睡眠改成“从不”。
+- 命令报错，说连不上（connect、timed out 之类），先运行 `~/.local/bin/hive status a`。它说主力电脑的 Tailscale 没连上，就请本人先打开 Tailscale 并连接。它说没有这台电脑，就请本人看看主力电脑的 Tailscale 是不是换过账号。都不是，就说“工蜂 a 那台电脑连不上了。请看看它是不是睡着了、断网了，或者重启后停在登录画面。好了告诉我。”常自己睡着，或问夜里耗不耗电，就照 HiveLAN 技能里“工蜂睡眠和耗电”一节说。
 - 停在别的报错上，说明卡在哪里。额度用完了，就说几点恢复，请本人到时候回来说一声。解决后用 `orca orchestration send --to dispatch:<派单编号> --subject '继续' --body '请接着做原来的任务并回报。' --json` 叫它接着做。
 - 停在登录画面（sign-in），是工蜂的 Codex 掉了登录，那台电脑上没有地方可点。先用 `orca orchestration worker-stop --dispatch <派单编号> --json` 停掉这一单，再照 `~/.agents/skills/hive/SKILL.md` 里查登录的那几条运行 `~/.local/bin/hive login a`，请本人在主力电脑上登录。登录好了，把原来的任务重新派一次。
 - 还在做，就说它做到哪一步了，再等等。
