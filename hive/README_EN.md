@@ -236,7 +236,7 @@ When the small window closes by itself, click **Back to app** at the top left to
 | The row is called “工蜂 a” (“worker a”) | You connected it with an older version of HiveLAN. That's the right row, so click **Connect** there. |
 | The small window covers what you need to click | Drag it aside by its edge. |
 | The small window was closed by accident | Tell Codex “Continue”. |
-| You click **Connect** and an error appears at the bottom right | It didn't connect. Make sure the other computer is on and awake, then tell Codex. |
+| You click **Connect** and the row says **Error** with red text | It didn't connect. Make sure the other computer is on, online and awake. Then go back to the chat and do what Codex says. |
 
 </details>
 
@@ -332,7 +332,7 @@ Update HiveLAN and my workers: https://github.com/chenccc1001/HiveLAN
 
 It updates your main computer first, then each worker, and tells you when everything is done. Connected workers, keys and practice folders all stay, so there's nothing to connect again. If a worker couldn't be updated, Codex tells you which one. Once that computer is online, just ask again.
 
-Now and then, Orca says the worker's Codex can be updated, and clicking the button ends in an error. Ignore it. HiveLAN updates the worker's Codex along with itself.
+Now and then, Orca says the worker's Codex can be updated, and clicking the button ends in an error. Ignore it. HiveLAN updates the worker's Codex along with itself. The exception is a Mac that uses the Codex you had installed there yourself: keep updating that one as usual.
 
 **Switch main computers.** On the old one, first [remove each worker](#what-changes-on-the-other-computer). On the new one, sign in to Tailscale with the same account and start from [the first step](#send-a-message-on-your-main-computer). Then paste a new invitation on each worker. (Not tested yet.)
 
