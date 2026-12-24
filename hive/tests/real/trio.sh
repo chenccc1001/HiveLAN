@@ -3,7 +3,7 @@
 
 trio_progress() {
     # 只留下接入阶段的用户提示。邀请、地址、文件路径和实际报错详情留在临时机。
-    grep -E '^(正在等另一台电脑|已找到工蜂|远程登录已打开|文件已检查完|工蜂 [ab] (准备好了|已登录|还没准备好|已连上)|暂时[没查]|我先暂停)' "$1" || :
+    grep -E '^(正在等另一台电脑|已找到工蜂|远程登录已打开|文件已检查完|工蜂 [ab] |请照右上角|Orca |还在等你|暂时[没查]|我先暂停)' "$1" || :
 }
 
 if [ "$1" = invite ]; then
@@ -46,61 +46,70 @@ for bee in a b; do
 done
 [ "$(date +%s)" -lt "$(cat "$out/paste-at")" ] || fail "未能在粘贴前同时启动两个 connect"
 source "$here/orca.sh" prepare
-wait "$connect_a"; rc_a=$?
-wait "$connect_b"; rc_b=$?
-for bee in a b; do
-    trio_progress "$out/connect-$bee"
-    grep -Fxf "$out/line-$bee" <(tr -d '\r' <"$out/connect-$bee") >/dev/null || fail "connect $bee 没复用该工蜂的邀请"
-    contains "$out/connect-$bee" "已找到工蜂 $bee"
-    contains "$out/connect-$bee" "工蜂 $bee 已登录"
-    absent "$out/connect-$bee" '以后可能需要重新连接'
-done
-[[ $rc_a = 0 && $rc_b = 0 ]] || fail "两个 connect 没有正常退出"
-
-step "两台各做一次顺序接入，验证 connect 和其中的 add 都能重接"
-# 只清蜂王的记录。工蜂在原网络上，已有授权和登录，连回来不必再次粘贴。
-for bee in a b; do
-    hive remove "$bee" --force >"$out/local-remove-$bee" 2>&1 || fail "不能准备工蜂 $bee 的重接"
-    TRIO_BEE="$bee-retry" hive connect "$bee" --windows >"$out/reconnect-$bee" 2>&1 &
-    reconnect=$!
-    click 复制邀请 && wait "$reconnect" || { trio_progress "$out/reconnect-$bee"; fail "顺序接入工蜂 $bee 失败"; }
-    trio_progress "$out/reconnect-$bee"
-    contains "$out/reconnect-$bee" "工蜂 $bee 准备好了"
-    contains "$out/reconnect-$bee" "工蜂 $bee 已登录"
-done
-hive list | tr -d '\r' >"$out/list"
-cat "$out/list"
-for bee in a b; do
-    grep -Eq "^$bee  在线  windows/[^ ]+  Codex 已登录$" "$out/list" || fail "工蜂 $bee 的状态不对"
-    grep -qx "Host hive-$bee" "$HOME/.hive/ssh_config" || fail "SSH 配置里没有工蜂 $bee"
-done
 
 source "$HOME/.hive/lib/common.sh"
 source "$HOME/.hive/lib/windows.sh"
 on_bee() { hive_ssh_stdin "$bee" "$1"; }
 hive_launcher
 source "$here/orca.sh" helpers
-
-trio_attach() {
-    local line="$out/reconnect-$bee" r h e w
-    label=$(sed -n 's/^名称：//p' "$line" | tr -d '\r')
-    address=$(sed -n 's/^电脑地址：//p' "$line" | tr -d '\r')
-    key=$(sed -n 's/^钥匙文件位置：//p' "$line" | tr -d '\r')
-    [ "$label" = "工蜂 $bee" ] && [ -n "$address" ] && [ -f "$key" ] || fail "工蜂 $bee 的三项资料不完整"
-    orca_attach "$bee"
-    act click 返回应用 ''
-    orca_practice "$bee"
-    r="$Q/.hive-orca-$bee.txt"
-    { IFS= read -r h && IFS= read -r e && IFS= read -r w && IFS= read -r card; } <"$r" || fail "工蜂 $bee 的资料读不全"
-    [[ $h = "$H" && $e = "$E" && $w = "$W" && $card =~ ^示例卡-[A-Za-z0-9]{6}$ ]] ||
-        fail "工蜂 $bee 的练习资料与 Orca 的登记不一致"
-    on_bee "test -f $(shell_quote "$w/$card")" </dev/null || fail "工蜂 $bee 上没有自己的卡"
+# 等 connect 走到最后一步，弹出小窗口
+last_step() {
+    local i
+    for ((i=0; i<300; i++)); do ! grep -q "‘$3’那一行" "$2" && kill -0 "$1" 2>/dev/null || break; sleep 2; done
+    grep -q "‘$3’那一行" "$2" || { trio_progress "$2"; fail "没走到接 Orca 这一步"; }
 }
 
-main_ids() {
-    orca agent list --environment local --json |
-        field '*[a["orcaSessionId"] for a in r["agents"] if a["title"] == "main-蜂王"]'
+step "两个 connect 都走到最后一步，各弹一个小窗口，在 Orca 里依次点两行"
+last_step "$connect_a" "$out/connect-a" hive-a
+last_step "$connect_b" "$out/connect-b" hive-b
+click_row a hive-a
+click_row b hive-b
+bee=a; attached "$connect_a" "$out/connect-a" a hive-a >/dev/null
+ha=$H ea=$E wa=$W ca=$card
+bee=b; attached "$connect_b" "$out/connect-b" b hive-b >/dev/null
+hb=$H eb=$E wb=$W cb=$card
+for bee in a b; do
+    trio_progress "$out/connect-$bee"
+    grep -Fxf "$out/line-$bee" <(tr -d '\r' <"$out/connect-$bee") >/dev/null || fail "connect $bee 没复用该工蜂的邀请"
+    contains "$out/connect-$bee" "已找到工蜂 $bee"
+    contains "$out/connect-$bee" "工蜂 $bee 的 Codex 已登录"
+done
+[[ $ha != "$hb" && $ea != "$eb" && $wa != "$wb" && $ca != "$cb" ]] || fail "两台工蜂的记录共用了同一个编号、文件夹或卡片"
+cp "$Q/.hive-orca-a.txt" "$out/record-a" || fail "备份 a 的资料"
+check_orca_rows() {
+    local hosts environments
+    hosts=$(orca host list --json | field '*sorted(h["name"] for h in r["hosts"] if h["kind"] == "ssh")') || return 1
+    environments=$(orca environment list --json |
+        field 'len([e for e in r["environments"] if (e.get("orcadDeployment") or {}).get("sshTargetId")])') || return 1
+    [ "$hosts" = "$1" ] && [ "$environments" = "$(wc -w <<<"$1" | tr -d ' ')" ]
 }
+check_orca_rows 'hive-a hive-b' || fail "Orca 两份列表没有分别显示 a 和 b"
+for bee in a b; do on_bee 'cat >~/.codex/config.toml' <<<"$config" || fail "改工蜂 $bee 的 Codex 设置"; done
+orca_practice a
+
+step "main-蜂王 开着的时候，把 b 只在主力电脑移除，再接回来"
+# 只清蜂王的记录。工蜂在原网络上，已有授权和登录，连回来不必再次粘贴。Orca 记得删过 hive-b，这次用第二个名字。
+bee=b
+hive remove b --force >"$out/local-remove-b" 2>&1 || fail "不能准备工蜂 b 的重接"
+TRIO_BEE=b-retry hive connect b --windows >"$out/reconnect-b" 2>&1 &
+reconnect=$!
+click 复制邀请 || fail "重接工蜂 b 没弹出邀请"
+last_step "$reconnect" "$out/reconnect-b" hive-b-2
+click_row b hive-b-2
+attached "$reconnect" "$out/reconnect-b" b hive-b-2 >/dev/null
+trio_progress "$out/reconnect-b"
+contains "$out/reconnect-b" "工蜂 b 准备好了"
+hb=$H eb=$E wb=$W cb=$card
+cmp -s "$out/record-a" "$Q/.hive-orca-a.txt" || fail "重接 b 覆盖了 a 的记录"
+[ "$(main_ids)" = "$sid" ] || fail "重接 b 后没有继续用原 main-蜂王"
+check_orca_rows 'hive-a hive-b-2' || fail "Orca 两份列表没有分别显示 a 和 b"
+echo "Orca 两份列表各有一行 a、一行 b，练习记录和卡名也分别对上"
+hive list | tr -d '\r' >"$out/list"
+cat "$out/list"
+for bee in a b; do
+    grep -Eq "^$bee  在线  windows/[^ ]+  Codex 已登录$" "$out/list" || fail "工蜂 $bee 的状态不对"
+    grep -Eqx "Host hive-$bee( hive-$bee-2)?" "$HOME/.hive/ssh_config" || fail "SSH 配置里没有工蜂 $bee"
+done
 
 trio_work() {
     local job name card got end=$((SECONDS + 180))
@@ -119,37 +128,6 @@ trio_work() {
         printf 'main-蜂王 收到回报 %s：%s\n' "$job" "$card"
     done
 }
-
-bee=a
-trio_attach
-qa=$Q ha=$H ea=$E wa=$W ca=$card
-cp "$Q/.hive-orca-a.txt" "$out/record-a" || fail "备份 a 的资料"
-orca skills install --skill orchestration --agent codex >/dev/null 2>&1 || fail "装派单说明"
-sid=$(orca agent launch --environment local --agent codex --worktree "path:$Q" --surface chat --focus     --prompt "本人已要求一次只读练习。HiveLAN trio: a-0" --json |
-    field 'r["outcome"]["sessionId"]') || fail "打开 main-蜂王"
-[ "$(orca chat rename --environment local --session "$sid" --name 'main-蜂王' --json | field 'r["applied"]')" = True ] || fail "改名"
-heard "回报 a-0：$ca" 4-a首次练习
-
-step "main-蜂王 已打开，照准备派活第 3 步接入工蜂 b"
-[ "$(main_ids)" = "$sid" ] || fail "增加 b 之前没有唯一的 main-蜂王"
-bee=b
-trio_attach
-hb=$H eb=$E wb=$W cb=$card
-[[ $Q = "$qa" && $ha != "$hb" && $ea != "$eb" && $wa != "$wb" && $ca != "$cb" ]] ||
-    fail "两台工蜂的记录共用了同一个编号、文件夹或卡片"
-cmp -s "$out/record-a" "$Q/.hive-orca-a.txt" || fail "加 b 覆盖了 a 的记录"
-[ "$(main_ids)" = "$sid" ] || fail "接入 b 后没有继续用原 main-蜂王"
-! grep -q '收到多机回报 b-' "$out/model.log" || fail "接入 b 时不应自动派活"
-
-check_orca_rows() {
-    local hosts environments
-    hosts=$(orca host list --json | field '*sorted(h["name"] for h in r["hosts"] if h["kind"] == "ssh")') || return 1
-    environments=$(orca environment list --json |
-        field '*sorted(e["name"] for e in r["environments"] if (e.get("orcadDeployment") or {}).get("sshTargetId"))') || return 1
-    [ "$hosts" = "$1" ] && [ "$environments" = "$1" ]
-}
-check_orca_rows '工蜂 a 工蜂 b' || fail "Orca 两份列表没有分别显示 a 和 b"
-echo "Orca 两份列表各有工蜂 a、工蜂 b，练习记录和卡名也分别对上"
 
 step "同一批次给两台工蜂各派两份活"
 trio_work a-1 a-2 b-1 b-2
@@ -187,7 +165,7 @@ on_bee 'powershell.exe -NoProfile -Command "Unregister-ScheduledTask -TaskName H
 H=$ha E=$ea
 ready || fail "工蜂 a 的 Orca 没恢复"
 remove_bee a
-check_orca_rows '工蜂 b' || fail "移除 a 后 Orca 应只剩 b"
+check_orca_rows hive-b-2 || fail "移除 a 后 Orca 应只剩 b"
 [[ ! -e $HOME/.hive/workers/a.conf && -f $HOME/.hive/workers/b.conf ]] || fail "移除 a 动到了 b 或还留着 a"
 trio_work b-4
 H=$hb E=$eb

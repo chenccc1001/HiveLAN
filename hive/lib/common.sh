@@ -162,7 +162,7 @@ hive_dialog() {
                 while ((answer = app.runModalSession(session)) == -1002 && !$.NSFileManager.defaultManager.fileExistsAtPath(until)) delay(0.1)
                 app.endModalSession(session)
                 return answer == 1000 ? ok : ""
-            }' "$1" "$2" "$3" "$until" 2>/dev/null) || return 2
+            }' "$1" "$2" "$3" "${until:-}" 2>/dev/null) || return 2
     else
         button=$(osascript -e 'on run argv' \
             -e 'button returned of (display dialog (item 4 of argv) with title (item 2 of argv) buttons {"取消", item 3 of argv} default button 2 giving up after (item 1 of argv as integer))' \

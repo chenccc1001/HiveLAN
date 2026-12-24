@@ -120,7 +120,7 @@ _orca_done() {
 # 把工蜂接到 Orca，备好两边的练习文件夹。已经接好的，查一遍就过。
 cmd_attach() (
     [ "$#" = 1 ] || die "请告诉我要把哪台工蜂接到 Orca。"
-    local name=$1 home tmp label was H L S E asked=no next deadline HOST USER
+    local name=$1 home tmp label was H L S E asked=no next deadline
     worker_conf "$name"
     home=$(hive_home)
     tmp=$(mktemp -d "$home/attach.XXXXXXXX") || die "创建临时文件夹失败。"
@@ -133,13 +133,13 @@ cmd_attach() (
             :
         elif [ "$S" = connected ]; then
             : >"$tmp/done"
-            say "Orca 连上工蜂 $name 了，正在那边做准备，要几分钟。现在可以点左上角的“返回应用”，回到聊天。"
+            say "Orca 连上工蜂 $name 了，正在那边做准备，要几分钟。现在可以点左上角的‘返回应用’，回到聊天。"
             deadline=$((SECONDS + 900)) next=$((SECONDS + 30))
         elif [ "$asked" = no ]; then
             asked=yes label=${L:-$(_orca_alias "$name")}
             rm -f "$tmp/answer"
             _orca_ask "$label" "$tmp" &
-            say "请照右上角的小窗口做：点 Orca 左下角的齿轮，打开“设置 → 远程主机”，把鼠标移到“${label}”那一行，点“连接”。"
+            say "请照右上角的小窗口做：点 Orca 左下角的齿轮，打开‘设置 → 远程主机’，把鼠标移到‘${label}’那一行，点‘连接’。"
         elif [ -s "$tmp/answer" ]; then
             case $(cat "$tmp/answer") in
                 0) _orca_retire "$name" || die "换名字没有成功，请重试。"
@@ -154,11 +154,11 @@ cmd_attach() (
             error|auth-failed|reconnection-failed) [ "$S" = "$was" ] || die "Orca 没能连上工蜂 ${name}。" ;;
         esac
         if (( SECONDS >= deadline )); then
-            [ ! -e "$tmp/done" ] || die "Orca 在工蜂 $name 上一直没准备好。请打开“设置 → 远程主机”，把“${L}”那一行写的字告诉我。"
+            [ ! -e "$tmp/done" ] || die "Orca 在工蜂 $name 上一直没准备好。请打开‘设置 → 远程主机’，把‘${L}’那一行写的字告诉我。"
             die '还没等到你点“连接”，我先停下。想接着接，请告诉我“继续”。'
         fi
         if (( SECONDS >= next )); then
-            if [ -e "$tmp/done" ]; then say "Orca 还在工蜂 $name 上做准备。"; else say "还在等你在 Orca 里点“连接”。"; fi
+            if [ -e "$tmp/done" ]; then say "Orca 还在工蜂 $name 上做准备。"; else say "还在等你在 Orca 里点‘连接’。"; fi
             next=$((SECONDS + 30))
         fi
         sleep 2

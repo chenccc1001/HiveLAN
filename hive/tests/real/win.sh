@@ -12,6 +12,17 @@ ps() {
         iconv -f UTF-8 -t UTF-16LE | base64 -w0)" 2>>"$out/ps.log" | tr -d '\r'
 }
 field() { "$python" -I -X utf8 -c "import json,sys; r=json.load(sys.stdin)['result']; print($1)" | tr -d '\r'; }
+# 等旁边那个小窗口出来，而且在 Orca 前面。
+beside() {
+    [ "$(ps "Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+        \$orca = (Get-Process Orca).Id
+        for (\$i = 0; \$i -lt 30; \$i++) {
+            \$first = [Windows.Automation.AutomationElement]::RootElement.FindAll('Children', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object Current |
+                Where-Object { \$_.ClassName -like 'WindowsForms*' -or \$_.ProcessId -in \$orca } | Select-Object -First 1
+            if (\$first.ClassName -like 'WindowsForms*') { 'ok'; exit }
+            Start-Sleep 1
+        }")" = ok ]
+}
 # 替用户点弹窗里的按钮。给了第二个参数，就先填进输入框。
 click() {
     [ "$(ps "Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
@@ -47,7 +58,7 @@ front_orca() { raw taskkill.exe /F /T /IM msedge.exe >/dev/null 2>&1; [ "$(ps "A
         Start-Sleep -Milliseconds 250
         \$front = [Win.Front]::GetForegroundWindow()
         if (\$front -eq \$h) { break }
-        # 缩小实际挡在前面的窗口。带着手填的小窗口必须留在原位。
+        # 缩小实际挡在前面的窗口。告诉用户点哪里的小窗口必须留在原位。
         \$name = New-Object Text.StringBuilder 256
         [Win.Front]::GetClassName(\$front, \$name, \$name.Capacity) | Out-Null
         if (\$name.ToString() -notlike 'WindowsForms*') { [Win.Front]::ShowWindow(\$front, 6) | Out-Null }

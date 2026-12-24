@@ -140,8 +140,8 @@ cmp mine "$HOME"/.ssh/config.hive-bak-* && mode "$HOME/.ssh/config" 600 || fail 
 contains "$HIVE_HOME/ssh_config" 'Host hive-a'
 contains state/window '找到“hive-a”那一行，把鼠标移上去，点右边的“连接”'
 contains state/window closed
-contains out '“设置 → 远程主机”'
-contains out '点左上角的“返回应用”'
+contains out "‘设置 → 远程主机’"
+contains out "点左上角的‘返回应用’"
 [ "$(tail -1 out)" = '工蜂 a 接好了。' ] && [ ! -s err ] || fail "接好以后说得不对"
 Q=$(cat "$HIVE_HOME/practice-path")
 { IFS= read -r H; IFS= read -r E; IFS= read -r W; IFS= read -r card; } <"$Q/.hive-orca-a.txt"
@@ -268,8 +268,7 @@ contains "$root/SKILL.md" '工蜂上已有另一份 Codex'
 contains "$root/SKILL.md" 'name: hivelan-connect-worker-computers'
 contains "$root/SKILL.md" '只要求接入就到此为止，不派活'
 for state in starting ready start_unknown stopping stop_unknown; do
-    grep -F 'orca orchestration worker-list --environment local --include-remote --json' "$root/SKILL.md" |
-        grep -Fq '`'"$state"'`' || fail "移除工蜂时漏了状态 $state"
+    grep -Fq '`'"$state"'`' <<<"$(grep -F 'orca orchestration worker-list --environment local --include-remote --json' "$root/SKILL.md")" || fail "移除工蜂时漏了状态 $state"
 done
 contains "$root/SKILL.md" '--prompt "本人已要求一次只读练习。工蜂 a，练习目录「${W##*[\\/]}」'
 contains "$root/MAIN.md" '不把卡片名'

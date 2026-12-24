@@ -195,21 +195,25 @@ sed -E 's/^[A-Z0-9]+-[A-Z0-9]+$/（验证码）/' "$out/hint"
 on_bee "printf '%s-fake' $short | ~/.local/bin/codex login --with-api-key && pkill -f 'login --device-auth'" >/dev/null 2>&1 ||
     fail "工蜂的 Codex 不能用"
 wait "$login" || { tail -3 "$out/hint"; fail "登录"; }
-label=$(sed -n 's/^名称：//p' "$out/hint")
-address=$(sed -n 's/^电脑地址：//p' "$out/hint")
-key=$(sed -n 's/^钥匙文件位置：//p' "$out/hint")
-[ -n "$label" ] && [ -n "$address" ] && [ -f "$key" ] || fail "没拿到三项连接资料"
+tail -1 "$out/hint"
 
 # shellcheck source=tests/real/orca.sh
 source "$here/orca.sh"
 
-step "照说明书移除工蜂，Orca 里的那一行、那边 HiveLAN 的文件和主力电脑的钥匙都删掉"
-for handle in $(orca terminal list --environment "$E" --json | field '*[t["handle"] for t in r["terminals"]]'); do
-    orca terminal close --environment "$E" --terminal "$handle" --json >/dev/null || fail "关不掉工蜂上的终端"
-done
-orca environment stop --environment "$E" --yes --json >"$out/stop" && orca host rm --host "ssh:$H" --json >>"$out/stop" ||
-    { cat "$out/stop"; fail "Orca 没有退出那台电脑"; }
+step "只在主力电脑移除，再接回来"
+"$hive" remove a --force || fail "只在主力电脑移除"
+click 复制邀请 &
+"$hive" connect a >"$out/again" 2>&1 &
+again=$!
+# Orca 记得删过 hive-a，不会再列出来，这次用第二个名字。旧版手工加的那一行删了不影响
+if [ "$row" = 'hive-a' ]; then row='hive-a-2'; else row='hive-a'; fi
+for ((i=0; i<90; i++)); do ! grep -q "‘${row}’那一行" "$out/again" && kill -0 "$again" 2>/dev/null || break; sleep 2; done
+click_row a "$row"
+attached "$again" "$out/again" a "$row"
+
+step "移除工蜂，Orca 里的那一行、那边 HiveLAN 的文件和主力电脑的钥匙都删掉"
 "$hive" remove a || fail "移除"
+! grep -Fq "\"$H\"" <<<"$(orca host list --json)" || fail "Orca 里还留着那一行"
 if sudo ls -d "$bee_home/.hive" "$bee_home/.local/bin/codex" "$bee_home/.zprofile" 2>/dev/null; then fail "还留着 HiveLAN 的东西"; fi
 if sudo grep -q hive-queen "$bee_home/.ssh/authorized_keys"; then fail "登录名单里还有主力电脑"; fi
 printf '\n全部通过，共 %s 秒\n' "$SECONDS"

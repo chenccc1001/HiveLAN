@@ -13,6 +13,19 @@ open_orca() { open "$app" --args --remote-debugging-port=9222 '--remote-allow-or
 quit_orca() { pkill -U "$UID" -x Orca; while pgrep -U "$UID" -x Orca >/dev/null; do sleep 1; done; }
 codex_file() { find "$HOME/Library/Application Support/orca/agent-runtimes" -path '*/bin/codex' -type f 2>/dev/null | head -1; }
 
+# 等旁边那个小窗口出来，而且在 Orca 前面。从前往后数，菜单栏里的图标不算。
+beside() {
+    local i
+    for ((i=0; i<30; i++)); do
+        [ "$(osascript -l JavaScript -e 'ObjC.import("CoreGraphics")
+            ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(17, 0)))
+                .filter(item => item.kCGWindowLayer < 20).map(item => item.kCGWindowOwnerName)
+                .find(name => ["Orca", "osascript"].includes(name))')" != osascript ] || return 0
+        sleep 1
+    done
+    return 1
+}
+
 # 替用户点弹窗里的按钮。给了第二个参数，就先填进输入框。
 click() {
     local fill='' i
@@ -23,6 +36,6 @@ click() {
         sleep 1
     done
     echo "没等到弹窗里的「$1」：$(cat "$out/click.log")"
-    pkill -f 'display dialog'
+    pkill -x osascript
     return 1
 }

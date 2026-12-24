@@ -67,7 +67,7 @@ function trioQueen(items, users) {
     const [host, environment, folder] = record(name);
     const path = quote(folder);
     return [
-      `$h = (${orca} host list --json | ConvertFrom-Json).result.hosts | Where-Object { $_.kind -eq 'ssh' -and $_.id -eq '${host}' -and $_.name -eq '工蜂 ${name}' }`,
+      `$h = (${orca} host list --json | ConvertFrom-Json).result.hosts | Where-Object { $_.kind -eq 'ssh' -and $_.id -eq '${host}' }`,
       `$e = (${orca} environment list --json | ConvertFrom-Json).result.environments | Where-Object { $_.orcadDeployment.sshTargetId -eq '${host}' -and $_.id -eq '${environment}' }`,
       `$s = (${orca} status --environment '${environment}' --json | ConvertFrom-Json).result.runtime.reachable`,
       `$w = (${orca} repo list --environment '${environment}' --json | ConvertFrom-Json).result.repos | Where-Object path -eq ${path}`,

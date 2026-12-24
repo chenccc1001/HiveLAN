@@ -219,14 +219,9 @@ hive_launcher() {
 }
 
 remove_bee() {
-    local handle
     step "移除工蜂 $1"
-    for handle in $(orca terminal list --environment "$E" --json | field '*[t["handle"] for t in r["terminals"]]'); do
-        orca terminal close --environment "$E" --terminal "$handle" --json >/dev/null || fail "关不掉工蜂上的终端"
-    done
-    orca environment stop --environment "$E" --yes --json >"$out/stop" && orca host rm --host "ssh:$H" --json >>"$out/stop" ||
-        { [ "$PAIR" = trio ] || cat "$out/stop"; fail "Orca 没有退出那台电脑"; }
     "$hive" remove "$1" || fail "移除"
+    ! grep -Fq "\"$H\"" <<<"$(orca host list --json)" || fail "Orca 里还留着那一行"
 }
 
 if [ "$1" = queen-1 ]; then
@@ -322,14 +317,7 @@ else
     on_bee "\$HOME/.local/bin/codex login --with-api-key && pkill -f 'login --device-auth'" <<<"$short-fake"
 fi || fail "工蜂的 Codex 不能用"
 wait "$logging" || { tail -5 "$out/hint"; fail "登录"; }
-label=$(sed -n 's/^名称：//p' "$out/hint" | tr -d '\r')
-address=$(sed -n 's/^电脑地址：//p' "$out/hint" | tr -d '\r')
-key=$(sed -n 's/^钥匙文件位置：//p' "$out/hint" | tr -d '\r')
-[ -n "$label" ] && [ -n "$address" ] && [ -f "$key" ] || fail "没拿到三项连接资料"
 hive_launcher
-MANUAL=${MANUAL:-}
-# Windows 指挥 Mac 时不用电脑操控，跟着小窗口自己填
-[ "$PAIR" != wm ] || MANUAL=1
 source "$here/orca.sh" prepared
 
 step "照入门指引把一个文件夹送过去，再取回来"

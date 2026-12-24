@@ -284,6 +284,7 @@ _enroll_write_conf() {
 _enroll_base() {
     local home
     home=$(hive_home)
+    # shellcheck disable=SC2088 # ssh 和 Orca 会自己展开
     if [ "$home" = "$HOME/.hive" ]; then echo '~/.hive'; else printf '%s\n' "$home"; fi
 }
 
@@ -701,11 +702,11 @@ cmd_remove() {
     worker_conf "$name"
     home=$(hive_home)
     if [ "$force" = yes ]; then
-        _orca_drop "$name" forget || warn "Orca 里的“$(_orca_alias "$name")”没能删掉，请在“设置 → 远程主机”里点那一行右边的“…”删掉它。"
+        _orca_drop "$name" forget || warn "Orca 里的‘$(_orca_alias "$name")’没能删掉，请在‘设置 → 远程主机’里点那一行右边的‘…’删掉它。"
         warn "只删主力电脑上的记录。工蜂 $name 可能仍允许主力电脑连接，请在 Tailscale 里删掉那台设备。"
     else
         # 顺序不能换。清理完就连不上那台电脑了，Orca 也就退不出来
-        hive_ssh "$name" true && { _orca_drop "$name" || die "Orca 没能从工蜂 $name 退出。请看看主力电脑上的 Orca 开着没有，再告诉我“重试”。"; } &&
+        hive_ssh "$name" true && { _orca_drop "$name" || die "Orca 没能从工蜂 $name 退出。请看看主力电脑上的 Orca 开着没有，再告诉我‘重试’。"; } &&
             _enroll_keys "$name" remove ||
             die "工蜂 $name" '离线或清理失败。本机记录已保留，如需只删本机记录，请告诉我“只在主力电脑移除' "$name"'”。'
     fi
