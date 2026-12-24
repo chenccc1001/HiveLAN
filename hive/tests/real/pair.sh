@@ -44,6 +44,17 @@ busy() {
     [ -z "$status" ] || grep -qvx completed <<<"$status"
 }
 
+# 断网时记下当时的情况，好分清是 GitHub 的电脑掉线还是产品的错。只问公开网站，不印临时网址。
+network_report() {
+    local site pids=()
+    echo "--- 当时的网络"
+    for site in https://github.com https://cdn.jsdelivr.net https://1.1.1.1 https://pkgs.tailscale.com; do
+        curl -qsS -o /dev/null -m 8 -w "$site %{http_code}，查到地址 %{time_namelookup} 秒，连上 %{time_connect} 秒，共 %{time_total} 秒\n" "$site" 2>&1 & pids+=($!)
+    done
+    wait "${pids[@]}"
+    [ -n "${WINDIR:-}" ] || { scutil --dns | sed -n '1,/^DNS configuration (for/p' | grep -E 'resolver|nameserver|domain|reach' | head -24; netstat -rn -f inet | head -14; ls /etc/resolver 2>/dev/null; }
+}
+
 if [ "$1" = trio-key ]; then
     trio_seal key "$out/private.pem" "$out/public.pem" || fail "生成临时接收公钥"
     exit
@@ -291,7 +302,7 @@ fi
     done
     [ "$i" -lt 120 ] || fail "测试环境：GitHub 没有及时分到另一台电脑"
     step "接入"
-    hive add a || { sort "$HOME/.hive/connection.log" | uniq -c | tail -20; fail "接入"; }
+    hive add a || { network_report; sort "$HOME/.hive/connection.log" | uniq -c | tail -20; fail "接入"; }
 ) &
 adding=$!
 source "$here/orca.sh" prepare
@@ -310,7 +321,7 @@ hive login a >"$out/hint" 2>&1 &
 logging=$!
 click 打开登录网页
 for ((i=0; i<60; i++)); do ! grep -q 登录网页已经打开 "$out/hint" && kill -0 "$logging" 2>/dev/null || break; sleep 1; done
-cat "$out/hint"; sleep 8; shot 登录网页
+cat "$out/hint"; sleep 20; shot 登录网页
 # 本人登录完，浏览器会带着结果跳回本机的这个端口。编一个假的，工蜂上的 Codex 收到后应当说对不上
 [ "$(curl -qs --noproxy '*' --max-time 20 'http://127.0.0.1:1455/auth/callback?code=x&state=x')" = 'State mismatch' ] || fail "登录结果没转到工蜂"
 if [ "$worker" = w ]; then

@@ -137,6 +137,9 @@ done
 [ ! -e "$HOME/browser" ] || fail "打开了假网址"
 echo "通过：只打开 OpenAI 的登录页，通道不通就请本人到那台电脑上登录"
 
+# 前面走到一半的登录还在工蜂上等着，先让它停下
+rm "$WORKER/.hive/login/open"
+for ((i=0; i<50; i++)); do [ -e "$WORKER/.hive/login/output" ] || break; sleep 0.1; done
 touch "$WORKER/fail"
 mkdir -p "$WORKER/.hive/login/lock.d" && rm -f "$WORKER/.hive/login/lock.d/"* && touch "$WORKER/.hive/login/lock.d/99999999" || exit 1
 rm "$WORKER/starts"

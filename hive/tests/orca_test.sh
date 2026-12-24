@@ -112,12 +112,12 @@ esac
 for ((i=0; i<200; i++)); do [ ! -e "$until" ] || { echo closed >>window; echo; exit; }; /bin/sleep 0.05; done
 echo stuck >>window
 SH
-# 点了“连接”以后，Orca 先连上，过一会儿才在那边准备好
+# 点了“连接”以后，Orca 先连上，等这边看见了，才在那边准备好
 cat >bin/connected <<'SH'
 #!/bin/bash
 cd "$STATE" || exit 1
 printf ',{"kind":"ssh","name":"%s","id":"h1","connected":true,"connectionStatus":"connected"},{"kind":"environment","name":"hive-a","id":"e1"}' "${ROW:-hive-a}" >rows
-/bin/sleep 0.3
+for ((i=0; i<200; i++)); do ! ls "$HIVE_HOME"/attach.*/done >/dev/null 2>&1 || break; /bin/sleep 0.05; done
 printf ',{"id":"e1","orcadDeployment":{"sshTargetId":"h1"}},{"id":"e9","orcadDeployment":{"sshTargetId":"other"}}' >envs
 echo true >reach-e1
 SH

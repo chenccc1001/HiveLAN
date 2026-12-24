@@ -66,7 +66,11 @@ else
     sudo mv /usr/local/bin/tailscale /usr/local/bin/tailscale.real || fail "没装上 Tailscale"
     printf '#!/bin/bash\n[ "$1" = up ] || exec /usr/local/bin/tailscale.real "$@"\nexec /usr/local/bin/tailscale.real up --login-server=%s "${@:2}"\n' "$url" | sudo tee /usr/local/bin/tailscale >/dev/null
     sudo chmod 755 /usr/local/bin/tailscale
-    bash -c "$line" </dev/null || { tail -n 30 "$HOME"/.hive-join.*; /usr/local/bin/tailscale.real status; fail "没能加入"; }
+    paste() { bash -c "$line" </dev/null 2>&1 | tee "$out/join.log"; }
+    # GitHub 的 Mac 偶尔断网一两分钟。邀请没下载下来时照提示做：等网络好了，再粘贴一次
+    paste || { grep -q 邀请没下载好 "$out/join.log" && network_report &&
+        for ((i=0; i<30; i++)); do ! curl -qfsS -o /dev/null -m 8 https://github.com || break; sleep 5; done && paste; } ||
+        { network_report; tail -n 30 "$HOME"/.hive-join.*; /usr/local/bin/tailscale.real status; fail "没能加入"; }
     bee_home=$HOME
 fi
 role="$bee_home/.hive/role"
