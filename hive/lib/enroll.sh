@@ -144,29 +144,24 @@ cmd_invite() (
     now=$(date +%s) || die "读不到时间，请重试。"
     # 只把保存的邀请当作一行文字。再次复制不延长原来的一小时。
     # 加入失败后，一次性的钥匙可能已经用掉，--new 不看旧邀请，直接换一条。
-    # 更新过 HiveLAN，旧邀请里还是老脚本，也换一条。
+    # 更新后脚本变了，或旧邀请缺少双语提示，也换一条。
     [ "$system" = mac ] && sha=${HIVE_JOIN_SHA256:-} || sha=${HIVE_JOIN_PS1_SHA256:-}
     if [ "$fresh" = no ] && [ -s "$cache" ]; then
         {
             IFS= read -r expires && [[ $expires =~ ^[1-9][0-9]{9}$ ]] &&
-                (( now < expires && expires <= now + 3600 )) && IFS= read -r line && [[ $line = *"$sha"* ]]
+                (( now < expires && expires <= now + 3600 )) && IFS= read -r line && [[ $line = *"$sha"* && $line = *'Getting ready.'* ]]
         } <"$cache" || line=''
     fi
     if [ -z "$line" ]; then
         line=$(_enroll_make_invite "$1" "$system") || exit 1
-        local tmp
-        tmp=$(mktemp "$home/secrets/invite.XXXXXXXX") || die "暂时存不下邀请，请重试。"
-        hive_on_exit rm -f "$tmp"
-        printf '%s\n%s\n' "$((now + 3600))" "$line" >"$tmp" && mv -f "$tmp" "$cache" ||
-            die "暂时存不下邀请，请重试。"
+        _enroll_write_invite "$cache" "$((now + 3600))"$'\n'"$line"$'\n' || die "暂时存不下邀请，请重试。"
     fi
     say '邀请从首次生成起一小时内有效，只能用一次，请勿转发。'
-    line=$(_enroll_invite_text "$line")
-    local title copy save file choice=''
+    local title copy save file folder choice=save rc=0
     copy=$(hive_text 复制邀请 'Copy invitation')
     save=$(hive_text 存成文件 'Save as a file')
-    text=$(hive_text '点“存成文件”，会打开一个文件夹，里面就是邀请。用 U 盘，或者你平时传文件的办法，把它拿到另一台电脑，打开，全选、复制。' \
-        'Click Save as a file. A folder opens with the invitation inside. Take that file to the other computer on a USB drive, or however you usually move files. Open it there, select everything, and copy it.')
+    text=$(hive_text '点“存成文件”，在打开的文件夹里找 Codex 告诉你的文件名。用 U 盘，或者你平时传文件的办法，把它拿到另一台电脑，打开，全选、复制。' \
+        'Click Save as a file. In the folder that opens, look for the filename Codex gives you. Take that file to the other computer on a USB drive, or however you usually move files. Open it there, select everything, and copy it.')
     if [ "$system" = windows ]; then
         text="$text"$'\n\n'$(hive_text '再点“开始”，搜 PowerShell，打开“Windows PowerShell”，按 Ctrl+V 粘贴，按回车。' \
             'Then click Start, search for PowerShell, and open Windows PowerShell. Press Ctrl+V to paste, then press Enter.')
@@ -178,42 +173,67 @@ cmd_invite() (
     # 只有两台 Mac 之间才可能互相粘贴
     if [ "$system" = windows ] || hive_on_windows; then
         say "邀请窗口只能选‘${save}’。"
-        say "$line"
-        hive_dialog "$title" "$save" "$text"
-        [ "$?" != 0 ] || choice=save
+        hive_dialog "$title" "$save" "$text" || rc=$?
     else
         say "邀请窗口可以选‘${save}’或‘${copy}’。"
-        say "$line"
         hive_dialog "$title" "$copy" "$(hive_text '两台 Mac 登录的是同一个 Apple 账户：先去另一台打开“终端”（按 ⌘ 空格搜），再回来点“复制邀请”，两分钟内过去按 ⌘V 粘贴，按回车。' \
-            'Both Macs use the same Apple Account: open Terminal on the other Mac first (press Command-Space to search). Then come back, click Copy invitation, and within two minutes press Command-V over there, then Return.')"$'\n\n'"$(hive_text '不是同一个账户，或者粘贴不出来：' 'Different accounts, or nothing pastes: ')$text" "$save"
-        case $? in 0) choice=copy ;; 3) choice=save ;; esac
+            'Both Macs use the same Apple Account: open Terminal on the other Mac first (press Command-Space to search). Then come back, click Copy invitation, and within two minutes press Command-V over there, then Return.')"$'\n\n'"$(hive_text '不是同一个账户，或者粘贴不出来：' 'Different accounts, or nothing pastes: ')$text" "$save" || rc=$?
+        [ "$rc" != 0 ] || choice=copy
     fi
-    if [ "$choice" = copy ] && hive_copy "$line"; then
+    if [ "$rc" = 1 ]; then
+        die '邀请还没发。想接着来，请说“继续”。'
+    elif [ "$rc" = 2 ]; then
+        say '弹窗没能打开。请把下面一整行单独发给本人。'
+    elif [ "$choice" = copy ]; then
+        hive_copy "$line" || die "没能复制邀请。请说‘继续’，再选‘${save}’。"
         say "邀请已复制。"
-        return 0
+    else
+        file=$(_enroll_save_invite "$1" "$line") || die '暂时存不下邀请，请检查磁盘空间，再说“继续”。'
+        folder=${file%/*}
+        if hive_open_folder "$folder"; then
+            say "邀请存成了文件‘${file##*/}’，就在打开的文件夹里。"
+        else
+            say "邀请存成了文件‘${file##*/}’。文件夹没能打开，请到个人文件夹里的‘${folder##*/}’找它。"
+        fi
     fi
-    file=$(_enroll_invite_file "$1")
-    if [ "$choice" = save ] && (umask 077; mkdir -p "${file%/*}" && printf %s "$line" >"$file") &&
-        hive_open_folder "${file%/*}"; then
-        say "邀请存成了文件‘${file##*/}’，就在打开的文件夹里。"
-        return 0
-    fi
-    say "邀请没有复制，也没有存成文件。请复制上面一整行。"
+    say "$line"
 )
 
-# 带去另一台电脑的邀请文件，单独放一个文件夹，打开就看得见。接好以后就删掉。
-_enroll_invite_file() { printf '%s/%s.txt\n' "$HOME" "$(hive_text "工蜂的邀请/工蜂 $1 的邀请" "Worker invitations/Invitation for worker computer $1")"; }
+# Bash 3.2 写到一半也可能报成功，改名前逐字节核对。mv -n 遇到同名文件会跳过，原文件还在就没存成。
+_enroll_write_invite() (
+    local tmp
+    tmp=$(mktemp "${1%/*}/.invite.XXXXXXXX") || exit 1
+    hive_on_exit rm -f "$tmp"
+    printf %s "$2" >"$tmp" && printf %s "$2" | cmp -s - "$tmp" &&
+        mv "${3:--f}" "$tmp" "$1" && [ ! -e "$tmp" ]
+)
 
-# 缓存的一次性邀请照旧保存，显示时只替换那两句提示。
-_enroll_invite_text() {
-    local line=$1 preparing='正在准备连接，请别关这个窗口……'
-    local failed='邀请没下载好。请检查这台电脑的网络，再粘贴一次邀请。' text
-    text=$(hive_text "$preparing" 'Getting ready to connect. Keep this window open.')
-    line=${line/"$preparing"/"$text"}
-    text=$(hive_text "$failed" 'The invitation did not download. Check the internet connection on this computer and paste the invitation again.')
-    # PowerShell 5.1 会把弯引号当成代码里的引号。
-    printf '%s\n' "${line/"$failed"/"$text"}"
+# 只认上次存下的路径和内容。本人改过的文件按自己的文件保留。
+_enroll_saved_invite() {
+    local file saved actual
+    [ -f "$1" ] && { IFS= read -r file && IFS= read -r saved; } <"$1" &&
+        [ -f "$file" ] && [ ! -L "$file" ] && actual=$(shasum -a 256 <"$file") &&
+        [ "$actual" = "$saved" ] && printf '%s\n' "$file"
 }
+
+_enroll_save_invite() (
+    umask 077
+    local record file base hash n=2 mode=-n
+    record="$(hive_home)/secrets/saved-$1.$(hive_text zh en)"
+    if file=$(_enroll_saved_invite "$record"); then
+        mode=-f
+    else
+        base="$HOME/$(hive_text "工蜂的邀请/工蜂 $1 的邀请" "Worker invitations/Invitation for worker computer $1")"
+        file="$base.txt"
+        while [ -e "$file" ] || [ -L "$file" ]; do
+            file="$base ($n).txt"
+            n=$((n + 1))
+        done
+    fi
+    mkdir -p "${file%/*}" && hash=$(printf %s "$2" | shasum -a 256) &&
+        _enroll_write_invite "$file" "$2" "$mode" &&
+        _enroll_write_invite "$record" "$file"$'\n'"$hash"$'\n' && printf '%s\n' "$file"
+)
 
 _enroll_make_invite() (
     local home token public response auth body raw repo cdn file=join.sh sha=${HIVE_JOIN_SHA256:-}
@@ -235,17 +255,20 @@ _enroll_make_invite() (
     _enroll_api "$token" tailnet/-/keys -X POST -H 'Content-Type: application/json' --data "$body" >"$response" ||
         _enroll_api_error "$?"
     auth=$(json_get "$response" key) && [ -n "$auth" ] || die "没能收到邀请，请检查主力电脑的授权。"
+    # 下载之前还不知道另一台电脑的语言。PowerShell 5.1 也会把弯引号当成代码里的引号。
+    local preparing='正在准备连接，请别关窗口。Getting ready. Keep this window open.'
+    local failed='邀请没下载好。检查网络，再粘贴一次。Download failed. Check your connection and paste again.'
     if [ "$2" = windows ]; then
         # 在 PowerShell 5.1 和 7 里都能直接粘贴。下得完整不完整都只看摘要。
         # 实测按 Ctrl+V 时，后面偶尔会多出“6;47;22;0;8;1_”，接好了还报一片红字。末尾的 # 让它不起作用。
-        printf "& { '正在准备连接，请别关这个窗口……'; \$f=\"\$env:TEMP\\hive-join.ps1\"; foreach (\$u in '%s','%s','%s') { curl.exe -qfsL --ssl-no-revoke --connect-timeout 10 --max-time 20 -o \$f \$u; if ((Get-FileHash \$f -Algorithm SHA256 -ea 0).Hash -eq '%s') { powershell.exe -NoProfile -ExecutionPolicy Bypass -File \$f -Name '%s' -QueenKey '%s' -AuthKey '%s'; [IO.File]::Delete(\$f); return } }; '邀请没下载好。请检查这台电脑的网络，再粘贴一次邀请。' } #\n" \
+        printf "& { '$preparing'; \$f=\"\$env:TEMP\\hive-join.ps1\"; foreach (\$u in '%s','%s','%s') { curl.exe -qfsL --ssl-no-revoke --connect-timeout 10 --max-time 20 -o \$f \$u; if ((Get-FileHash \$f -Algorithm SHA256 -ea 0).Hash -eq '%s') { powershell.exe -NoProfile -ExecutionPolicy Bypass -File \$f -Name '%s' -QueenKey '%s' -AuthKey '%s'; [IO.File]::Delete(\$f); return } }; '$failed' } #\n" \
             "$cdn" "https://gh-proxy.com/$raw/hive/$file" "$raw/hive/$file" "$sha" "$1" "$public" "$auth"
         return
     fi
-    printf '( echo "正在准备连接，请别关这个窗口……"; f=$(mktemp) || exit 1; trap %s EXIT; for u in %s %s %s; do if curl -qfsSL --proto "=https" --connect-timeout 10 --max-time 20 -o "$f" "$u" 2>/dev/null && h=$(shasum -a 256 <"$f") && [ "${h%%%% *}" = %s ]; then /bin/bash "$f" --name %s --queen-key %s --authkey %s --ts-version %s --release-base %s; exit $?; fi; done; echo "邀请没下载好。请检查这台电脑的网络，再粘贴一次邀请。" >&2; exit 1 )\n' \
-        "$(shell_quote 'rm -f "$f"')" "$(shell_quote "$cdn")" "$(shell_quote "https://gh-proxy.com/$raw/hive/join.sh")" \
+    printf '( echo "%s"; f=$(mktemp) || exit 1; trap %s EXIT; for u in %s %s %s; do if curl -qfsSL --proto "=https" --connect-timeout 10 --max-time 20 -o "$f" "$u" 2>/dev/null && h=$(shasum -a 256 <"$f") && [ "${h%%%% *}" = %s ]; then /bin/bash "$f" --name %s --queen-key %s --authkey %s --ts-version %s --release-base %s; exit $?; fi; done; echo "%s" >&2; exit 1 )\n' \
+        "$preparing" "$(shell_quote 'rm -f "$f"')" "$(shell_quote "$cdn")" "$(shell_quote "https://gh-proxy.com/$raw/hive/join.sh")" \
         "$(shell_quote "$raw/hive/join.sh")" "$HIVE_JOIN_SHA256" "$1" "$(shell_quote "$public")" \
-        "$(shell_quote "$auth")" "$(shell_quote "$HIVE_TS_VERSION")" "$(shell_quote "$HIVE_RELEASE_BASE")"
+        "$(shell_quote "$auth")" "$(shell_quote "$HIVE_TS_VERSION")" "$(shell_quote "$HIVE_RELEASE_BASE")" "$failed"
 )
 
 # 只查 Peer，不查 Self。设备名、地址来自网络，写入可执行配置前逐项校验。
@@ -714,6 +737,11 @@ _enroll_add() (
     [ "$ARCH" != aarch64 ] || ARCH=arm64
     case $ARCH in ''|*[!A-Za-z0-9_-]*) die "无法识别工蜂处理器。" ;; esac
     _enroll_write_conf "$tmp/conf" && mv -f "$tmp/conf" "$conf" || die "保存工蜂资料失败。"
+    local record
+    for record in "$home/secrets/saved-$name".{zh,en}; do
+        if invite=$(_enroll_saved_invite "$record"); then rm -f "$invite"; fi
+        rm -f "$record"
+    done
     rm -f "$home/secrets/invite-$name" "$home/secrets/invite-$name-windows"
     say "远程登录已打开，正在准备工蜂 ${name}。"
     _enroll_keys "$name" add || die "工蜂 $name" '还没准备好，请确认它没睡眠，然后说“重试”。'

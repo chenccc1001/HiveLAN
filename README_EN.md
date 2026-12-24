@@ -105,7 +105,7 @@ Codex then asks whether the other computer is a Mac or a Windows PC. If you're a
 When the invitation window opens:
 
 - **Both are Macs signed in to the same Apple Account (Apple ID):** first go to the other Mac, press <kbd>⌘</kbd> + <kbd>Space</kbd>, search for `Terminal` and open it. Then come back, click **Copy invitation**, and paste it over there within two minutes.
-- **Anything else:** click **Save as a file**. A folder opens with the invitation inside. Take that file to the other computer on a USB drive, or however you usually move files. Open it there, select everything, and copy it.
+- **Anything else:** click **Save as a file**. In the folder that opens, look for the full filename Codex gives you. Take that file to the other computer on a USB drive, or however you usually move files. Open it there, select everything, and copy it.
 
 The invitation works once, expires in an hour, and is only for your own computer. Keep it out of group chats and public places.
 
