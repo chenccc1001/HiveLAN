@@ -118,7 +118,7 @@ contains "$tmp/error" "先不登录了"
     rm "$HOME/dialogs"
     if cmd_login a >"$tmp/error" 2>&1; then fail "没有确认却登录"; fi
     contains "$tmp/error" "请点‘Open sign-in page’"
-    contains "$HOME/dialogs" 'Sign in to Codex on the worker computer'
+    contains "$HOME/dialogs" 'Sign in to Codex for the worker computer'
     contains "$HOME/dialogs" 'Open sign-in page'
     contains "$HOME/dialogs" Cancel
     no_han "$HOME/dialogs"

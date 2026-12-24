@@ -94,7 +94,7 @@ $env:HIVE_LANG = 'zh'
 
 function Verify-Join($Result, [string]$Label, [string[]]$Before) {
     Check ($Result.Code -eq 0) "$Label 返回 0"
-    Check ($Result.Lines.Count -ge 3 -and $Result.Lines[-3] -ceq '插着电时，这台电脑不会自己睡着，屏幕照样会关。' -and
+    Check ($Result.Lines.Count -ge 3 -and $Result.Lines[-3] -ceq '插着电（笔记本别合盖子），这台电脑就不会睡着，屏幕照样会关。' -and
         $Result.Lines[-2] -ceq '准备好了。回主力电脑看进度就行，这个窗口可以关了。' -and
         $Result.Lines[-1] -ceq 'HIVE-JOIN-OK name=a') "$Label 显示成功的最后两句及完成标记"
     Check (@(Join-TempDirs | Where-Object { $_ -notin $Before }).Count -eq 0) "$Label 清理系统临时工作目录"

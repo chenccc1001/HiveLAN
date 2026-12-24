@@ -85,7 +85,7 @@ depot_get() (
         part=${parts[index]}
         for ((try=1; try<=2; try++)); do
             progress "$1" "正在下载工蜂要用的 ${label}。"
-            curl -qfsSL --proto '=https' --http1.1 --connect-timeout 15 --speed-time 20 --speed-limit 8192 \
+            curl -qfsSL --ssl-no-revoke --proto '=https' --http1.1 --connect-timeout 15 --speed-time 20 --speed-limit 8192 \
                 -C - -D "$file.headers" -o "$part" "$url" 2>>"$(hive_home)/download.log" &
             pid=$!
             hive_on_exit _depot_cleanup "$file" "$pid"

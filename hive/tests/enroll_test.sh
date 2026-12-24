@@ -176,7 +176,7 @@ mode "$token" 600
 for dialog in cancel blocked; do
     if DIALOG=$dialog hive token </dev/null >"$tmp/log" 2>&1; then fail "弹窗失败后仍继续"; fi
     case $dialog in
-        cancel) contains "$tmp/log" '已停止' ;;
+        cancel) contains "$tmp/log" '还没收到钥匙' ;;
         blocked) contains "$tmp/log" '弹窗没能打开' ;;
     esac
     absent "$tmp/log" '(-'

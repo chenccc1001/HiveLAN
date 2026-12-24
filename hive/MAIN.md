@@ -22,7 +22,7 @@
 派别的活时也这样办。本人说没动静，用 `orca orchestration worker-read --dispatch <派单编号> --source terminal --json` 看工蜂的屏幕，看最后几行。这里的工蜂都开在终端里，不加 `--source terminal` 看不到断网提示。除了要重新登录，哪种情况都不再派第二单。
 
 - 写着 Reconnecting 或 Connection failed，说“工蜂 a 的 Codex 连不上网。请看看那台电脑能不能上网。要是靠代理软件上网，请打开它的 TUN 模式，也叫虚拟网卡。网络好了它会自己接着做，等回报就行。”
-- 命令报错，说连不上（connect、timed out 之类），先运行 `~/.local/bin/hive status a`。它说主力电脑的 Tailscale 没连上，就请本人先打开 Tailscale 并连接。它说没有这台电脑，就请本人看看主力电脑的 Tailscale 是不是换过账号。都不是，就说“工蜂 a 那台电脑连不上了。请看看它是不是睡着了、断网了，或者重启后停在登录画面。好了告诉我。”常自己睡着，或问夜里耗不耗电，就照 HiveLAN 技能里“工蜂睡眠和耗电”一节说。
+- 命令报错，说连不上（connect、timed out 之类），先运行 `~/.local/bin/hive status a`。它说主力电脑的 Tailscale 没连上，就请本人先打开 Tailscale 并连接。它说没有这台电脑，就请本人看看主力电脑的 Tailscale 是不是换过账号。都不是，就说“工蜂 a 那台电脑连不上了。请看看它是不是睡着了、断网了，或者重启后停在登录画面。好了告诉我。”它常自己睡着，或者本人问开着耗不耗电，就照 `~/.agents/skills/hive/SKILL.md` 里“工蜂睡眠和耗电”那一段说。
 - 停在别的报错上，说明卡在哪里。额度用完了，就说几点恢复，请本人到时候回来说一声。解决后用 `orca orchestration send --to dispatch:<派单编号> --subject '继续' --body '请接着做原来的任务并回报。' --json` 叫它接着做。
 - 停在登录画面（sign-in），是工蜂的 Codex 掉了登录，那台电脑上没有地方可点。先用 `orca orchestration worker-stop --dispatch <派单编号> --json` 停掉这一单，再照 `~/.agents/skills/hive/SKILL.md` 里查登录的那几条运行 `~/.local/bin/hive login a`，请本人在主力电脑上登录。登录好了，把原来的任务重新派一次。
 - 还在做，就说它做到哪一步了，再等等。
@@ -47,7 +47,7 @@
 
 两端练习都用普通文件夹，不用 Git 项目。没装开发工具的 Mac 会弹出“命令行开发者工具”窗口，本人问起就请本人点“安装”，不用等它装完，不影响练习。两台真电脑的全流程尚未实测。
 
-`orca` 优先用本会话的 `"$ORCA_CLI_COMMAND"`，未设置才用 `command -v orca` 查找。用完整路径，每条命令带入已核实的值。Windows 用 `& "$env:ORCA_CLI_COMMAND"`、`Get-Content -Encoding UTF8`，`~/.hive` 是 `$env:USERPROFILE\.hive`，`open` 换成 `Start-Process`，不用 `&&`。用 `--spec-file $file` 传 UTF-8 原件。没有文件时用单引号 here-string 和 `[IO.File]::WriteAllText($file,$text)` 原样写临时文件，用完即删。先读 `orca skills get orchestration` 和 `orca skills get orchestration --reference placement-and-remote`。本人自己在这个文件夹里新开的聊天，先用 `orca chat rename --name 'main-蜂王' --json` 改好名字，和原来的一样。
+`orca` 优先用本会话的 `"$ORCA_CLI_COMMAND"`，未设置才用 `command -v orca` 查找。用完整路径，每条命令带入已核实的值。Windows 用 `& "$env:ORCA_CLI_COMMAND"`、`Get-Content -Encoding UTF8`，`~/.hive` 是 `$env:USERPROFILE\.hive`，`open` 换成 `Start-Process`，桌面的位置用 `[Environment]::GetFolderPath('Desktop')` 查（可能在 OneDrive 里），不用 `&&`。用 `--spec-file $file` 传 UTF-8 原件。没有文件时用单引号 here-string 和 `[IO.File]::WriteAllText($file,$text)` 原样写临时文件，用完即删。先读 `orca skills get orchestration` 和 `orca skills get orchestration --reference placement-and-remote`。本人自己在这个文件夹里新开的聊天，先用 `orca chat rename --name 'main-蜂王' --json` 改好名字，和原来的一样。
 
 1. 在蜂王当前目录把 `.hive-orca-a.txt` 当纯文本读。四行依次是 SSH 行编号 H、环境编号 E、工蜂练习目录 W 和示例卡名。每次派活前都重读，工蜂重新接回来以后这些会变。
 2. 查 `orca host list --json` 和 `orca environment list --json`。确认 H 是目标唯一的 SSH 行，`orcadDeployment.sshTargetId` 等于 H 的唯一托管环境正是 E。两份列表里的 `hive-a`（也可能叫 `hive-a-2` 或“工蜂 a”）是同一台电脑，不用问本人选哪个。`orca status --environment "$E" --json` 的 `result.runtime.reachable` 须为真，不是真就先别派，照“工蜂没动静时”第二条查原因，告诉本人。`orca repo list --environment "$E" --json` 里要有路径等于 W 的那一条。记录缺了，或者哪一项对不上，就先别派。`~/.local/bin/hive list` 里也没有这台，就是还没接过，问“还没有接过工蜂 a。要现在接吗？”有这台，就说“工蜂 a 的连接资料对不上，我先检查一下。”运行 `~/.local/bin/hive attach a` 补齐，它要本人点“连接”时会弹出小窗口。然后接着做本人刚才要的事，不用请本人再说一遍。

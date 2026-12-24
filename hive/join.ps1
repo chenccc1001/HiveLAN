@@ -119,12 +119,12 @@ function Join-Network([string]$Device, [string]$Work) {
     }
     if ($state.BackendState -in 'Running', 'Stopped' -and $state.Self.HostName -cne $Device) {
         if ($state.Self.HostName -cmatch '\Ahive-(.+)--[0-9a-f]+\z' -and $Matches[1] -cne $Name) {
-            Stop-Hive "这台电脑已经用另一个名字（hive-$($Matches[1])）加入了。请回主力电脑，把这句话告诉 Codex。" "This computer already joined as hive-$($Matches[1]). Go back to your main computer and show this message to Codex."
+            Stop-Hive "这台电脑已经用另一个名字（hive-$($Matches[1])）加入了。请回主力电脑，把这句话告诉 Codex。" "This computer already joined as hive-$($Matches[1]). Send a photo of this message to Codex on your main computer."
         }
         Stop-Hive '这台电脑的 Tailscale 已经登录了别的名字或账号。请点屏幕右下角的“^”，点 Tailscale 图标（九个小圆点），再点账号那一行，选 Log out 退出登录。然后再粘贴一次邀请。' 'Tailscale is signed in under a different name or account. Click the up arrow at the bottom right, then click the Tailscale icon with nine dots. Click the account, choose Log out, and paste the invitation again.'
     }
     # 钥匙不对会马上报错。等满时间的是连不上 Tailscale，换邀请没有用
-    if ($state.BackendState -ne 'Running' -and "$said" -like '*timeout waiting*') { Stop-Hive '这台电脑连不上 Tailscale。请检查它的网络，靠代理软件上网的话，打开它的「TUN」模式，再把刚才的邀请粘贴一次。' 'This computer could not reach Tailscale. Check its internet connection. If you use a proxy app, turn on its TUN mode, then paste the invitation again.' }
+    if ($state.BackendState -ne 'Running' -and "$said" -like '*timeout waiting*') { Stop-Hive '这台电脑连不上 Tailscale。请检查它的网络，靠代理软件上网的话，打开它的「TUN」模式（也叫虚拟网卡），再把刚才的邀请粘贴一次。' 'This computer could not reach Tailscale. Check its internet connection. If you use a proxy app, turn on its TUN mode, then paste the invitation again.' }
     if ($state.BackendState -notin 'Running', 'NeedsLogin') { Stop-Hive '等了很久还没连上网络。请检查这台电脑的网络，再粘贴一次邀请。' 'The connection took too long. Check the internet connection on this computer and paste the invitation again.' }
     if ($state.BackendState -ne 'Running') { Stop-Hive ((Hive-Text '这台电脑还没加入。请回主力电脑，对 Codex 说“加入失败”，它会换一条邀请给你。' 'Couldn''t join. Go back to your main computer and tell Codex you couldn''t join. It will give you a new invitation.') + $(if ($said) { (Hive-Text "`n（Tailscale：$said）" "`n(Tailscale: $said)") })) }
 }
@@ -173,7 +173,7 @@ function Enable-Ssh {
     Write-Host (Hive-Text '正在打开远程登录……' 'Turning on remote login…')
     $shell = (Get-ItemProperty HKLM:\SOFTWARE\OpenSSH -Name DefaultShell -ErrorAction SilentlyContinue).DefaultShell
     if ($shell -and $shell -notlike '*\cmd.exe') {
-        Stop-Hive '这台电脑的远程登录改过设置，默认打开的不是 cmd。为免改坏，请先回主力电脑，把这句话告诉 Codex。' 'This computer uses custom remote login settings. Go back to your main computer and show this message to Codex.'
+        Stop-Hive '这台电脑的远程登录改过设置，默认打开的不是 cmd。为免改坏，请先回主力电脑，把这句话告诉 Codex。' 'This computer uses custom remote login settings. Send a photo of this message to Codex on your main computer.'
     }
     # 有些精简过的 Windows 停用了防火墙，没有规则可加，也不用加
     if ((Get-Service MpsSvc).Status -eq 'Running' -and !(Get-NetFirewallRule -Name HiveLAN-SSH -ErrorAction SilentlyContinue)) {
@@ -235,9 +235,14 @@ function Get-Device {
 function Test-Computer {
     if ($Name -cnotmatch '\A[a-z0-9][a-z0-9-]{0,15}\z' -or $QueenKey -cnotmatch '\Assh-ed25519 [A-Za-z0-9+/]{68} hive-queen\z' -or
         $AuthKey -cnotmatch '\A[a-z]+key-[A-Za-z0-9_-]+\z') {
-        Stop-Hive '邀请不完整，请回主力电脑重新复制整条邀请。' 'The invitation is incomplete. Copy the whole invitation again from your main computer.'
+        Stop-Hive '邀请不完整，请重新复制整条，再粘贴一次。' 'The invitation is incomplete. Copy the whole invitation again, then paste it here.'
     }
     if ($env:OS -ne 'Windows_NT') { Stop-Hive '这条邀请是给 Windows 的。请回主力电脑，告诉 Codex 另一台是 Mac。' 'This invitation is for Windows. Go back to your main computer and tell Codex the other computer is a Mac.' }
+    # “开始”里还有一个带“(x86)”的 PowerShell，用它会找错系统文件夹
+    if (![Environment]::Is64BitProcess) {
+        if ([Environment]::Is64BitOperatingSystem) { Stop-Hive '打开的是名字里带“(x86)”的 PowerShell。请关掉它，从“开始”里打开不带“(x86)”的“Windows PowerShell”，再粘贴一次邀请。' 'This is the PowerShell with (x86) in its name. Close it, open Windows PowerShell without (x86) from Start, then paste the invitation again.' }
+        Stop-Hive '这台电脑的 Windows 是 32 位的，接不进来。请换一台电脑。' 'This computer has 32-bit Windows, which can''t join. Use a different computer.'
+    }
     if ([Environment]::OSVersion.Version.Build -lt 17763) { Stop-Hive '这台电脑的 Windows 太旧了。请先在“设置 → Windows 更新”里更新，再粘贴一次邀请。' 'This version of Windows is too old. Update it in Settings → Windows Update, then paste the invitation again.' }
     if (Test-Path -LiteralPath "$env:USERPROFILE\.hive\config") { Stop-Hive '这是主力电脑，请到另一台电脑上粘贴邀请。' 'This is the main computer. Paste the invitation on the other computer.' }
     if ([Text.Encoding]::UTF8.GetByteCount($Login) -gt 20) { Stop-Hive '这台电脑的账号名太长，请换用名字较短的账号。英文最多 20 个字母，中文最多 6 个字。' 'The account name is too long. Switch to an account with a shorter name: up to 20 English letters or 6 Chinese characters.' }
@@ -273,7 +278,7 @@ try {
         $list = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-Elevated', '-Name', $Name, '-QueenKey', $QueenKey, '-AuthKey', $AuthKey,
             '-Login', $Login, '-ProfileDir', $ProfileDir, '-ReportFile', $report)
         try { $process = Start-Process "$PSHOME\powershell.exe" -Verb RunAs -PassThru -Wait -ArgumentList (($list | ForEach-Object { "`"$_`"" }) -join ' ') }
-        catch { Stop-Hive '没有得到允许，什么都没装。请再粘贴一次邀请，弹窗出来时点“是”。' 'Windows did not get permission to install. Paste the invitation again and click Yes when asked.' }
+        catch { Stop-Hive '没有得到允许，什么都没装。请再粘贴一次邀请，弹窗出来时点“是”。' 'Nothing was installed. Paste the invitation again and click Yes when Windows asks.' }
         if ($process.ExitCode -ne 0) {
             $text = [IO.File]::ReadAllText($report)
             Stop-Hive $(if ($text) { $text } else { (Hive-Text "安装窗口被关掉了。请再粘贴一次邀请，等它自己关。" "The installation window closed early. Paste the invitation again and wait for the window to close on its own.") })
@@ -281,7 +286,7 @@ try {
     }
     # 工蜂多半没人看着，睡着了就派不了活。没设成也照样算加入
     & "$system\cmd.exe" /c 'powercfg /change hibernate-timeout-ac 0 >nul 2>&1 & powercfg /change standby-timeout-ac 0 >nul 2>&1'
-    if ($LASTEXITCODE -eq 0) { Write-Host (Hive-Text '插着电时，这台电脑不会自己睡着，屏幕照样会关。' "While plugged in, this computer won't go to sleep on its own. The screen still turns off.") }
+    if ($LASTEXITCODE -eq 0) { Write-Host (Hive-Text '插着电（笔记本别合盖子），这台电脑就不会睡着，屏幕照样会关。' "Keep it plugged in with the lid open, and this computer won't sleep. The screen still turns off.") }
     Write-Host (Hive-Text '准备好了。回主力电脑看进度就行，这个窗口可以关了。' 'Ready. Check the progress on your main computer. You can close this window.') -ForegroundColor Green
     if ([Console]::IsOutputRedirected) { Write-Output "HIVE-JOIN-OK name=$Name" }
 } catch {

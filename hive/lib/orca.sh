@@ -116,8 +116,8 @@ _orca_ask() {
     # shellcheck disable=SC2034 # hive_dialog 看到它们就把窗口放在旁边，不接键盘，到时自己关掉
     local beside=yes until="$2/done"
     # shellcheck disable=SC2059 # 两种语言都是固定格式
-    printf -v text "$(hive_text '1. 点 Orca 左下角的齿轮，有菜单就再点“设置”。\n\n2. 点左边的“远程主机”。\n\n3. 往下找到“%s”那一行，把鼠标移上去，点右边的“连接”。\n\n没有这一行，就点它上面的“同步 ~/.ssh/config”。连上以后，这个小窗口会自己关掉。' \
-        '1. Click the gear at the bottom left of Orca. If a menu opens, choose Settings.\n\n2. Click Remote hosts on the left.\n\n3. Find %s and move your pointer over it. Click Connect on the right.\n\nIf the row is missing, click Sync ~/.ssh/config above the list. This window closes when the computer connects. Click Back to app to return to your chat.')" "$1"
+    printf -v text "$(hive_text '1. 点 Orca 左下角的齿轮，有菜单就再点“设置”。\n\n2. 点左边的“远程主机”。\n\n3. 往下找到“%s”那一行，把鼠标移上去，点右边的“连接”。\n\n没有这一行，就点它上面的“同步 ~/.ssh/config”。小窗口自己关掉后，点左上角的“返回应用”，回聊天看结果。' \
+        '1. Click the gear at the bottom left of Orca. If a menu opens, choose Settings.\n\n2. Click Remote hosts on the left.\n\n3. Find %s and move your pointer over it. Click Connect on the right.\n\nIf the row is missing, click Sync ~/.ssh/config above the list. When this window closes, click Back to app and check your chat.')" "$1"
     hive_dialog "$(hive_text '最后一步：在 Orca 里点“连接”' 'Last step: Click Connect in Orca')" \
         "$(hive_text "还是没有 $1" "Still missing $1")" "${3:+$3$'\n\n'}$text"
     echo "$?" >"$2/answer"
@@ -164,8 +164,8 @@ cmd_attach() (
                    if [ -n "$H" ]; then
                        note=$(hive_text '“'"$label"'”已经在“远程主机”那一页里了，再往下找找。' "$label is already on the Remote hosts page. Scroll down to find it.")
                    else
-                       note=$(hive_text '以前自己把这台电脑加进过 Orca 的话，它不会再加一行。请先点那一行右边的“…”删掉它。' \
-                           "If you added this computer to Orca yourself before, Orca won't list it again. Click … on that row and delete it first.")
+                       note=$(hive_text '以前自己把这台电脑加进过 Orca 的话，它不会再加一行。请先点那一行右边的“…”，选“移除…”。' \
+                           "If you added this computer to Orca yourself before, Orca won't list it again. Click the … button on that row and choose Remove… first.")
                        _orca_retire "$name" && _enroll_ssh_config "$home/ssh_config" || die "换名字没有成功，请重试。"
                    fi ;;
                 1) die '还没接到 Orca。想接着接，请告诉我“继续”。' ;;

@@ -56,7 +56,7 @@ https://github.com/user-attachments/assets/7329d40d-ef99-45eb-9590-93d2e2ba5b53
 ## 开始
 
 > [!NOTE]
-> 内测中：从安装到第一次派活，已在 GitHub 的临时 Mac 和 Windows 上自动走通，两种电脑混着接也试过，其中 AI 和 Tailscale 账号是模拟的。家里的真电脑上，全流程尚未实测。
+> 内测中：从安装到第一次派活，已在 GitHub 的临时 Mac 和 Windows 上自动走通，两种电脑混着接也试过，其中 AI 和 Tailscale 账号是模拟的。家里的真电脑上，全流程尚未实测。电脑是英文界面的话，窗口和按钮也是英文，叫什么看[英文版](README_EN.md#start)。
 
 <p align="center">
   <picture>
@@ -98,14 +98,14 @@ https://github.com/user-attachments/assets/7329d40d-ef99-45eb-9590-93d2e2ba5b53
 帮我安装 HiveLAN，接入一台电脑，再带我练习一次：https://github.com/chenccc1001/HiveLAN
 ```
 
-第一次会先要一把「管理钥匙」。打开 [Tailscale 钥匙页](https://login.tailscale.com/admin/settings/keys)，找到「API access tokens」，点「Generate access token」，其他选项保持默认。复制生成的钥匙，到主力电脑的弹窗里点一下框，再粘贴，别发到聊天里。
+第一次会先要一把「管理钥匙」。打开 [Tailscale 钥匙页](https://login.tailscale.com/admin/settings/keys)，找到「API access tokens」，点「Generate access token」，其他选项保持默认。复制生成的钥匙，到主力电脑的弹窗里点一下框，粘贴后点「好」（Windows 上是「确定」），别发到聊天里。
 
 接着它会问另一台是 Mac 还是 Windows，照实回答。中途要是请你批准，点允许就行。
 
 弹出邀请窗口后，看你是哪一种：
 
 - **两台都是 Mac，又登录同一个 Apple 账户（Apple ID）：** 先去另一台，按 <kbd>⌘</kbd> + <kbd>空格</kbd> 搜「终端」并打开。再回来点「复制邀请」，两分钟内过去粘贴。
-- **其他情况：** 点「存成文件」，会打开一个文件夹，里面的「工蜂 a 的邀请」就是。用 U 盘，或者你平时传文件的办法，把它拿到另一台电脑，打开，全选、复制。
+- **其他情况：** 点「存成文件」，会打开一个文件夹，里面的「工蜂 a 的邀请」就是。用 U 盘，或者你平时传文件的办法，把它拿到另一台电脑，打开，按 <kbd>Ctrl</kbd> + <kbd>A</kbd>、<kbd>Ctrl</kbd> + <kbd>C</kbd>（Mac 是 <kbd>⌘</kbd> + <kbd>A</kbd>、<kbd>⌘</kbd> + <kbd>C</kbd>）复制整条。
 
 邀请一小时内有效、只能用一次，只给你自己的另一台电脑用，别发到群里或公开的地方。
 
@@ -117,7 +117,7 @@ https://github.com/user-attachments/assets/7329d40d-ef99-45eb-9590-93d2e2ba5b53
 
 **另一台是 Windows：** 点「开始」，搜 `PowerShell`，打开「Windows PowerShell」。按 <kbd>Ctrl</kbd> + <kbd>V</kbd> 粘贴邀请（会占好几行，正常），再按 <kbd>回车</kbd>。问「你要允许此应用对你的设备进行更改吗？」时点「是」，别直接按回车，默认是「否」。会多开一个窗口，下载约 250 MB，网慢时要十几分钟，两个都别关。
 
-**显示「准备好了」就对了，回主力电脑看进度。**
+**显示「准备好了」（英文是 Ready）就对了，回主力电脑看进度。**
 
 <details>
 <summary>粘贴不出来</summary>
@@ -142,7 +142,7 @@ https://github.com/user-attachments/assets/7329d40d-ef99-45eb-9590-93d2e2ba5b53
 另一台还没登录 Codex 时才会出现。
 
 1. 点「打开登录网页」，在网页里登录你自己的 ChatGPT 账号，照提示确认。
-2. 网页写着「Signed in to Codex」（已登录 Codex），就可以关掉它。Codex 会接着往下做。
+2. 网页写着「Signed in to Codex」（已登录 Codex），就可以关掉它。Codex 会接着往下做。关早了，就对 Codex 说「继续登录」。
 
 </details>
 

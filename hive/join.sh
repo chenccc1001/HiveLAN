@@ -63,8 +63,8 @@ parse_args() {
     local key_re='^ssh-ed25519 [A-Za-z0-9+/]{68} hive-queen$'
     local auth_re='^[a-z]+key-[A-Za-z0-9_-]+$'
     local url_re='^https://[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]+)?(/[a-zA-Z0-9._~%+/-]*)?$'
-    local incomplete="邀请不完整，请回主力电脑重新复制整条邀请。"
-    local incomplete_en="The invitation is incomplete. Copy the whole invitation again from your main computer."
+    local incomplete="邀请不完整，请重新复制整条，再粘贴一次。"
+    local incomplete_en="The invitation is incomplete. Copy the whole invitation again, then paste it here."
     local seen=' '
     name='' queen_key='' authkey='' version='' base=''
     while (( $# )); do
@@ -109,10 +109,10 @@ preflight() {
     [[ ! -e $home/.hive/config && ! -e $home/.hive/keys/queen_ed25519 ]] ||
         die "这是主力电脑，请到另一台电脑上粘贴邀请。" "This is the main computer. Paste the invitation on the other computer."
     [[ ! -e $root/Applications/Tailscale.app && ! -e $home/Applications/Tailscale.app ]] ||
-        die "这台电脑已装了 Tailscale，不能同时使用两种连接程序。请先回主力电脑，把这句话告诉 Codex。" "Tailscale is already installed on this computer. Go back to your main computer and show this message to Codex."
+        die "这台电脑已装了 Tailscale，不能同时使用两种连接程序。请先回主力电脑，把这句话告诉 Codex。" "Tailscale is already installed on this computer. Send a photo of this message to Codex on your main computer."
     # Homebrew 装的 Tailscale，在 Intel 和 Apple 芯片上放在不同的地方。
     [[ ! -L $cli && ! -L ${cli}d && ! -e $root/opt/homebrew/bin/tailscale ]] ||
-        die "这台电脑已有其他连接程序。为免覆盖，请先回主力电脑，把这句话告诉 Codex。" "This computer already has connection software. Go back to your main computer and show this message to Codex."
+        die "这台电脑已有其他连接程序。为免覆盖，请先回主力电脑，把这句话告诉 Codex。" "This computer already has connection software. Send a photo of this message to Codex on your main computer."
 }
 
 stop_timer() {
@@ -196,7 +196,7 @@ install_tailscale() {
     stop_timer "$reporter"
     reporter=''
     tar -xzf "$work/$archive" -C "$work" && [[ -f $work/tailscale && -f $work/tailscaled ]] ||
-        die "下载的连接程序打不开。请回主力电脑，把这句话告诉 Codex。" "The downloaded connection software could not open. Go back to your main computer and show this message to Codex."
+        die "下载的连接程序打不开。请回主力电脑，把这句话告诉 Codex。" "The downloaded connection software could not open. Send a photo of this message to Codex on your main computer."
     if ! admin mkdir -p "$root/usr/local/bin" ||
         ! admin install -m 755 "$work/tailscale" "$cli" ||
         ! admin "$work/tailscaled" install-system-daemon; then
@@ -206,7 +206,7 @@ install_tailscale() {
 
 same_name() {
     [[ $1 == "$hostname" ]] ||
-        die "这台电脑已经用另一个名字（${1%--*}）加入了，请回主力电脑，把这句话告诉 Codex。" "This computer already joined as ${1%--*}. Go back to your main computer and show this message to Codex."
+        die "这台电脑已经用另一个名字（${1%--*}）加入了，请回主力电脑，把这句话告诉 Codex。" "This computer already joined as ${1%--*}. Send a photo of this message to Codex on your main computer."
 }
 
 # 只查本机，不把其他设备的名字认成本机，也不打印登录链接。
@@ -256,7 +256,7 @@ join_network() {
             # 钥匙不对会马上报错。等满时间的是连不上 Tailscale，换邀请没有用。
             await_network 30
             [[ $network == joined ]] ||
-                die "这台电脑连不上 Tailscale。请检查它的网络，靠代理软件上网的话，打开它的「TUN」模式，再把刚才的邀请粘贴一次。" "This computer could not reach Tailscale. Check its internet connection. If you use a proxy app, turn on its TUN mode, then paste the invitation again."
+                die "这台电脑连不上 Tailscale。请检查它的网络，靠代理软件上网的话，打开它的「TUN」模式（也叫虚拟网卡），再把刚才的邀请粘贴一次。" "This computer could not reach Tailscale. Check its internet connection. If you use a proxy app, turn on its TUN mode, then paste the invitation again."
         else
             # 刚贴过作废的邀请时，那次的报错会混进来，这次刚开始就被说成失败，后台其实还在接着加入。多看几秒。
             for ((i=0; i<10; i++)); do
@@ -294,13 +294,13 @@ enable_remote() {
 
 authorize() {
     local save_error="没能保存远程登录设置。请回主力电脑，把这句话告诉 Codex。"
-    local save_error_en="The remote login settings could not be saved. Go back to your main computer and show this message to Codex."
+    local save_error_en="The remote login settings could not be saved. Send a photo of this message to Codex on your main computer."
     local dir="$home/.ssh" file="$home/.ssh/authorized_keys" backup
     umask 077
-    [[ ! -L $dir && ! -L $file ]] || die "原有的登录设置有异常。为免改错，请先回主力电脑，把这句话告诉 Codex。" "There is a problem with the existing remote login settings. Go back to your main computer and show this message to Codex."
+    [[ ! -L $dir && ! -L $file ]] || die "原有的登录设置有异常。为免改错，请先回主力电脑，把这句话告诉 Codex。" "There is a problem with the existing remote login settings. Send a photo of this message to Codex on your main computer."
     mkdir -p "$dir" && chmod 700 "$dir" || die "$save_error" "$save_error_en"
     if [[ -e $file ]]; then
-        [[ -f $file && -O $file ]] || die "原有的登录设置有异常。为免改错，请先回主力电脑，把这句话告诉 Codex。" "There is a problem with the existing remote login settings. Go back to your main computer and show this message to Codex."
+        [[ -f $file && -O $file ]] || die "原有的登录设置有异常。为免改错，请先回主力电脑，把这句话告诉 Codex。" "There is a problem with the existing remote login settings. Send a photo of this message to Codex on your main computer."
         chmod 600 "$file" || die "$save_error" "$save_error_en"
         grep -Fxq "$queen_key" "$file" && return 0
         [ "$?" = 1 ] || die "$save_error" "$save_error_en"
@@ -361,7 +361,7 @@ main() {
     authorize
     # 工蜂多半没人看着，睡着了就派不了活。没设成也照样算加入。
     if admin pmset -c sleep 0 >/dev/null; then
-        say "插着电时，这台 Mac 不会自己睡着，屏幕照样会关。" "While plugged in, this Mac won't go to sleep on its own. The screen still turns off."
+        say "插着电（笔记本别合盖子），这台 Mac 就不会睡着，屏幕照样会关。" "Keep it plugged in with the lid open, and this Mac won't sleep. The screen still turns off."
     fi
     say "准备好了。回主力电脑看进度就行，这个窗口可以关了。" "Ready. Check the progress on your main computer. You can close this window."
     # 供自动验收读取，终端里只显示上面的中文提示。

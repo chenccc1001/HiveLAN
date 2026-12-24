@@ -17,7 +17,7 @@ This is the longer version of the three steps under [Start](../README_EN.md#star
 
 Codex on your main computer is the **queen**: it hands out tasks and checks the results. Codex on the other computer is a **worker**: it does the job and reports back. Both computers can be Macs, both can be Windows PCs, or you can use one of each. Only connect computers you control and trust. [What changes on the other computer](#what-changes-on-the-other-computer) explains why.
 
-HiveLAN's windows and terminal messages follow each computer's display language. This guide quotes the English ones.
+HiveLAN's windows and terminal messages use the display language of the computer they appear on. This guide quotes the English ones.
 
 **On this page:** [Send a message on your main computer](#send-a-message-on-your-main-computer) · [Paste one line on the other computer](#paste-one-line-on-the-other-computer) · [Watch the first task start](#watch-the-first-task-start) · [What changes on the other computer](#what-changes-on-the-other-computer) · [Update, switch computers or uninstall](#update-switch-computers-or-uninstall)
 
@@ -32,7 +32,7 @@ HiveLAN's windows and terminal messages follow each computer's display language.
    On the other computer, sign in with the account you normally install apps with (an administrator), and make sure chatgpt.com opens in the browser. If it's a Mac, that account needs a login password, because you'll be asked for it. Never set one? Go to System Settings → Users & Groups, click the ⓘ next to the account, then use **Change…** to set one.
 
    If the other computer goes online through a proxy app, turn on the app's TUN mode (also called enhanced mode). With only the system proxy on, web pages open but the worker's Codex can't connect.
-2. Install Tailscale on your main computer only ([Mac](https://tailscale.com/download/mac) · [Windows](https://tailscale.com/download/windows)). Sign in with an Apple, Microsoft or Google account and connect. You can't sign up with just an email address. If your Mac asks to allow an extension or a VPN, allow both. On Windows, a welcome window opens after the installation: click **Get Started**, then sign in. Don't install Tailscale on the other computer. That happens by itself when you connect it.
+2. Install Tailscale on your main computer only ([Mac](https://tailscale.com/download/mac) · [Windows](https://tailscale.com/download/windows)). Sign in with an Apple, Microsoft or Google account and connect. You can't sign up with just an email address. If your Mac says Tailscale wants to use a network extension, click **Open System Settings** and allow it there. If it asks about a VPN, click **Allow**. On Windows, a welcome window opens after the installation: click **Get Started**, then sign in. Don't install Tailscale on the other computer. That happens by itself when you connect it.
 3. Install Orca on your main computer.
    - **Mac:** download it for [Apple silicon](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg) or [Intel](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg). Apple menu → About This Mac shows which chip you have. Open the download, drag Orca to Applications, then open it from there.
    - **Windows:** download the [installer](https://github.com/stablyai/orca/releases/latest/download/orca-windows-setup.exe) and double-click it. After a few minutes, Orca opens by itself. From then on, open it with the Orca icon on your desktop.
@@ -60,7 +60,7 @@ HiveLAN's windows and terminal messages follow each computer's display language.
 8. Codex then asks whether the other computer is a Mac or a Windows PC. Tell it which one.
 9. When the invitation window opens, see which of these fits you:
    - **Both are Macs signed in to the same Apple Account (Apple ID):** first go to the other Mac, press <kbd>⌘</kbd> + <kbd>Space</kbd>, search for `Terminal` and open it. Then come back, click **Copy invitation**, and paste it over there within two minutes.
-   - **Anything else:** click **Save as a file** and a folder opens. The file in it is called “Invitation for worker computer a”. Take it to the other computer on a USB drive, or however you usually move files. Open it there, select everything, and copy it.
+   - **Anything else:** click **Save as a file** and a folder opens. The file in it is called “Invitation for worker computer a”. Take it to the other computer on a USB drive, or however you usually move files. Open it there and copy the whole line: <kbd>Ctrl</kbd> + <kbd>A</kbd>, then <kbd>Ctrl</kbd> + <kbd>C</kbd> (on a Mac, <kbd>⌘</kbd> + <kbd>A</kbd>, then <kbd>⌘</kbd> + <kbd>C</kbd>).
 10. The invitation expires one hour after it's first created and works only once. It's for your own computer, so don't send it to anyone else.
 
 **You're on track when you see the invitation window.**
@@ -156,7 +156,7 @@ Most messages tell you what to do, so just follow them. These need a little more
 | A warning: “You are about to paste text that contains multiple lines. …” | Click **Paste anyway**, then press <kbd>Enter</kbd>. |
 | A lot of red text as soon as you paste | The invitation has extra line breaks in it, or you didn't copy all of it. Copy the whole invitation again, then paste it. |
 | `& was unexpected at this time.` | This is Command Prompt. Close it, open Windows PowerShell as in step 1, and paste again. |
-| “Windows did not get permission to install. …” | You clicked **No**. Paste the invitation again and click **Yes** when asked. |
+| “Nothing was installed. …” | You clicked **No**. Paste the invitation again and click **Yes** when Windows asks. |
 | “Couldn't join. …” | Go back to your main computer and tell Codex you couldn't join. It gives you a new invitation. Paste that one here. |
 | “Setup did not finish. …”, with more text below it | Do what it says and paste the same invitation once more. If this happens again, take a photo of the window and send it to Codex on your main computer. A new invitation won't help. |
 | “This computer could not reach Tailscale. …” | Check this computer's internet connection. If it uses a proxy app, turn on the app's TUN mode. Then paste the same invitation again. |
@@ -194,8 +194,8 @@ Codex only pauses after waiting a long time. It asks you to look at the other co
 ## Watch the first task start
 
 1. Go back to the same chat on your main computer. Codex waits for the connection, sends the worker the files it needs, and checks whether it's signed in to Codex. You don't need to do anything.
-2. The first time, you'll usually see a window called **Sign in to Codex on the worker computer**. The steps are explained below. It doesn't appear if that computer is already signed in to Codex.
-3. After you sign in, a small window in the top-right corner asks you to click **Connect** in Orca. Do what it says, or follow the steps below. When it closes by itself, you're connected. Click **Back to app** at the top left to return to the chat, and wait until Codex says worker a is connected.
+2. The first time, you'll usually see a window called **Sign in to Codex for the worker computer**. The steps are explained below. It doesn't appear if that computer is already signed in to Codex.
+3. After you sign in, a small window in the top-right corner asks you to click **Connect** in Orca. Do what it says, or follow the steps below. When it closes by itself, click **Back to app** at the top left, and wait in the chat until Codex says worker a is connected.
 4. Codex then opens a new chat called **main-蜂王** (“main queen”) and starts a practice task on its own: the worker looks at a practice folder and reports the filenames inside, without reading the files. The practice run counts toward the usage limits of the Codex account signed in on the worker.
 
 **You're on track when it says worker a found 〈name〉 and the first task succeeded.** Here, “a” is your worker's name, and 〈name〉 is the randomly generated name of a practice card. It looks like this:
@@ -203,7 +203,7 @@ Codex only pauses after waiting a long time. It asks you to look at the other co
 <img src="../docs/assets/guide/first-task-en.webp" width="560" alt="The main-蜂王 chat in Orca. Worker a has listed the files in the practice folder. Codex gives the name of the card it found, says the first task succeeded, and invites you to say what you want done next." />
 
 <details>
-<summary>Your main computer shows “Sign in to Codex on the worker computer”</summary>
+<summary>Your main computer shows “Sign in to Codex for the worker computer”</summary>
 
 1. Click **Open sign-in page**. ChatGPT's sign-in page opens in the browser on your main computer.
 2. Sign in with your own ChatGPT account and confirm. The worker uses this account, so its tasks count toward this account's usage limits.
@@ -212,7 +212,7 @@ Codex only pauses after waiting a long time. It asks you to look at the other co
 | You see | What to do |
 |---|---|
 | The page says “Sign-in could not be completed” | The other computer probably can't reach OpenAI. If it goes online through a proxy app, turn on the app's TUN mode (also called enhanced mode). Then tell Codex “Continue signing in”. |
-| The page stops loading halfway through | You probably took too long. Close the page and tell Codex “Continue signing in”. It opens a new one. |
+| You closed the page, or it stopped loading | Tell Codex “Continue signing in”. It opens a new one. |
 | Codex asks you to sign in on the other computer itself | On a Mac, open Terminal there. On a Windows PC, restart it first, then open PowerShell. Type `codex login`, press <kbd>Return</kbd> or <kbd>Enter</kbd>, and sign in on the page that opens. Then come back and say “Continue”. |
 
 </details>
@@ -228,7 +228,7 @@ Orca finds the computer you just connected by itself. It only needs one click fr
 2. Click **Remote hosts** on the left.
 3. Scroll down to the row named hive-a (“a” is your worker's name) and move your mouse over it. **Connect** appears on the right. Click it.
 
-When the small window closes by itself, you're connected. Click **Back to app** at the top left to return to the chat. Orca still needs a while to get things ready on that computer. Wait until Codex says worker a is connected.
+When the small window closes by itself, click **Back to app** at the top left to return to the chat. Orca still needs a while to get things ready on that computer. Wait until Codex says worker a is connected.
 
 | You see | What to do |
 |---|---|
@@ -331,6 +331,8 @@ Update HiveLAN and my workers: https://github.com/chenccc1001/HiveLAN
 ```
 
 It updates your main computer first, then each worker, and tells you when everything is done. Connected workers, keys and practice folders all stay, so there's nothing to connect again. If a worker couldn't be updated, Codex tells you which one. Once that computer is online, just ask again.
+
+Now and then, Orca says the worker's Codex can be updated, and clicking the button ends in an error. Ignore it. HiveLAN updates the worker's Codex along with itself.
 
 **Switch main computers.** On the old one, first [remove each worker](#what-changes-on-the-other-computer). On the new one, sign in to Tailscale with the same account and start from [the first step](#send-a-message-on-your-main-computer). Then paste a new invitation on each worker. (Not tested yet.)
 

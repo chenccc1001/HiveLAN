@@ -56,7 +56,7 @@ https://github.com/user-attachments/assets/73b24490-56d0-468c-b76d-c425997f7335
 ## Start
 
 > [!NOTE]
-> Beta: the whole flow passes automated runs on temporary Macs and Windows machines, including mixed pairs, with stand-ins for the AI and the Tailscale account. Not yet tested end to end on real home computers. Codex replies in your language, and HiveLAN's windows and terminal messages follow each computer's display language.
+> Beta: the whole flow passes automated runs on temporary Macs and Windows machines, including mixed pairs, with stand-ins for the AI and the Tailscale account. Not yet tested end to end on real home computers. Codex replies in your language, and HiveLAN's windows and terminal messages use the display language of the computer they appear on.
 
 <p align="center">
   <picture>
@@ -98,14 +98,14 @@ Open that Codex chat in Orca (can't find it? Click **+** in the top tab bar, the
 Install HiveLAN, connect one computer, then walk me through a practice run: https://github.com/chenccc1001/HiveLAN
 ```
 
-The first time, Codex needs a Tailscale key so it can create invitations. Open the [Tailscale keys page](https://login.tailscale.com/admin/settings/keys), find “API access tokens” and click “Generate access token”, leaving the other options at their defaults. Copy the key. In the window that pops up on your main computer, click the box first, then paste the key there. Don't paste it into the chat.
+The first time, Codex needs a Tailscale key so it can create invitations. Open the [Tailscale keys page](https://login.tailscale.com/admin/settings/keys), find “API access tokens” and click “Generate access token”, leaving the other options at their defaults. Copy the key. In the window that pops up on your main computer, click the box first, paste the key there, then click OK. Don't paste it into the chat.
 
 Codex then asks whether the other computer is a Mac or a Windows PC. If you're asked for approval along the way, allow it.
 
 When the invitation window opens:
 
 - **Both are Macs signed in to the same Apple Account (Apple ID):** first go to the other Mac, press <kbd>⌘</kbd> + <kbd>Space</kbd>, search for `Terminal` and open it. Then come back, click **Copy invitation**, and paste it over there within two minutes.
-- **Anything else:** click **Save as a file** and a folder opens. Take the file named “Invitation for worker computer a” to the other computer on a USB drive, or however you usually move files. Open it there, select everything, and copy it.
+- **Anything else:** click **Save as a file** and a folder opens. Take the file named “Invitation for worker computer a” to the other computer on a USB drive, or however you usually move files. Open it there and copy the whole line: <kbd>Ctrl</kbd> + <kbd>A</kbd>, then <kbd>Ctrl</kbd> + <kbd>C</kbd> (on a Mac, <kbd>⌘</kbd> + <kbd>A</kbd>, then <kbd>⌘</kbd> + <kbd>C</kbd>).
 
 The invitation works once, expires in an hour, and is only for your own computer. Keep it out of group chats and public places.
 
@@ -137,19 +137,19 @@ Seeing a different message? Send a photo of it to Codex on your main computer, o
 
 ### 3. Watch the first task start
 
-Go back to your main computer and give it a few minutes. You'll usually click through two windows: **Sign in to Codex on the worker computer**, then a small one in the top-right corner that asks you to click **Connect** in Orca. Both are explained below. If Codex says it's pausing, wait until the other computer says Ready, then tell it to continue.
+Go back to your main computer and give it a few minutes. You'll usually click through two windows: **Sign in to Codex for the worker computer**, then a small one in the top-right corner that asks you to click **Connect** in Orca. Both are explained below. If Codex says it's pausing, wait until the other computer says Ready, then tell it to continue.
 
 Codex then opens a new chat called **main-蜂王** (“main queen”) and starts a practice task on its own: the worker looks at a practice folder and reports the filenames inside.
 
 **You're on track when it says the first task succeeded.**
 
 <details>
-<summary>Your main computer shows “Sign in to Codex on the worker computer”</summary>
+<summary>Your main computer shows “Sign in to Codex for the worker computer”</summary>
 
 This only appears if the other computer isn't signed in to Codex yet.
 
 1. Click **Open sign-in page**. Sign in with your own ChatGPT account and confirm.
-2. When the page says “Signed in to Codex”, you can close it. Codex carries on from there.
+2. When the page says “Signed in to Codex”, you can close it. Codex carries on from there. Closed it too soon? Tell Codex to open it again.
 
 </details>
 
@@ -188,7 +188,7 @@ Just say it in **main-蜂王** (your first worker is a, the second b; you don't 
 
 - Just connected? Try this one first: “Ask worker a to split this two ways: one tells me the practice folder's name, the other counts its files.”<br>→ Worker a runs two Codex sessions at once, one job each. The queen checks both results and tells you together.
 
-You can also pick the model and reasoning effort, for example “Ask worker a to use〈model〉with high reasoning effort.” To add one more, say “Connect another computer.”
+You can also pick the model and reasoning effort, for example “Ask worker a to use [model] with high reasoning effort.” To add one more, say “Connect another computer.”
 
 **Files don't sync between your computers.** If a file is on your main computer, tell the queen where it is. It sends the worker a copy and brings the finished result back to your main computer's desktop. If the files are already on the worker and it's a Mac, keep them out of Desktop, Documents and Downloads, where macOS may hide them from the worker. A new folder in your home folder (in Finder, Go → Home) is the safest place. Any tools your tests need must already be installed on the worker.
 

@@ -188,7 +188,7 @@ step "主力电脑接入"
 "$hive" add a || fail "接入"
 "$hive" list | tee "$out/list" && contains "$out/list" '在线'
 pgrep -u bee -lf 'caffeinate -i -t 7200' || fail "没让工蜂保持清醒"
-contains "$out/join2.log" '插着电时，这台 Mac 不会自己睡着'
+contains "$out/join2.log" '这台 Mac 就不会睡着'
 pmset -g custom | sed -n '/^AC Power/,/^[A-Z]/p' | grep -E '^ sleep +0$' || { pmset -g custom; fail "插着电还会自己睡着"; }
 
 step "登录：这台临时 Mac 一机两用，登录要用的端口撞在一起，正好走一遍‘到那台电脑上登录’"

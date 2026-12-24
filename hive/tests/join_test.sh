@@ -315,7 +315,7 @@ reject 加入失败 "${args[@]}"
 if grep -q 'kickstart -k' "$log"; then fail '钥匙无效应几秒内就停，不用重开后台'; fi
 reset_root
 touch "$r/timeout"
-reject '打开它的「TUN」模式，再把刚才的邀请粘贴一次' "${args[@]}"
+reject '打开它的「TUN」模式（也叫虚拟网卡），再把刚才的邀请粘贴一次' "${args[@]}"
 rm "$r/timeout"
 # 刚贴过作废的邀请，马上再贴新的。上一次的报错让加入命令提前退出，后台其实还在接着加入。
 reset_root
@@ -343,7 +343,7 @@ cat "$tmp/out"
 [[ $(grep -cx 'tailscale status --json --peers=false' "$log") == 3 ]] || fail '应等到 Running'
 grep -Eq '^tailscale up .* --timeout=90s$' "$log" || fail '首次入网等待时间不对'
 [[ $(awk '/^curl / {print $NF}' "$log") == "https://gh-proxy.com/$url" ]] || fail '首源成功时多余下载'
-awake='插着电时，这台 Mac 不会自己睡着，屏幕照样会关。'
+awake='插着电（笔记本别合盖子），这台 Mac 就不会睡着，屏幕照样会关。'
 finish='准备好了。回主力电脑看进度就行，这个窗口可以关了。'
 printf '%s\n' '正在下载连接程序，可能要几分钟……' '正在加入网络……' '正在打开远程登录……' "$awake" "$finish" >"$tmp/stages"
 grep -E '^(正在|插着电|准备好了)' "$tmp/out" | cmp "$tmp/stages" - || fail '进度顺序或收尾'

@@ -59,13 +59,14 @@ cmd_init() (
 )
 
 # curl 只从标准输入读凭据，禁用用户的 curlrc，避免调试日志泄露令牌。
+# 有些 Windows 杀毒软件会换掉网站的证书，查不了吊销就连不上，所以不查。Mac 上这个选项不起作用。
 _enroll_api() {
     local token=$1 endpoint=$2 reply
     local LC_ALL=C
     shift 2
     case $token in ''|*[!a-zA-Z0-9._-]*) die '粘贴的内容不对，请告诉我“重新授权”，再把完整的钥匙粘到弹窗里。' ;; esac
     reply=$(printf 'user = "%s:"\n' "$token" |
-        curl -q -sS -w '\n%{http_code}' --connect-timeout 10 --max-time 30 --config - \
+        curl -q -sS --ssl-no-revoke -w '\n%{http_code}' --connect-timeout 10 --max-time 30 --config - \
             "$@" "https://api.tailscale.com/api/v2/$endpoint" 2>>"$(hive_home)/download.log") || return 1
     case ${reply##*$'\n'} in
         2[0-9][0-9]) printf '%s\n' "${reply%$'\n'*}" ;;
@@ -110,7 +111,7 @@ cmd_token() (
                 "Click the box below and paste the key you just created. Keep it out of the chat.")")
             case $? in
                 0) ;;
-                1) die "已停止，原来的设置没有改动。" ;;
+                1) die "还没收到钥匙。想接着来，请说‘继续’。" ;;
                 *) die "弹窗没能打开，请在主力电脑上批准这次操作后重试。" ;;
             esac
         fi
@@ -156,7 +157,7 @@ cmd_invite() (
         line=$(_enroll_make_invite "$1" "$system") || exit 1
         _enroll_write_invite "$cache" "$((now + 3600))"$'\n'"$line"$'\n' || die "暂时存不下邀请，请重试。"
     fi
-    say '邀请从首次生成起一小时内有效，只能用一次，请勿转发。'
+    say '邀请从首次生成起一小时内有效，只能用一次，别发给别人。'
     local title copy save file folder choice=save rc=0
     title=$(hive_text "工蜂 $1 的邀请" "Invitation for worker computer $1")
     copy=$(hive_text 复制邀请 'Copy invitation')
@@ -718,7 +719,7 @@ _enroll_add() (
     rm -f "$home/secrets/invite-$name" "$home/secrets/invite-$name-windows" "$invite"
     rmdir "${invite%/*}" 2>/dev/null
     say "远程登录已打开，正在准备工蜂 ${name}。"
-    _enroll_keys "$name" add || die "工蜂 $name" '还没准备好，请确认它没睡眠，然后说“重试”。'
+    _enroll_keys "$name" add || die "工蜂 $name" '还没准备好。请看看那台是不是睡着了，再检查两台的网络，然后告诉我“重试”。'
     hive_on_exit rm -rf "$tmp"
     _enroll_auto_update "$name"
     agents_install "$name" || {
@@ -802,7 +803,7 @@ cmd_remove() {
     worker_conf "$name"
     home=$(hive_home)
     if [ "$force" = yes ]; then
-        _orca_drop "$name" forget || warn "Orca 里的‘$(_orca_alias "$name")’没能删掉，请在‘$(hive_text 设置 Settings) → $(hive_text 远程主机 "Remote hosts")’里点那一行右边的‘…’删掉它。"
+        _orca_drop "$name" forget || warn "Orca 里的‘$(_orca_alias "$name")’没能删掉，请在‘$(hive_text 设置 Settings) → $(hive_text 远程主机 "Remote hosts")’里点那一行右边的‘…’，选‘$(hive_text 移除… Remove…)’。"
         warn "只删主力电脑上的记录。工蜂 $name 可能仍允许主力电脑连接，请在 Tailscale 里删掉那台设备。"
     else
         # 顺序不能换。清理完就连不上那台电脑了，Orca 也就退不出来
