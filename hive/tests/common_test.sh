@@ -123,12 +123,14 @@ contains "$tmp/out" '请一次只指定一台'
     [ "$(worker_codex_path)" = "$HIVE_HOME/opt/codex/1.2.3/bin" ] || fail "工蜂找不到已装的 Codex"
     _win_ps() {
         case $1 in
+            *'Start-Process -ErrorAction Stop explorer.exe'*) return 0 ;;
             *'Get-Clipboard -Raw'*) printf 'ok\r\n' ;;
             *'$f.CancelButton = $no'*) printf 'no\r\n' ;;
             *) return 1 ;;
         esac
     }
     hive_copy $'甲\r\n乙' || fail "应读回完整的 Windows 剪贴板内容"
+    hive_open_folder "$HOME" || fail "Windows 打开文件夹时没有检查错误"
     hive_dialog 窗口 确认 提示
     [ "$?" = 1 ] || fail "Windows 取消时应返回取消"
 ) || exit 1

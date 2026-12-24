@@ -207,6 +207,8 @@ cmp mine "$HOME"/.ssh/config.hive-bak-* && mode "$HOME/.ssh/config" 600 || fail 
 contains "$HIVE_HOME/ssh_config" 'Host hive-a'
 contains state/window '找到“hive-a”那一行，把鼠标移上去，点右边的“连接”'
 contains state/window closed
+absent state/window 'Remote hosts'
+absent state/window 'Connect'
 cp state/window chinese-window
 (
     export HIVE_LANG=en
@@ -214,13 +216,12 @@ cp state/window chinese-window
     (cd "$tmp" && PATH="$tmp/bin:$PATH" USER_DOES=cancel _orca_ask hive-a "$tmp")
     contains state/window 'Click Connect in Orca'
     contains state/window 'Settings'
-    contains state/window 'Remote hosts'
-    contains state/window 'Sync ~/.ssh/config'
-    contains state/window 'Back to app'
+    for label in 'Remote hosts (远程主机)' 'Connect (连接)' 'Sync ~/.ssh/config (同步 ~/.ssh/config)' 'Back to app (返回应用)'; do
+        [ "$(grep -Fo "$label" state/window | wc -l)" -eq 1 ] || fail "英文窗口缺少或重复了 $label"
+    done
     contains state/window 'Still missing hive-a'
     contains state/window Cancel
-    no_han state/window
-)
+) || fail "英文窗口按钮名"
 mv chinese-window state/window
 contains out "‘设置 → 远程主机’"
 contains out "点左上角的‘返回应用’"
@@ -265,8 +266,9 @@ reset
 # Orca 更新时会重开一下，等它回来就接着走
 mv "$HIVE_HOME/practice-path" state/path
 HIVE_LANG=en USER_DOES=restart hive attach a >out 2>err && contains out '工蜂 a 接好了' || { cat out err; fail "Orca 重开一下就不等了"; }
-contains out "点左上角的‘Back to app’"
-no_han state/window
+contains out 'Back to app (返回应用)'
+contains out 'Remote hosts (远程主机)'
+contains out 'Connect (连接)'
 english=$(cat "$HIVE_HOME/practice-path")
 [[ ${english##*/} = Hive-practice.* && $(sed -n 4p "$english/.hive-orca-a.txt") = card-?????? ]] || fail "英文系统上，练习文件夹还是中文名"
 mv state/path "$HIVE_HOME/practice-path"
@@ -303,14 +305,19 @@ echo "通过：接到 Orca 只加一行设置，窗口自己关，换名、取�
 # 练习只开一个 main-蜂王。
 mkdir -p "$HOME/.agents/skills/orchestration" && rm -f state/calls || exit 1
 export ROW=hive-a-2
-hive practice a >out 2>err || { cat out err; fail "没打开 main-蜂王"; }
+HIVE_LANG=en hive practice a 中文 >out 2>err || { cat out err; fail "没打开 main-蜂王"; }
 contains state/calls 'skills｜install｜--skill｜orchestration｜--agent｜codex｜'
 contains state/calls "agent｜launch｜--environment｜local｜--agent｜codex｜--worktree｜path:${Q}｜--surface｜chat｜--focus｜--prompt｜本人已要求一次只读练习。工蜂 a，练习目录「${W##*/}」"
 contains state/calls 'chat｜rename｜--environment｜local｜--session｜chat-1｜--name｜main-蜂王｜'
-contains out '第一次派活成功'; absent out "$card"
+contains state/calls '用中文回复'
+contains out '等工蜂 a 报回文件名'
+absent out '第一次派活成功'
+absent out "$card"
 rm state/calls
-HIVE_LANG=en hive practice a >out 2>err || fail "没有打开英文练习"
+HIVE_LANG=zh hive practice a English >out 2>err || fail "没有打开英文练习"
 contains state/calls 'Reply in English.'
+contains out '等工蜂 a 报回文件名'
+absent out '第一次派活成功'
 sed -n 's/^.*｜--prompt｜\(.*\)｜$/\1/p' state/calls | sed "s@${W##*/}@worker-practice@g" >english-prompt
 no_han english-prompt
 echo 说明 >"$HOME/.agents/skills/orchestration/SKILL.md"
@@ -401,6 +408,15 @@ contains "$root/SKILL.md" '只要求接入就到此为止，不派活'
 contains "$root/SKILL.md" '.local/bin/hive practice a'
 for state in starting ready start_unknown stopping stop_unknown; do
     grep -Fq '`'"$state"'`' <<<"$(grep -F 'orca orchestration worker-list --environment local --include-remote --json' "$root/SKILL.md")" || fail "移除工蜂时漏了状态 $state"
+done
+contains "$root/SKILL.md" 'hive practice a 中文'
+contains "$root/SKILL.md" 'hive practice a English'
+contains "$root/SKILL.md" '保留括号里的中文'
+contains "$root/MAIN.md" '用本人的语言说'
+contains "$root/MAIN.md" '只有文件名原样保留'
+absent "$root/MAIN.md" '才原样说'
+for readme in "$root/../README.md" "$root/../README_EN.md"; do
+    grep -Eq 'Hive-practice.*蜂群练习|蜂群练习.*Hive-practice' "$readme" || fail "$readme 没有并列两种练习文件夹名"
 done
 contains "$root/MAIN.md" '不把卡片名'
 contains "$root/MAIN.md" '逐字相同'

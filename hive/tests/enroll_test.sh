@@ -56,7 +56,7 @@ esac
 echo 200
 SH
 printf '#!/bin/bash\necho '"'"'{"result":{"hosts":[]}}'"'"'\n' >"$tmp/bin/orca"
-printf '%s\n' '#!/bin/bash' 'printf "%s\n" "$1" >"$FIXTURE/opened"' >"$tmp/bin/open"
+printf '%s\n' '#!/bin/bash' 'printf "%s\n" "$1" >"$FIXTURE/opened"; [ -z "${OPEN_FAIL:-}" ]' >"$tmp/bin/open"
 cat >"$tmp/bin/osascript" <<'SH'
 #!/bin/bash
 if [[ $* = *存成文件* || $* = *"Save as a file"* ]]; then
@@ -221,7 +221,15 @@ contains "$tmp/dialog" '按回车'
 [ ! -e "$HOME/工蜂的邀请/工蜂 a 的邀请.txt" ] || fail "只点了复制，却多存了一个文件"
 # 不能互相粘贴的两台 Mac，存成文件带过去
 DIALOG=save API_RESULT=offline hive invite a >"$tmp/log" || fail "邀请没能存成文件"
-contains "$tmp/log" 邀请存成了文件
+contains "$tmp/log" "邀请存成了文件‘工蜂 a 的邀请.txt’"
+contains "$tmp/dialog" '找 Codex 告诉你的文件名'
+contains "$root/SKILL.md" '程序输出里写的完整文件名'
+contains "$root/SKILL.md" '等本人说“继续”才重试'
+contains "$root/SKILL.md" '只有输出“弹窗没能打开”'
+contains "$root/SKILL.md" '个人文件夹里的文件夹名'
+absent "$root/SKILL.md" '选中的就是邀请'
+contains "$root/SKILL.md" 'Open sign-in page'
+contains "$root/SKILL.md" '确认命令退出，再原样运行 connect'
 [ "$(cat "$tmp/opened")" = "$HOME/工蜂的邀请" ] && mode "$HOME/工蜂的邀请/工蜂 a 的邀请.txt" 600 &&
     grep -F -- '--queen-key' "$tmp/invite" | tr -d '\n' | cmp - "$HOME/工蜂的邀请/工蜂 a 的邀请.txt" || fail "存下的邀请不对"
 # Windows 的邀请是另一行，和 Mac 的分开存。
@@ -245,12 +253,29 @@ for system in mac windows; do
     [ "$system" = mac ] || options=(--windows)
     HIVE_LANG=en DIALOG=save API_RESULT=offline hive invite a ${options[@]+"${options[@]}"} >"$tmp/english" || fail "英文邀请"
     cp "$HOME/Worker invitations/Invitation for worker computer a.txt" "$tmp/english-invite" || fail "英文邀请没有存成文件"
-    contains "$tmp/english-invite" 'Getting ready to connect. Keep this window open.'
-    contains "$tmp/english-invite" 'The invitation did not download.'
+    if [ "$system" = mac ]; then
+        grep -F -- '--queen-key' "$tmp/invite" >"$tmp/zh-line"
+    else
+        grep -F -- '-QueenKey' "$tmp/win" >"$tmp/zh-line"
+    fi
+    [ "$(cat "$tmp/zh-line")" = "$(cat "$tmp/english-invite")" ] || fail "换主力电脑语言改了邀请"
+    [ "$(wc -l <"$tmp/english-invite")" -eq 0 ] || fail "邀请里多了换行"
+    for hint in 正在准备连接 'Getting ready' 邀请没下载好 'Download failed'; do
+        [ "$(grep -Fo "$hint" "$tmp/english-invite" | wc -l)" -eq 1 ] || fail "邀请里的 $hint 没有恰好出现一次"
+    done
     contains "$tmp/english-invite" 'fake-join-key'
+    # 断网时实际执行两种邀请，只替换下载程序。PowerShell 在装有 pwsh 的测试机上跑。
+    if [ "$system" = mac ]; then
+        /bin/bash "$tmp/english-invite" >"$tmp/offline" 2>&1 && fail "断网却成功"
+    elif command -v pwsh >/dev/null; then
+        TEMP="$tmp" pwsh -NoProfile -Command 'function curl.exe { }; & ([scriptblock]::Create([IO.File]::ReadAllText($env:FIXTURE + "/english-invite")))' >"$tmp/offline" || fail "PowerShell 邀请不能运行"
+    fi
+    if [ "$system" = mac ] || command -v pwsh >/dev/null; then
+        contains "$tmp/offline" '正在准备连接，请别关窗口。Getting ready.'
+        contains "$tmp/offline" '邀请没下载好。检查网络，再粘贴一次。Download failed.'
+    fi
     [ "$system" = mac ] && buttons='[Cancel, Save as a file, Copy invitation]' || buttons='[Cancel, Save as a file]'
     contains "$tmp/dialog" "$buttons"
-    no_han "$tmp/english-invite"
     no_han "$tmp/dialog"
 done
 HIVE_LANG=en hive token </dev/null || fail "英文授权"
@@ -262,15 +287,29 @@ rm "$cache-windows"
 line=$(grep -F -- '--queen-key' "$tmp/invite")
 [ "$line" = "$(cat "$tmp/clipboard")" ] || fail "复制的邀请不完整"
 rm "$tmp/clipboard"
-for dialog in cancel blocked copy-fail; do
-    DIALOG=$dialog API_RESULT=offline hive invite a >"$tmp/reuse" || fail "复用邀请"
-    contains "$tmp/reuse" "$line"
-    contains "$tmp/reuse" '请复制上面一整行'
-    [ ! -e "$tmp/clipboard" ] || fail "取消或弹窗失败仍然复制"
+# 取消接入就停。只有弹窗打不开才请助手转交整行。
+for system in mac windows; do
+    options=()
+    [ "$system" = mac ] || options=(--windows)
+    if DIALOG=cancel BASH_ENV="$tmp/fast" hive connect c ${options[@]+"${options[@]}"} >"$tmp/reuse" 2>&1; then fail "取消没有停"; fi
+    contains "$tmp/reuse" '邀请还没发'
+    contains "$tmp/reuse" '继续'
+    absent "$tmp/reuse" '正在等另一台'
+    absent "$tmp/reuse" 'fake-join-key'
+    absent "$tmp/reuse" '整行'
 done
-DIALOG=copy-empty API_RESULT=offline hive invite a >"$tmp/reuse" || fail "复用邀请"
-contains "$tmp/reuse" '邀请没有复制'
-absent "$tmp/reuse" '邀请已复制'
+DIALOG=save OPEN_FAIL=yes BASH_ENV="$tmp/fast" hive connect c >"$tmp/reuse" 2>&1
+[ "$?" = 124 ] && contains "$tmp/reuse" '正在等另一台' || fail "打不开文件夹就不等上线了"
+contains "$tmp/reuse" '工蜂 c 的邀请.txt'
+DIALOG=blocked API_RESULT=offline hive invite a >"$tmp/reuse" || fail "弹窗打不开却不让接着做"
+contains "$tmp/reuse" "$line"
+contains "$tmp/reuse" '弹窗没能打开'
+[ ! -e "$tmp/clipboard" ] || fail "取消或弹窗失败仍然复制"
+for dialog in copy-fail copy-empty; do
+    if DIALOG=$dialog API_RESULT=offline hive invite a >"$tmp/reuse" 2>&1; then fail "没有复制却报成功"; fi
+    contains "$tmp/reuse" '没能复制'
+    absent "$tmp/reuse" '整行'
+done
 LC_ALL=C API_RESULT=offline hive invite a >"$tmp/reuse" && cmp "$tmp/invite" "$tmp/reuse" &&
     [ "$line" = "$(cat "$tmp/clipboard")" ] || fail "再次复制改了邀请，或没指定编码"
 # 加入失败后换一条新的。换不成时旧邀请原样保留。
@@ -308,6 +347,34 @@ absent "$tmp/reuse" "$line"
 hive invite a >"$tmp/reuse" && [ "$(head -1 "$cache")" -gt "$(date +%s)" ] || fail "未重发邀请"
 contains "$root/SKILL.md" '本人说“继续”“重试”，都原样再运行一次这条命令'
 contains "$root/SKILL.md" '过期自动换新'
+# 同名笔记、改写过的邀请和另一台的文件都要保留。打开失败时仍能照文件名找到。
+folder="$HOME/工蜂的邀请"
+note="$folder/工蜂 a 的邀请.txt"
+saved="$folder/工蜂 a 的邀请 (2).txt"
+DIALOG=save hive invite b >"$tmp/log" || fail "没能保存另一台的邀请"
+contains "$tmp/log" '工蜂 b 的邀请.txt'
+echo 本人笔记 >"$note"
+echo 另一台 >"$folder/工蜂 b 的邀请.txt"
+DIALOG=save OPEN_FAIL=yes hive invite a >"$tmp/log" 2>&1 || fail "存好但打不开文件夹就停下了"
+contains "$tmp/log" '个人文件夹'
+contains "$tmp/log" '工蜂的邀请'
+contains "$tmp/log" '工蜂 a 的邀请 (2).txt'
+absent "$tmp/log" '整行'
+[ "$(cat "$note")" = 本人笔记 ] && [ "$(cat "$saved")" = "$line" ] || fail "同名笔记被替换或没另存"
+# Bash 3.2 的 printf 写到一半也可能返回成功，必须核对文件是否完整。
+cp "$cache" "$tmp/cache"
+printf '%s\n%2048s%s\n' "$(head -1 "$cache")" '' "$line" >"$cache"
+(ulimit -f 1; DIALOG=save hive invite a) 2>&1 | cat >"$tmp/log"
+[ "${PIPESTATUS[0]}" != 0 ] || fail "写不下却报成功"
+contains "$tmp/log" '存不下邀请'
+absent "$tmp/log" '邀请存成了文件'
+[ "$(cat "$saved")" = "$line" ] || fail "写到一半就替换了原邀请"
+mv "$tmp/cache" "$cache"
+DIALOG=save hive invite a --new >"$tmp/log" && contains "$tmp/log" '工蜂 a 的邀请 (2).txt' || fail "换新时没有复用自己的文件"
+echo 改成笔记 >"$saved"
+DIALOG=save hive invite a >"$tmp/log" || fail "改写过的邀请无法另存"
+saved2="$folder/工蜂 a 的邀请 (3).txt"
+[ "$(cat "$saved")" = 改成笔记 ] && [ "$(cat "$saved2")" = "$line" ] || fail "覆盖了改写过的邀请"
 source "$root/lib/common.sh" || exit 1
 (
     source "$root/lib/enroll.sh" && source "$root/lib/depot.sh" || exit 1
@@ -396,7 +463,7 @@ BASH_ENV="$tmp/fast" hive add a >"$tmp/log" 2>&1
 [ "$?" = 124 ] || fail "远程登录超时没有暂停"
 contains "$tmp/log" '15 分钟'
 contains "$tmp/log" '我先暂停等候'
-[ -s "$cache" ] || fail "还没连上就丢了邀请"
+[ -s "$cache" ] && [ -s "$saved2" ] || fail "远程登录超时就删了邀请"
 [ ! -e "$HIVE_HOME/workers/a.conf" ] && [ ! -s "$HIVE_HOME/ssh_config" ] || fail "首次连接失败没有撤回"
 touch "$tmp/stopped"
 BASH_ENV="$tmp/fast" hive add a >"$tmp/log" 2>&1
@@ -407,8 +474,10 @@ touch "$tmp/alone" "$tmp/a/late"
 printf 'HOST=old\nUSER=old\nOS=unknown\nARCH=unknown\n' >"$HIVE_HOME/workers/a.conf"
 echo 'sleep() { if [ -f "$FIXTURE/a/late" ]; then SECONDS=$((SECONDS + 550)); else SECONDS=$((SECONDS + 90)); fi; }' >"$tmp/fast"
 BASH_ENV="$tmp/fast" hive add a && hive add a && hive add b >"$tmp/log" 2>&1 || fail "认领和重试"
+[ ! -e "$cache" ] && [ ! -e "$saved2" ] && [ ! -e "$HOME/Worker invitations/Invitation for worker computer a.txt" ] || fail "远程登录后没清理自己的邀请"
+[ "$(cat "$note")" = 本人笔记 ] && [ "$(cat "$saved")" = 改成笔记 ] &&
+    [ "$(cat "$folder/工蜂 b 的邀请.txt")" = 另一台 ] || fail "接入时误删了别的文件"
 [ -e "$tmp/a/tried" ] || fail "未重试远程登录"
-[ ! -e "$cache" ] || fail "接好了仍留着邀请"
 [ -e "$tmp/waited" ] || fail "未等待第一台工蜂"
 contains "$tmp/expiry" '/api/v2/device/node-a/key'
 contains "$tmp/expiry" '/api/v2/device/3/key'

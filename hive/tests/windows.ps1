@@ -7,8 +7,10 @@ foreach ($name in 'join', 'install') {
     if ($errors) { throw ($errors | Out-String) }
     if ($name -eq 'join') { $join = $ast }
 }
-$fn = $join.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Add-QueenKey' }, $false)
-. ([scriptblock]::Create($fn.Extent.Text))
+foreach ($name in 'Hive-Text', 'Add-QueenKey') {
+    $fn = $join.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $false)
+    . ([scriptblock]::Create($fn.Extent.Text))
+}
 
 $dir = [IO.Directory]::CreateDirectory((Join-Path $Temp ([guid]::NewGuid()))).FullName
 try {

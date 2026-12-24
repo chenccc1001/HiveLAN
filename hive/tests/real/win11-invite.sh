@@ -26,7 +26,7 @@ case $1 in
             esac
         }
         orca_resources() { return 0; }
-        hive_dialog() { return 1; }
+        hive_dialog() { return 2; }
         cmd_init >/dev/null
         printf '%s\n' test-token >"$HIVE_HOME/secrets/tailscale_api_token"
         sha=$(sha256sum "$repo/hive/join.ps1")
