@@ -117,7 +117,7 @@ _orca_ask() {
     local beside=yes until="$2/done"
     # shellcheck disable=SC2059 # 两种语言都是固定格式
     printf -v text "$(hive_text '1. 点 Orca 左下角的齿轮，有菜单就再点“设置”。\n\n2. 点左边的“远程主机”。\n\n3. 往下找到“%s”那一行，把鼠标移上去，点右边的“连接”。\n\n没有这一行，就点它上面的“同步 ~/.ssh/config”。连上以后，这个小窗口会自己关掉。' \
-        '1. Click the gear at the bottom left of Orca. If a menu opens, choose Settings.\n\n2. Click Remote hosts (远程主机) on the left.\n\n3. Find %s and move your pointer over it. Click Connect (连接) on the right.\n\nIf the row is missing, click Sync ~/.ssh/config (同步 ~/.ssh/config) above the list. This window closes when the computer connects. Click Back to app (返回应用) to return to your chat.')" "$1"
+        '1. Click the gear at the bottom left of Orca. If a menu opens, choose Settings.\n\n2. Click Remote hosts on the left.\n\n3. Find %s and move your pointer over it. Click Connect on the right.\n\nIf the row is missing, click Sync ~/.ssh/config above the list. This window closes when the computer connects. Click Back to app to return to your chat.')" "$1"
     hive_dialog "$(hive_text '最后一步：在 Orca 里点“连接”' 'Last step: Click Connect in Orca')" \
         "$(hive_text "还是没有 $1" "Still missing $1")" "${3:+$3$'\n\n'}$text"
     echo "$?" >"$2/answer"
@@ -148,7 +148,7 @@ cmd_attach() (
             :
         elif [ "$S" = connected ]; then
             : >"$tmp/done"
-            say "Orca 连上工蜂 $name 了，正在那边做准备，要几分钟。现在可以点左上角的‘$(hive_text 返回应用 "Back to app (返回应用)")’，回到聊天。"
+            say "Orca 连上工蜂 $name 了，正在那边做准备，要几分钟。现在可以点左上角的‘$(hive_text 返回应用 "Back to app")’，回到聊天。"
             deadline=$((SECONDS + 900)) next=$((SECONDS + 30))
         elif [[ $S = connecting || $S = deploying-relay || $S = reconnecting ]] && (( SECONDS < patience )); then
             : # Orca 正在自己连，先等一分钟
@@ -156,7 +156,7 @@ cmd_attach() (
             asked=yes label=${L:-$(_orca_alias "$name")}
             rm -f "$tmp/answer"
             _orca_ask "$label" "$tmp" "$note" &
-            say "请照右上角的小窗口做：点 Orca 左下角的齿轮，打开‘$(hive_text 设置 Settings) → $(hive_text 远程主机 "Remote hosts (远程主机)")’，把鼠标移到‘${label}’那一行，点‘$(hive_text 连接 "Connect (连接)")’。"
+            say "请照右上角的小窗口做：点 Orca 左下角的齿轮，打开‘$(hive_text 设置 Settings) → $(hive_text 远程主机 "Remote hosts")’，把鼠标移到‘${label}’那一行，点‘$(hive_text 连接 "Connect")’。"
         elif [ -s "$tmp/answer" ]; then
             case $(cat "$tmp/answer") in
                 0) asked=no
@@ -185,11 +185,11 @@ cmd_attach() (
                 die "Orca 和工蜂 $name 断开了。请看看那台电脑是不是睡着了，或者断网了。好了告诉我‘继续’。"
         fi
         if (( SECONDS >= deadline )); then
-            [ ! -e "$tmp/done" ] || die "Orca 在工蜂 $name 上一直没准备好。请打开‘$(hive_text 设置 Settings) → $(hive_text 远程主机 "Remote hosts (远程主机)")’，把‘${L}’那一行写的字告诉我。"
-            die '还没等到你点“'"$(hive_text 连接 "Connect (连接)")"'”，我先停下。想接着接，请告诉我“继续”。'
+            [ ! -e "$tmp/done" ] || die "Orca 在工蜂 $name 上一直没准备好。请打开‘$(hive_text 设置 Settings) → $(hive_text 远程主机 "Remote hosts")’，把‘${L}’那一行写的字告诉我。"
+            die '还没等到你点“'"$(hive_text 连接 "Connect")"'”，我先停下。想接着接，请告诉我“继续”。'
         fi
         if (( SECONDS >= next )); then
-            if [ -e "$tmp/done" ]; then say "Orca 还在工蜂 $name 上做准备。"; else say "还在等你在 Orca 里点‘$(hive_text 连接 "Connect (连接)")’。"; fi
+            if [ -e "$tmp/done" ]; then say "Orca 还在工蜂 $name 上做准备。"; else say "还在等你在 Orca 里点‘$(hive_text 连接 "Connect")’。"; fi
             next=$((SECONDS + 30))
         fi
         # Orca 更新时会重开，一两次没回应不算，连着二十多秒都这样才停

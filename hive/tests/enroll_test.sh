@@ -222,7 +222,7 @@ contains "$tmp/dialog" '按回车'
 # 不能互相粘贴的两台 Mac，存成文件带过去
 DIALOG=save API_RESULT=offline hive invite a >"$tmp/log" || fail "邀请没能存成文件"
 contains "$tmp/log" "邀请存成了文件‘工蜂 a 的邀请.txt’"
-contains "$tmp/dialog" '找 Codex 告诉你的文件名'
+contains "$tmp/dialog" '里面的“工蜂 a 的邀请”就是'
 contains "$root/SKILL.md" '程序输出里写的完整文件名'
 contains "$root/SKILL.md" '等本人说“继续”才重试'
 contains "$root/SKILL.md" '只有输出“弹窗没能打开”'
@@ -347,20 +347,16 @@ absent "$tmp/reuse" "$line"
 hive invite a >"$tmp/reuse" && [ "$(head -1 "$cache")" -gt "$(date +%s)" ] || fail "未重发邀请"
 contains "$root/SKILL.md" '本人说“继续”“重试”，都原样再运行一次这条命令'
 contains "$root/SKILL.md" '过期自动换新'
-# 同名笔记、改写过的邀请和另一台的文件都要保留。打开失败时仍能照文件名找到。
+# 另一台的邀请放在同一个文件夹里，互不影响。文件夹打不开时说出它在哪里。
 folder="$HOME/工蜂的邀请"
-note="$folder/工蜂 a 的邀请.txt"
-saved="$folder/工蜂 a 的邀请 (2).txt"
+saved="$folder/工蜂 a 的邀请.txt"
 DIALOG=save hive invite b >"$tmp/log" || fail "没能保存另一台的邀请"
 contains "$tmp/log" '工蜂 b 的邀请.txt'
-echo 本人笔记 >"$note"
-echo 另一台 >"$folder/工蜂 b 的邀请.txt"
 DIALOG=save OPEN_FAIL=yes hive invite a >"$tmp/log" 2>&1 || fail "存好但打不开文件夹就停下了"
-contains "$tmp/log" '个人文件夹'
-contains "$tmp/log" '工蜂的邀请'
-contains "$tmp/log" '工蜂 a 的邀请 (2).txt'
+contains "$tmp/log" "请到个人文件夹里的‘工蜂的邀请’找它"
+contains "$tmp/log" '工蜂 a 的邀请.txt'
 absent "$tmp/log" '整行'
-[ "$(cat "$note")" = 本人笔记 ] && [ "$(cat "$saved")" = "$line" ] || fail "同名笔记被替换或没另存"
+[ "$(cat "$saved")" = "$line" ] || fail "存下的邀请不对"
 # Bash 3.2 的 printf 写到一半也可能返回成功，必须核对文件是否完整。
 cp "$cache" "$tmp/cache"
 printf '%s\n%2048s%s\n' "$(head -1 "$cache")" '' "$line" >"$cache"
@@ -370,11 +366,6 @@ contains "$tmp/log" '存不下邀请'
 absent "$tmp/log" '邀请存成了文件'
 [ "$(cat "$saved")" = "$line" ] || fail "写到一半就替换了原邀请"
 mv "$tmp/cache" "$cache"
-DIALOG=save hive invite a --new >"$tmp/log" && contains "$tmp/log" '工蜂 a 的邀请 (2).txt' || fail "换新时没有复用自己的文件"
-echo 改成笔记 >"$saved"
-DIALOG=save hive invite a >"$tmp/log" || fail "改写过的邀请无法另存"
-saved2="$folder/工蜂 a 的邀请 (3).txt"
-[ "$(cat "$saved")" = 改成笔记 ] && [ "$(cat "$saved2")" = "$line" ] || fail "覆盖了改写过的邀请"
 source "$root/lib/common.sh" || exit 1
 (
     source "$root/lib/enroll.sh" && source "$root/lib/depot.sh" || exit 1
@@ -463,7 +454,7 @@ BASH_ENV="$tmp/fast" hive add a >"$tmp/log" 2>&1
 [ "$?" = 124 ] || fail "远程登录超时没有暂停"
 contains "$tmp/log" '15 分钟'
 contains "$tmp/log" '我先暂停等候'
-[ -s "$cache" ] && [ -s "$saved2" ] || fail "远程登录超时就删了邀请"
+[ -s "$cache" ] && [ -s "$saved" ] || fail "远程登录超时就删了邀请"
 [ ! -e "$HIVE_HOME/workers/a.conf" ] && [ ! -s "$HIVE_HOME/ssh_config" ] || fail "首次连接失败没有撤回"
 touch "$tmp/stopped"
 BASH_ENV="$tmp/fast" hive add a >"$tmp/log" 2>&1
@@ -474,9 +465,8 @@ touch "$tmp/alone" "$tmp/a/late"
 printf 'HOST=old\nUSER=old\nOS=unknown\nARCH=unknown\n' >"$HIVE_HOME/workers/a.conf"
 echo 'sleep() { if [ -f "$FIXTURE/a/late" ]; then SECONDS=$((SECONDS + 550)); else SECONDS=$((SECONDS + 90)); fi; }' >"$tmp/fast"
 BASH_ENV="$tmp/fast" hive add a && hive add a && hive add b >"$tmp/log" 2>&1 || fail "认领和重试"
-[ ! -e "$cache" ] && [ ! -e "$saved2" ] && [ ! -e "$HOME/Worker invitations/Invitation for worker computer a.txt" ] || fail "远程登录后没清理自己的邀请"
-[ "$(cat "$note")" = 本人笔记 ] && [ "$(cat "$saved")" = 改成笔记 ] &&
-    [ "$(cat "$folder/工蜂 b 的邀请.txt")" = 另一台 ] || fail "接入时误删了别的文件"
+[ ! -e "$cache" ] && [ ! -e "$saved" ] || fail "远程登录后没清理邀请"
+[ -s "$folder/工蜂 c 的邀请.txt" ] || fail "接好一台，把另一台的邀请也删了"
 [ -e "$tmp/a/tried" ] || fail "未重试远程登录"
 [ -e "$tmp/waited" ] || fail "未等待第一台工蜂"
 contains "$tmp/expiry" '/api/v2/device/node-a/key'

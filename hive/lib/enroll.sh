@@ -144,12 +144,12 @@ cmd_invite() (
     now=$(date +%s) || die "读不到时间，请重试。"
     # 只把保存的邀请当作一行文字。再次复制不延长原来的一小时。
     # 加入失败后，一次性的钥匙可能已经用掉，--new 不看旧邀请，直接换一条。
-    # 更新后脚本变了，或旧邀请缺少双语提示，也换一条。
+    # 更新过 HiveLAN，旧邀请里还是老脚本，也换一条。
     [ "$system" = mac ] && sha=${HIVE_JOIN_SHA256:-} || sha=${HIVE_JOIN_PS1_SHA256:-}
     if [ "$fresh" = no ] && [ -s "$cache" ]; then
         {
             IFS= read -r expires && [[ $expires =~ ^[1-9][0-9]{9}$ ]] &&
-                (( now < expires && expires <= now + 3600 )) && IFS= read -r line && [[ $line = *"$sha"* && $line = *'Getting ready.'* ]]
+                (( now < expires && expires <= now + 3600 )) && IFS= read -r line && [[ $line = *"$sha"* ]]
         } <"$cache" || line=''
     fi
     if [ -z "$line" ]; then
@@ -158,10 +158,11 @@ cmd_invite() (
     fi
     say '邀请从首次生成起一小时内有效，只能用一次，请勿转发。'
     local title copy save file folder choice=save rc=0
+    title=$(hive_text "工蜂 $1 的邀请" "Invitation for worker computer $1")
     copy=$(hive_text 复制邀请 'Copy invitation')
     save=$(hive_text 存成文件 'Save as a file')
-    text=$(hive_text '点“存成文件”，在打开的文件夹里找 Codex 告诉你的文件名。用 U 盘，或者你平时传文件的办法，把它拿到另一台电脑，打开，全选、复制。' \
-        'Click Save as a file. In the folder that opens, look for the filename Codex gives you. Take that file to the other computer on a USB drive, or however you usually move files. Open it there, select everything, and copy it.')
+    text=$(hive_text '点“存成文件”，会打开一个文件夹，里面的“'"$title"'”就是。用 U 盘，或者你平时传文件的办法，把它拿到另一台电脑，打开，全选、复制。' \
+        'Click Save as a file and a folder opens. Take the file named “'"$title"'” to the other computer on a USB drive, or however you usually move files. Open it there, select everything, and copy it.')
     if [ "$system" = windows ]; then
         text="$text"$'\n\n'$(hive_text '再点“开始”，搜 PowerShell，打开“Windows PowerShell”，按 Ctrl+V 粘贴，按回车。' \
             'Then click Start, search for PowerShell, and open Windows PowerShell. Press Ctrl+V to paste, then press Enter.')
@@ -169,7 +170,6 @@ cmd_invite() (
         text="$text"$'\n\n'$(hive_text '再按 ⌘ 空格，搜“终端”并打开，按 ⌘V 粘贴，按回车。' \
             'Then press Command-Space, search for Terminal, and open it. Press Command-V to paste, then press Return.')
     fi
-    title=$(hive_text "工蜂 $1 的邀请" "Invitation for worker computer $1")
     # 只有两台 Mac 之间才可能互相粘贴
     if [ "$system" = windows ] || hive_on_windows; then
         say "邀请窗口只能选‘${save}’。"
@@ -188,8 +188,8 @@ cmd_invite() (
         hive_copy "$line" || die "没能复制邀请。请说‘继续’，再选‘${save}’。"
         say "邀请已复制。"
     else
-        file=$(_enroll_save_invite "$1" "$line") || die '暂时存不下邀请，请检查磁盘空间，再说“继续”。'
-        folder=${file%/*}
+        file=$(_enroll_invite_file "$1") folder=${file%/*}
+        (umask 077; mkdir -p "$folder") && _enroll_write_invite "$file" "$line" || die '暂时存不下邀请，请检查磁盘空间，再说“继续”。'
         if hive_open_folder "$folder"; then
             say "邀请存成了文件‘${file##*/}’，就在打开的文件夹里。"
         else
@@ -199,40 +199,15 @@ cmd_invite() (
     say "$line"
 )
 
-# Bash 3.2 写到一半也可能报成功，改名前逐字节核对。mv -n 遇到同名文件会跳过，原文件还在就没存成。
+# 带去另一台电脑的邀请文件，单独放一个文件夹，打开就看得见。接好以后就删掉。
+_enroll_invite_file() { printf '%s/%s.txt\n' "$HOME" "$(hive_text "工蜂的邀请/工蜂 $1 的邀请" "Worker invitations/Invitation for worker computer $1")"; }
+
+# 磁盘满了，Bash 3.2 写到一半也可能报成功，改名前核对一遍。
 _enroll_write_invite() (
     local tmp
     tmp=$(mktemp "${1%/*}/.invite.XXXXXXXX") || exit 1
     hive_on_exit rm -f "$tmp"
-    printf %s "$2" >"$tmp" && printf %s "$2" | cmp -s - "$tmp" &&
-        mv "${3:--f}" "$tmp" "$1" && [ ! -e "$tmp" ]
-)
-
-# 只认上次存下的路径和内容。本人改过的文件按自己的文件保留。
-_enroll_saved_invite() {
-    local file saved actual
-    [ -f "$1" ] && { IFS= read -r file && IFS= read -r saved; } <"$1" &&
-        [ -f "$file" ] && [ ! -L "$file" ] && actual=$(shasum -a 256 <"$file") &&
-        [ "$actual" = "$saved" ] && printf '%s\n' "$file"
-}
-
-_enroll_save_invite() (
-    umask 077
-    local record file base hash n=2 mode=-n
-    record="$(hive_home)/secrets/saved-$1.$(hive_text zh en)"
-    if file=$(_enroll_saved_invite "$record"); then
-        mode=-f
-    else
-        base="$HOME/$(hive_text "工蜂的邀请/工蜂 $1 的邀请" "Worker invitations/Invitation for worker computer $1")"
-        file="$base.txt"
-        while [ -e "$file" ] || [ -L "$file" ]; do
-            file="$base ($n).txt"
-            n=$((n + 1))
-        done
-    fi
-    mkdir -p "${file%/*}" && hash=$(printf %s "$2" | shasum -a 256) &&
-        _enroll_write_invite "$file" "$2" "$mode" &&
-        _enroll_write_invite "$record" "$file"$'\n'"$hash"$'\n' && printf '%s\n' "$file"
+    printf %s "$2" >"$tmp" && printf %s "$2" | cmp -s - "$tmp" && mv -f "$tmp" "$1"
 )
 
 _enroll_make_invite() (
@@ -737,12 +712,9 @@ _enroll_add() (
     [ "$ARCH" != aarch64 ] || ARCH=arm64
     case $ARCH in ''|*[!A-Za-z0-9_-]*) die "无法识别工蜂处理器。" ;; esac
     _enroll_write_conf "$tmp/conf" && mv -f "$tmp/conf" "$conf" || die "保存工蜂资料失败。"
-    local record
-    for record in "$home/secrets/saved-$name".{zh,en}; do
-        if invite=$(_enroll_saved_invite "$record"); then rm -f "$invite"; fi
-        rm -f "$record"
-    done
-    rm -f "$home/secrets/invite-$name" "$home/secrets/invite-$name-windows"
+    invite=$(_enroll_invite_file "$name")
+    rm -f "$home/secrets/invite-$name" "$home/secrets/invite-$name-windows" "$invite"
+    rmdir "${invite%/*}" 2>/dev/null
     say "远程登录已打开，正在准备工蜂 ${name}。"
     _enroll_keys "$name" add || die "工蜂 $name" '还没准备好，请确认它没睡眠，然后说“重试”。'
     hive_on_exit rm -rf "$tmp"

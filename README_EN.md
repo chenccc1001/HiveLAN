@@ -105,7 +105,7 @@ Codex then asks whether the other computer is a Mac or a Windows PC. If you're a
 When the invitation window opens:
 
 - **Both are Macs signed in to the same Apple Account (Apple ID):** first go to the other Mac, press <kbd>⌘</kbd> + <kbd>Space</kbd>, search for `Terminal` and open it. Then come back, click **Copy invitation**, and paste it over there within two minutes.
-- **Anything else:** click **Save as a file**. In the folder that opens, look for the full filename Codex gives you. Take that file to the other computer on a USB drive, or however you usually move files. Open it there, select everything, and copy it.
+- **Anything else:** click **Save as a file** and a folder opens. Take the file named “Invitation for worker computer a” to the other computer on a USB drive, or however you usually move files. Open it there, select everything, and copy it.
 
 The invitation works once, expires in an hour, and is only for your own computer. Keep it out of group chats and public places.
 
@@ -159,10 +159,10 @@ This only appears if the other computer isn't signed in to Codex yet.
 This is the last click. It lets Orca use the computer you just connected. Follow these steps:
 
 1. Click the gear at the bottom left of Orca. If a menu opens, choose Settings.
-2. Click Remote hosts (远程主机) on the left.
-3. Scroll down to the row named hive-a and move your mouse over it. Click Connect (连接) when it appears on the right.
+2. Click Remote hosts on the left.
+3. Scroll down to the row named hive-a and move your mouse over it. A Connect button appears on the right. Click it.
 
-If the row is missing, click **Sync ~/.ssh/config** (同步 ~/.ssh/config) above the list. When the small window closes by itself, click Back to app (返回应用) at the top left. Codex tells you in the chat whether it connected, then does the rest.
+If the row is missing, click **Sync ~/.ssh/config** above the list. When the small window closes by itself, click Back to app at the top left. Codex tells you in the chat whether it connected, then does the rest.
 
 </details>
 

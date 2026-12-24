@@ -216,11 +216,12 @@ cp state/window chinese-window
     (cd "$tmp" && PATH="$tmp/bin:$PATH" USER_DOES=cancel _orca_ask hive-a "$tmp")
     contains state/window 'Click Connect in Orca'
     contains state/window 'Settings'
-    for label in 'Remote hosts (远程主机)' 'Connect (连接)' 'Sync ~/.ssh/config (同步 ~/.ssh/config)' 'Back to app (返回应用)'; do
-        [ "$(grep -Fo "$label" state/window | wc -l)" -eq 1 ] || fail "英文窗口缺少或重复了 $label"
-    done
+    contains state/window 'Remote hosts'
+    contains state/window 'Sync ~/.ssh/config'
+    contains state/window 'Back to app'
     contains state/window 'Still missing hive-a'
     contains state/window Cancel
+    no_han state/window
 ) || fail "英文窗口按钮名"
 mv chinese-window state/window
 contains out "‘设置 → 远程主机’"
@@ -266,9 +267,8 @@ reset
 # Orca 更新时会重开一下，等它回来就接着走
 mv "$HIVE_HOME/practice-path" state/path
 HIVE_LANG=en USER_DOES=restart hive attach a >out 2>err && contains out '工蜂 a 接好了' || { cat out err; fail "Orca 重开一下就不等了"; }
-contains out 'Back to app (返回应用)'
-contains out 'Remote hosts (远程主机)'
-contains out 'Connect (连接)'
+contains out "点左上角的‘Back to app’"
+no_han state/window
 english=$(cat "$HIVE_HOME/practice-path")
 [[ ${english##*/} = Hive-practice.* && $(sed -n 4p "$english/.hive-orca-a.txt") = card-?????? ]] || fail "英文系统上，练习文件夹还是中文名"
 mv state/path "$HIVE_HOME/practice-path"
@@ -411,7 +411,6 @@ for state in starting ready start_unknown stopping stop_unknown; do
 done
 contains "$root/SKILL.md" 'hive practice a 中文'
 contains "$root/SKILL.md" 'hive practice a English'
-contains "$root/SKILL.md" '保留括号里的中文'
 contains "$root/MAIN.md" '用本人的语言说'
 contains "$root/MAIN.md" '只有文件名原样保留'
 absent "$root/MAIN.md" '才原样说'
