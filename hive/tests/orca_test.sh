@@ -263,9 +263,13 @@ contains err '更新 Orca'
 absent err '还没等到你点'
 reset
 # Orca 更新时会重开一下，等它回来就接着走
+mv "$HIVE_HOME/practice-path" state/path
 HIVE_LANG=en USER_DOES=restart hive attach a >out 2>err && contains out '工蜂 a 接好了' || { cat out err; fail "Orca 重开一下就不等了"; }
 contains out "点左上角的‘Back to app’"
 no_han state/window
+english=$(cat "$HIVE_HOME/practice-path")
+[[ ${english##*/} = Hive-practice.* && $(sed -n 4p "$english/.hive-orca-a.txt") = card-?????? ]] || fail "英文系统上，练习文件夹还是中文名"
+mv state/path "$HIVE_HOME/practice-path"
 reset
 if USER_DOES=offline hive attach a >out 2>err; then fail "没连上也算接好"; fi
 contains err 'Orca 没能连上工蜂 a'; contains state/window closed

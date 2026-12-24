@@ -239,7 +239,7 @@ Tell Codex on your main computer which computer and step you're on. For example,
 <details>
 <summary><b>I can't find main-蜂王 any more</b></summary>
 
-Closing its tab is harmless. Under Projects on the left of Orca there are two rows named「蜂群练习」. Click the lower one and a new Codex chat opens. Tell it what you want the worker to do, and it carries on. For work you sent out earlier, just ask how it's going.
+Closing its tab is harmless. Under Projects on the left of Orca there are two rows named Hive-practice. Click the lower one and a new Codex chat opens. Tell it what you want the worker to do, and it carries on. For work you sent out earlier, just ask how it's going.
 
 </details>
 

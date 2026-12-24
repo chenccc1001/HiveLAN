@@ -206,7 +206,7 @@ cmd_attach() (
 # 练习目录分属两台电脑，都记在蜂王这边，换会话重试或新增工蜂时接着用。备好就在 Orca 里登记。
 _orca_folders() (
     local name=$1 host_id=$2 env_id=$3 home q='' tries=0 record old_h old_e w card file kept=no
-    local card_re='^示例卡-[a-zA-Z0-9]{6}$'
+    local card_re='^(示例卡|card)-[a-zA-Z0-9]{6}$'
     home=$(hive_home)
     # 同时接两台时，两边会一起准备。排好队，免得各建一个文件夹
     until hive_lock "$home/practice.lock"; do
@@ -217,7 +217,7 @@ _orca_folders() (
     IFS= read -r q 2>/dev/null <"$home/practice-path"
     # 用户可能把文件夹删了，那就重新准备。
     if ! hive_absolute "$q" || [ ! -d "$q" ]; then
-        q=$(mktemp -d "$HOME/蜂群练习.XXXXXX") && q=$(hive_native_path "$q") && cp "$home/MAIN.md" "$q/入门指引.md" &&
+        q=$(mktemp -d "$HOME/$(hive_text 蜂群练习 Hive-practice).XXXXXX") && q=$(hive_native_path "$q") && cp "$home/MAIN.md" "$q/入门指引.md" &&
             printf '%s\n' "$q" >"$home/practice-path" || die "没能准备蜂王的练习文件夹。"
     fi
     # 只删了教程时，在原处补回，保留其他工蜂的记录和 Orca 已登记的路径。
@@ -240,7 +240,7 @@ _orca_folders() (
     fi
     if [ "$kept" != yes ]; then
         # 只给新目录放一张空卡。工蜂只回传路径，答案留在蜂王的交接记录里。
-        file='d=$(mktemp -d "$HOME/工蜂练习.XXXXXX") && f=$(mktemp "$d/示例卡-XXXXXX") && '
+        file='d=$(mktemp -d "$HOME/'$(hive_text 工蜂练习 Worker-practice)'.XXXXXX") && f=$(mktemp "$d/'$(hive_text 示例卡 card)'-XXXXXX") && '
         # shellcheck disable=SC2016
         if worker_is_windows "$name"; then file="$file"'printf "%s/%s\n" "$(cygpath -w "$d")" "${f##*/}"'; else file="$file"'echo "$f"'; fi
         file=$(hive_ssh "$name" "$file") || die "没能准备工蜂的练习文件夹。"
@@ -277,9 +277,9 @@ cmd_practice() (
             [ "$(json_get - "result.agents.$i.title" <<<"$list")" != main-蜂王 ] || break
         done
         if [ "$i" = "$count" ]; then
-            [ "$count" = 1 ] || die "蜂群练习里有多个聊天，请到想用的那个聊天里说‘请工蜂 $name 练习一次’。"
+            [ "$count" = 1 ] || die "${q##*[\\/]} 里有多个聊天，请到想用的那个聊天里说‘请工蜂 $name 练习一次’。"
             _orca_rename "$(json_get - result.agents.0.orcaSessionId <<<"$list")" ||
-                die "蜂群练习的聊天已经开着了，只是没能改名。请到那里说‘请工蜂 $name 练习一次’。"
+                die "${q##*[\\/]} 的聊天已经开着了，只是没能改名。请到那里说‘请工蜂 $name 练习一次’。"
         fi
         say "main-蜂王 已经开着了。请到那个聊天里说‘请工蜂 $name 练习一次’。"
         return 0
