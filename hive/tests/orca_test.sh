@@ -102,6 +102,7 @@ title=${@: -4:1} ok=${@: -3:1} text=${@: -2:1} until=${@: -1}
 printf '%s\n%s\n%s\n' "$title" "$ok" "$text" >>window
 case ${USER_DOES:-connect} in
     quit) touch dead ;;
+    restart) touch dead; /bin/sleep 0.3; rm dead; "$CONNECT" ;;
     none) echo "$ok"; exit ;;
     cancel) echo; exit ;;
     blocked) ( /bin/sleep 0.3; "$CONNECT" ) >/dev/null 2>&1 & exit 1 ;;
@@ -240,6 +241,9 @@ contains state/window closed
 contains err 'Orca 没有回应'
 contains err '更新 Orca'
 absent err '还没等到你点'
+reset
+# Orca 更新时会重开一下，等它回来就接着走
+USER_DOES=restart hive attach a >out 2>err && contains out '工蜂 a 接好了' || { cat out err; fail "Orca 重开一下就不等了"; }
 reset
 if USER_DOES=offline hive attach a >out 2>err; then fail "没连上也算接好"; fi
 contains err 'Orca 没能连上工蜂 a'; contains state/window closed

@@ -129,7 +129,7 @@ _orca_done() {
 # 把工蜂接到 Orca，备好两边的练习文件夹。已经接好的，查一遍就过。
 cmd_attach() (
     [ "$#" = 1 ] || die "请告诉我要把哪台工蜂接到 Orca。"
-    local name=$1 home tmp label was H L S E asked=no next deadline patience
+    local name=$1 home tmp label was H L S E asked=no next deadline patience quiet
     worker_conf "$name"
     _enroll_name "$name"
     # 那台睡着了的话，Orca 也连不上，别让本人白点
@@ -175,8 +175,11 @@ cmd_attach() (
             if [ -e "$tmp/done" ]; then say "Orca 还在工蜂 $name 上做准备。"; else say "还在等你在 Orca 里点‘连接’。"; fi
             next=$((SECONDS + 30))
         fi
-        sleep 2
-        _orca_look "$name" "$tmp/list" || _orca_unavailable
+        # Orca 更新时会重开，一两次没回应不算，连着二十多秒都这样才停
+        quiet=0
+        until sleep 2 && _orca_look "$name" "$tmp/list"; do
+            (( ++quiet < 10 )) || _orca_unavailable
+        done
     done
     : >"$tmp/done"
     _orca_folders "$name" "$H" "$E" || exit 1
