@@ -68,7 +68,7 @@ cat >"$WORKER/fake" <<'SH'
 #!/bin/bash
 set -u
 case "$*" in
-    --version) echo "codex-cli 0.179.0" ;;
+    --version) echo "codex-cli 0.180.0" ;;
     "login status") echo 'Not logged in' >&2; exit 1 ;;
     *) exit 1 ;;
 esac
@@ -90,7 +90,7 @@ for arch in arm64 x86_64; do
     target="${arch/arm64/aarch64}-apple-darwin"
     src="$tmp/pkg-$arch/package/vendor/$target"
     mkdir -p "$src/bin" "$src/codex-path" || exit 1
-    printf '{"version":"0.179.0","target":"%s"}\n' "$target" >"$src/codex-package.json"
+    printf '{"version":"0.180.0","target":"%s"}\n' "$target" >"$src/codex-package.json"
     for item in bin/codex bin/codex-code-mode-host codex-path/rg; do
         cp "$WORKER/fake" "$src/$item" && chmod +x "$src/$item" || exit 1
     done
@@ -135,15 +135,15 @@ for arch in arm64 x86_64; do
         unlink "$WORKER/no-ack"
         part="$WORKER/.hive/cache/$TEST_SHA.part"
         rm -f "$part"
-        if head -c "$TEST_N" /dev/zero | remote_hive a receive codex-arm64 0.179.0 "$TEST_SHA" - 0 "$TEST_N" 2>"$tmp/error" >"$tmp/log"; then
+        if head -c "$TEST_N" /dev/zero | remote_hive a receive codex-arm64 0.180.0 "$TEST_SHA" - 0 "$TEST_N" 2>"$tmp/error" >"$tmp/log"; then
             fail "损坏的整包通过"
         fi
         [ ! -e "$part" ] || fail "损坏的整包未清除"
         { head -c 20 "$HOME/archive"; /bin/sleep 1.6; } |
-            remote_hive a receive codex-arm64 0.179.0 "$TEST_SHA" - 0 "$TEST_N" >"$tmp/log" && fail "短包通过"
+            remote_hive a receive codex-arm64 0.180.0 "$TEST_SHA" - 0 "$TEST_N" >"$tmp/log" && fail "短包通过"
         [ "$(grep -cx 20 "$tmp/log")" -ge 2 ] || fail "慢速传输中途没有报字节数"
-        expect 20 "$(remote_hive a offset codex-arm64 0.179.0 "$TEST_SHA" -)"
-        expect 20 "$(remote_hive a offset codex-arm64 0.179.0 "$TEST_SHA" - "$TEST_N")"
+        expect 20 "$(remote_hive a offset codex-arm64 0.180.0 "$TEST_SHA" -)"
+        expect 20 "$(remote_hive a offset codex-arm64 0.180.0 "$TEST_SHA" - "$TEST_N")"
         head -c "$((TEST_N+1))" /dev/zero >"$WORKER/.hive/cache/$NODE_ARCHIVE.part"
     else
         head -c "$((TEST_N+1))" /dev/zero >"$WORKER/.hive/cache/$TEST_SHA.part"

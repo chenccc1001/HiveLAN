@@ -2,14 +2,14 @@
 # 蜂王按工蜂的机型准备软件。节点间只传文件和校验信息，不在工蜂上下载。
 asset() {
     local cpu path platform=darwin
-    version=0.179.0 n=0 node_sha=- label=Codex
+    version=0.180.0 n=0 node_sha=- label=Codex
     # target 随归档信息一起返回，由 worker.sh 读取。
     # shellcheck disable=SC2034
     case $1 in
-        codex-arm64) cpu=arm64 target=aarch64-apple-darwin n=146070789 sha=0877c27c872a62c2eddf45f7d55653fea678608c65bf58393450a11d54eaf93f ;;
-        codex-x86_64) cpu=x64 target=x86_64-apple-darwin n=157476698 sha=435e2cfd63a5e50002163291f85cc0652fd6891bede8051c634fabd685caf02a ;;
-        codex-win-x86_64) platform=win32 cpu=x64 target=x86_64-pc-windows-msvc n=171569812 sha=af7baa2ba1106e278cb26da29cb6e3f9b7fc8d358e6ed5363aa3a50313889799 ;;
-        codex-win-arm64) platform=win32 cpu=arm64 target=aarch64-pc-windows-msvc n=159453228 sha=78c8dd03e47f78c1c2dd9009924627018a6eb4d9ba5754e0943cad83e6dcbecd ;;
+        codex-arm64) cpu=arm64 target=aarch64-apple-darwin n=147801584 sha=d1aceda1320d5ef95be559d97745e5d3c9034989377f0840efa3bd6b3c5c0e94 ;;
+        codex-x86_64) cpu=x64 target=x86_64-apple-darwin n=159255419 sha=d02fed5ece3dce52df303440474dc1a747327a5c7e490541ed13a5652902daa7 ;;
+        codex-win-x86_64) platform=win32 cpu=x64 target=x86_64-pc-windows-msvc n=173135347 sha=a268036769577a16341c3adfa83671ad659d18e955f8293ef803ef8ada7774ed ;;
+        codex-win-arm64) platform=win32 cpu=arm64 target=aarch64-pc-windows-msvc n=160998024 sha=5447ce51ce4c8609e9f662850a57fa13b692d265857ff82937a1d46d490068c7 ;;
         node-arm64|node-x86_64) label="Orca 组件"; orca_node_asset "${1#node-}" || return 1 ;;
         *) return 1 ;;
     esac
