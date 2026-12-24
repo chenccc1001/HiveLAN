@@ -69,7 +69,7 @@ https://github.com/user-attachments/assets/73b24490-56d0-468c-b76d-c425997f7335
 
 **Before you start:**
 
-- [ ] Both computers are online. Macs need macOS 13.5 or later; PCs need Windows 11, or Windows 10 version 1809 or later. If one is a laptop, plug it in and keep the lid open.
+- [ ] Both computers are online. Macs need macOS 13.5 or later. We recommend Windows 11. If you’re on Windows 10, use 64-bit 22H2 with the latest updates. If one is a laptop, plug it in and keep the lid open.
 - [ ] On your main computer, install Tailscale ([Mac](https://tailscale.com/download/mac) · [Windows](https://tailscale.com/download/windows)), sign in and connect. It's free for personal use and lets your computers find each other across routers. You don't need to install it on the other one.
 - [ ] On your main computer, install Orca. It's a free, open-source app that runs several AI chats in one window.
   - Mac: download it for [Apple silicon](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg) or [Intel](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg) (Apple menu → About This Mac shows your chip), open the download, drag Orca to Applications, then open it.

@@ -69,7 +69,7 @@ https://github.com/user-attachments/assets/7329d40d-ef99-45eb-9590-93d2e2ba5b53
 
 **出发前检查：**
 
-- [ ] 两台都联网。Mac 要 macOS 13.5 或更新版本，Windows 要 Windows 11 或 Windows 10（1809 以上）。是笔记本的话，插上电源、别合盖子。
+- [ ] 两台都联网。Mac 要 macOS 13.5 或更新版本。推荐用 Windows 11。还在用 Windows 10 的话，建议用 64 位的 22H2，装好最新补丁。是笔记本的话，插上电源、别合盖子。
 - [ ] 主力电脑装好 Tailscale（[Mac 版](https://tailscale.com/download/mac) · [Windows 版](https://tailscale.com/download/windows)），登录并连接。它让两台电脑隔着路由器也能互相找到，个人免费；另一台不用自己装。
 - [ ] 主力电脑装好 Orca。它是免费开源的桌面应用，一个窗口能开好几个 AI 对话。
   - Mac：下载 [Apple 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg)或 [Intel 芯片版](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg)（芯片看苹果菜单 →「关于本机」），打开下载的文件，把 Orca 拖进「应用程序」再打开。
