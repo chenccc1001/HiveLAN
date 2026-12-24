@@ -115,8 +115,11 @@ _orca_ask() {
     local text
     # shellcheck disable=SC2034 # hive_dialog 看到它们就把窗口放在旁边，不接键盘，到时自己关掉
     local beside=yes until="$2/done"
-    printf -v text '1. 点 Orca 左下角的齿轮，有菜单就再点“设置”。\n\n2. 点左边的“远程主机”。\n\n3. 往下找到“%s”那一行，把鼠标移上去，点右边的“连接”。\n\n没有这一行，就点它上面的“同步 ~/.ssh/config”。连上以后，这个小窗口会自己关掉。' "$1"
-    hive_dialog '最后一步：在 Orca 里点“连接”' "还是没有 $1" "${3:+$3$'\n\n'}$text"
+    # shellcheck disable=SC2059 # 两种语言都是固定格式
+    printf -v text "$(hive_text '1. 点 Orca 左下角的齿轮，有菜单就再点“设置”。\n\n2. 点左边的“远程主机”。\n\n3. 往下找到“%s”那一行，把鼠标移上去，点右边的“连接”。\n\n没有这一行，就点它上面的“同步 ~/.ssh/config”。连上以后，这个小窗口会自己关掉。' \
+        '1. Click the gear at the bottom left of Orca. If a menu opens, choose Settings.\n\n2. Click Remote hosts on the left.\n\n3. Find %s and move your pointer over it. Click Connect on the right.\n\nIf the row is missing, click Sync ~/.ssh/config above the list. This window closes when the computer connects. Click Back to app to return to your chat.')" "$1"
+    hive_dialog "$(hive_text '最后一步：在 Orca 里点“连接”' 'Last step: Click Connect in Orca')" \
+        "$(hive_text "还是没有 $1" "Still missing $1")" "${3:+$3$'\n\n'}$text"
     echo "$?" >"$2/answer"
 }
 
@@ -145,7 +148,7 @@ cmd_attach() (
             :
         elif [ "$S" = connected ]; then
             : >"$tmp/done"
-            say "Orca 连上工蜂 $name 了，正在那边做准备，要几分钟。现在可以点左上角的‘返回应用’，回到聊天。"
+            say "Orca 连上工蜂 $name 了，正在那边做准备，要几分钟。现在可以点左上角的‘$(hive_text 返回应用 "Back to app")’，回到聊天。"
             deadline=$((SECONDS + 900)) next=$((SECONDS + 30))
         elif [[ $S = connecting || $S = deploying-relay || $S = reconnecting ]] && (( SECONDS < patience )); then
             : # Orca 正在自己连，先等一分钟
@@ -153,15 +156,16 @@ cmd_attach() (
             asked=yes label=${L:-$(_orca_alias "$name")}
             rm -f "$tmp/answer"
             _orca_ask "$label" "$tmp" "$note" &
-            say "请照右上角的小窗口做：点 Orca 左下角的齿轮，打开‘设置 → 远程主机’，把鼠标移到‘${label}’那一行，点‘连接’。"
+            say "请照右上角的小窗口做：点 Orca 左下角的齿轮，打开‘$(hive_text 设置 Settings) → $(hive_text 远程主机 "Remote hosts")’，把鼠标移到‘${label}’那一行，点‘$(hive_text 连接 Connect)’。"
         elif [ -s "$tmp/answer" ]; then
             case $(cat "$tmp/answer") in
                 0) asked=no
                    # 同一台电脑，Orca 只收一行。已经有了还换名字，就再也等不到
                    if [ -n "$H" ]; then
-                       note='“'"$label"'”已经在“远程主机”那一页里了，再往下找找。'
+                       note=$(hive_text '“'"$label"'”已经在“远程主机”那一页里了，再往下找找。' "$label is already on the Remote hosts page. Scroll down to find it.")
                    else
-                       note='以前自己把这台电脑加进过 Orca 的话，它不会再加一行。请先点那一行右边的“…”删掉它。'
+                       note=$(hive_text '以前自己把这台电脑加进过 Orca 的话，它不会再加一行。请先点那一行右边的“…”删掉它。' \
+                           "If you added this computer to Orca yourself before, Orca won't list it again. Click … on that row and delete it first.")
                        _orca_retire "$name" && _enroll_ssh_config "$home/ssh_config" || die "换名字没有成功，请重试。"
                    fi ;;
                 1) die '还没接到 Orca。想接着接，请告诉我“继续”。' ;;
@@ -181,11 +185,11 @@ cmd_attach() (
                 die "Orca 和工蜂 $name 断开了。请看看那台电脑是不是睡着了，或者断网了。好了告诉我‘继续’。"
         fi
         if (( SECONDS >= deadline )); then
-            [ ! -e "$tmp/done" ] || die "Orca 在工蜂 $name 上一直没准备好。请打开‘设置 → 远程主机’，把‘${L}’那一行写的字告诉我。"
-            die '还没等到你点“连接”，我先停下。想接着接，请告诉我“继续”。'
+            [ ! -e "$tmp/done" ] || die "Orca 在工蜂 $name 上一直没准备好。请打开‘$(hive_text 设置 Settings) → $(hive_text 远程主机 "Remote hosts")’，把‘${L}’那一行写的字告诉我。"
+            die '还没等到你点“'"$(hive_text 连接 Connect)"'”，我先停下。想接着接，请告诉我“继续”。'
         fi
         if (( SECONDS >= next )); then
-            if [ -e "$tmp/done" ]; then say "Orca 还在工蜂 $name 上做准备。"; else say "还在等你在 Orca 里点‘连接’。"; fi
+            if [ -e "$tmp/done" ]; then say "Orca 还在工蜂 $name 上做准备。"; else say "还在等你在 Orca 里点‘$(hive_text 连接 Connect)’。"; fi
             next=$((SECONDS + 30))
         fi
         # Orca 更新时会重开，一两次没回应不算，连着二十多秒都这样才停
@@ -280,7 +284,9 @@ cmd_practice() (
         say "main-蜂王 已经开着了。请到那个聊天里说‘请工蜂 $name 练习一次’。"
         return 0
     fi
-    printf -v prompt '本人已要求一次只读练习。工蜂 %s，练习目录「%s」，用 Codex。请按《入门指引.md》直接派一次，核对文件名后教我分工。' "$name" "${w##*[\\/]}"
+    # shellcheck disable=SC2059 # 两种语言都是固定格式
+    printf -v prompt "$(hive_text '本人已要求一次只读练习。工蜂 %s，练习目录「%s」，用 Codex。请按《入门指引.md》直接派一次，核对文件名后教我分工。' \
+        'I asked for a practice task that only reads files. Use Codex on worker computer %s in folder "%s". Follow the setup guide referenced in AGENTS.md and send the task once. Check the filenames, then show me how to assign work. Reply in English.')" "$name" "${w##*[\\/]}"
     sid=$(_orca agent launch --environment local --agent codex --worktree "path:$q" --surface chat --focus --prompt "$prompt" --json |
         json_get - result.outcome.sessionId) && [ -n "$sid" ] || die "没能打开 main-蜂王，请重试。"
     if ! _orca_rename "$sid"; then

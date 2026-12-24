@@ -2,6 +2,8 @@
 # 只在 Windows 上加载，排在其他模块后面，用同名函数换掉 Mac 专用的部分。
 # 用的都是 Git 自带的 Bash 工具和系统自带的 PowerShell。
 
+hive_ui_language() { /usr/bin/locale.exe -u 2>/dev/null; }
+
 # 运行一段 PowerShell。编码后再传，中文和引号都不会变样。
 _win_ps() {
     local code
@@ -68,7 +70,7 @@ _win_window() {
         \$b = New-Object Windows.Forms.TextBox -Property @{ Width = 480; UseSystemPasswordChar = \$true }
         if ('${4:-}') { \$p.Controls.Add(\$b) }
         \$r = New-Object Windows.Forms.FlowLayoutPanel -Property @{ AutoSize = \$true; Anchor = 'Right'; FlowDirection = 'LeftToRight' }
-        \$no = New-Object Windows.Forms.Button -Property @{ Text = '取消'; AutoSize = \$true; DialogResult = 'Cancel' }
+        \$no = New-Object Windows.Forms.Button -Property @{ Text = $(_win_text "$(hive_text 取消 Cancel)"); AutoSize = \$true; DialogResult = 'Cancel' }
         \$ok = New-Object Windows.Forms.Button -Property @{ Text = $(_win_text "$2"); AutoSize = \$true; DialogResult = 'OK' }
         \$r.Controls.AddRange(@(\$no, \$ok)); \$p.Controls.Add(\$r); \$f.Controls.Add(\$p)
         \$f.CancelButton = \$no
@@ -86,7 +88,7 @@ hive_dialog() {
 
 hive_ask_secret() {
     local reply
-    reply=$(_win_window HiveLAN 确定 "$1" yes)
+    reply=$(_win_window HiveLAN "$(hive_text 确定 OK)" "$1" yes)
     case $reply in ok*) printf '%s\n' "${reply#ok}" ;; no) return 1 ;; *) return 2 ;; esac
 }
 

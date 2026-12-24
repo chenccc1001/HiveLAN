@@ -106,7 +106,8 @@ cmd_token() (
     elif [ "$#" -eq 0 ]; then
         if [ ! -t 0 ]; then IFS= read -rs -t 1 token || :; fi
         if [ -z "$token" ]; then
-            token=$(hive_ask_secret "请先点一下下面的框，再把刚生成的管理钥匙粘贴进去，不要发到聊天里。")
+            token=$(hive_ask_secret "$(hive_text "请先点一下下面的框，再把刚生成的管理钥匙粘贴进去，不要发到聊天里。" \
+                "Click the box below and paste the key you just created. Keep it out of the chat.")")
             case $? in
                 0) ;;
                 1) die "已停止，原来的设置没有改动。" ;;
@@ -160,18 +161,35 @@ cmd_invite() (
             die "暂时存不下邀请，请重试。"
     fi
     say '邀请从首次生成起一小时内有效，只能用一次，请勿转发。'
+    line=$(_enroll_invite_text "$line")
     say "$line"
-    text='复制后，把邀请私下传到另一台电脑，比如存成文本文件，用 U 盘带过去，在那边再复制一次。'
+    text=$(hive_text '复制后，把邀请私下传到另一台电脑，比如存成文本文件，用 U 盘带过去，在那边再复制一次。然后' \
+        'After you copy it, take it to the other computer privately, for example in a text file on a USB drive, and copy it again there. Then ')
     if [ "$system" = windows ]; then
-        text="$text"'然后点“开始”，搜 PowerShell，打开“Windows PowerShell”。按 Ctrl+V 粘贴，再按回车。'
+        text="$text$(hive_text '点“开始”，搜 PowerShell，打开“Windows PowerShell”。按 Ctrl+V 粘贴，再按回车。' \
+            'click Start, search for PowerShell, and open Windows PowerShell. Press Ctrl+V to paste, then press Enter.')"
     elif hive_on_windows; then
-        text="$text"'然后按 ⌘ 空格，搜“终端”并打开。按 ⌘V 粘贴，再按回车。'
+        text="$text$(hive_text '按 ⌘ 空格，搜“终端”并打开。按 ⌘V 粘贴，再按回车。' \
+            'press Command-Space, search for Terminal, and open it. Press Command-V to paste, then press Return.')"
     else
-        text='先去另一台 Mac，按 ⌘ 空格，搜“终端”并打开。再回来点“复制邀请”，两分钟内过去按 ⌘V 粘贴，再按回车。粘贴不出来，就把邀请私下传过去，在那边再复制。'
+        text=$(hive_text '先去另一台 Mac，按 ⌘ 空格，搜“终端”并打开。再回来点“复制邀请”，两分钟内过去按 ⌘V 粘贴，再按回车。粘贴不出来，就把邀请私下传过去，在那边再复制。' \
+            'First go to the other Mac, press Command-Space, search for Terminal, and open it. Then come back and click Copy invitation. Within two minutes, press Command-V over there, then press Return. If nothing pastes, take the invitation to that Mac privately and copy it again there.')
     fi
-    hive_dialog "复制邀请：工蜂 $1" 复制邀请 "$text" && hive_copy "$line" && { say "邀请已复制。"; return 0; }
+    hive_dialog "$(hive_text "复制邀请：工蜂 $1" "Copy invitation for worker computer $1")" \
+        "$(hive_text 复制邀请 'Copy invitation')" "$text" && hive_copy "$line" && { say "邀请已复制。"; return 0; }
     say "没有自动复制，请复制上面一整行。"
 )
+
+# 缓存的一次性邀请照旧保存，显示时只替换那两句提示。
+_enroll_invite_text() {
+    local line=$1 preparing='正在准备连接，请别关这个窗口……'
+    local failed='邀请没下载好。请检查这台电脑的网络，再粘贴一次邀请。' text
+    text=$(hive_text "$preparing" 'Getting ready to connect. Keep this window open.')
+    line=${line/"$preparing"/"$text"}
+    text=$(hive_text "$failed" 'The invitation did not download. Check the internet connection on this computer and paste the invitation again.')
+    # PowerShell 5.1 会把弯引号当成代码里的引号。
+    printf '%s\n' "${line/"$failed"/"$text"}"
+}
 
 _enroll_make_invite() (
     local home token public response auth body raw repo cdn file=join.sh sha=${HIVE_JOIN_SHA256:-}
@@ -758,7 +776,7 @@ cmd_remove() {
     worker_conf "$name"
     home=$(hive_home)
     if [ "$force" = yes ]; then
-        _orca_drop "$name" forget || warn "Orca 里的‘$(_orca_alias "$name")’没能删掉，请在‘设置 → 远程主机’里点那一行右边的‘…’删掉它。"
+        _orca_drop "$name" forget || warn "Orca 里的‘$(_orca_alias "$name")’没能删掉，请在‘$(hive_text 设置 Settings) → $(hive_text 远程主机 "Remote hosts")’里点那一行右边的‘…’删掉它。"
         warn "只删主力电脑上的记录。工蜂 $name 可能仍允许主力电脑连接，请在 Tailscale 里删掉那台设备。"
     else
         # 顺序不能换。清理完就连不上那台电脑了，Orca 也就退不出来

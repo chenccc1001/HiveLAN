@@ -8,6 +8,26 @@ die()  { printf '出错了：%s\n' "$*" >&2; exit 1; }
 # 新旧两版 Git 报的系统名不同，两个都要认。
 hive_on_windows() { [[ ${OSTYPE:-} = msys* || ${OSTYPE:-} = cygwin* ]]; }
 
+hive_ui_language() {
+    local languages first pattern='^[[:space:]]*"?([A-Za-z][[:alnum:]_-]*)"?[[:space:],]*$'
+    languages=$(defaults read -g AppleLanguages 2>/dev/null) || return 1
+    first=${languages#*$'\n'}
+    first=${first%%$'\n'*}
+    [[ $first =~ $pattern ]] && printf '%s\n' "${BASH_REMATCH[1]}"
+}
+
+hive_text() {
+    local language=${HIVE_LANG:-}
+    case $language in
+        zh|en) ;;
+        *) language=$(hive_ui_language) || language='' ;;
+    esac
+    case $language in
+        ''|zh*) printf '%s\n' "$1" ;;
+        *) printf '%s\n' "${2-$1}" ;;
+    esac
+}
+
 hive_home() { printf '%s\n' "${HIVE_HOME:-$HOME/.hive}"; }
 
 # Bash 3.2 异常退出时可能先释放局部变量，注册时就逐个转义并固定参数。
@@ -139,7 +159,8 @@ hive_absolute() { [[ $1 = /* || $1 =~ ^[A-Za-z]:\\ ]]; }
 # 弹出带两个按钮的小窗口。点了指定的按钮才成功，点取消返回 1，窗口没能打开返回 2。
 # 设了 beside 就靠右上角，浮在最上面，不挡 Orca 中间的内容。until 是个文件，它一出现窗口就自己关掉。
 hive_dialog() {
-    local button
+    local button cancel
+    cancel=$(hive_text 取消 Cancel)
     if [ -n "${beside:-}" ]; then
         button=$(osascript -l JavaScript -e '
             ObjC.import("Cocoa")
@@ -154,7 +175,7 @@ hive_dialog() {
                         15, $.NSMakePoint(0, 0), 0, 0, 0, $(), 0, 0, 0), true)
                 } }
             } })
-            function run([title, ok, text, file]) {
+            function run([title, ok, text, file, cancel]) {
                 until = file
                 app.setActivationPolicy(1)
                 // 少了这一句，读屏软件看不见这个窗口
@@ -167,7 +188,7 @@ hive_dialog() {
                     win.contentView.addSubview(view)
                 }
                 let right = 320, top = 0
-                for (const [words, code] of [[ok, 1000], ["取消", 0]]) {
+                for (const [words, code] of [[ok, 1000], [cancel, 0]]) {
                     const button = $.NSButton.buttonWithTitleTargetAction(words, watch, "press:"), size = button.fittingSize
                     button.tag = code
                     add(button, right -= size.width, 20, size)
@@ -195,12 +216,12 @@ hive_dialog() {
                 const timer = $.NSTimer.timerWithTimeIntervalTargetSelectorUserInfoRepeats(0.2, watch, "look:", $(), true)
                 $.NSRunLoop.currentRunLoop.addTimerForMode(timer, $.NSModalPanelRunLoopMode)
                 return app.runModalForWindow(win) == 1000 ? ok : ""
-            }' "$1" "$2" "$3" "${until:-}" 2>/dev/null) || return 2
+            }' "$1" "$2" "$3" "${until:-}" "$cancel" 2>/dev/null) || return 2
     else
         # 中文的 Mac 把“取消”当成系统自己的取消，点了只报 -128，不给出按钮的名字
         button=$(osascript -e 'on run argv' -e 'try' \
-            -e 'return button returned of (display dialog (item 3 of argv) with title (item 1 of argv) buttons {"取消", item 2 of argv} default button 2 giving up after 86400)' \
-            -e 'on error number -128' -e 'return ""' -e 'end try' -e 'end run' "$1" "$2" "$3" 2>/dev/null) || return 2
+            -e 'return button returned of (display dialog (item 3 of argv) with title (item 1 of argv) buttons {item 4 of argv, item 2 of argv} default button 2 cancel button 1 giving up after 86400)' \
+            -e 'on error number -128' -e 'return item 4 of argv' -e 'end try' -e 'end run' "$1" "$2" "$3" "$cancel" 2>/dev/null) || return 2
     fi
     [ "$button" = "$2" ]
 }
@@ -208,8 +229,8 @@ hive_dialog() {
 # 用不显示内容的格子请用户粘贴。点取消返回 1，窗口没能打开返回 2。
 hive_ask_secret() {
     local reply rc
-    reply=$(osascript -e 'on run argv' -e 'text returned of (display dialog (item 1 of argv) default answer "" with hidden answer)' \
-        -e 'end run' "$1" 2>&1)
+    reply=$(osascript -e 'on run argv' -e 'text returned of (display dialog (item 1 of argv) default answer "" with hidden answer buttons {item 2 of argv, item 3 of argv} default button 2 cancel button 1)' \
+        -e 'end run' "$1" "$(hive_text 取消 Cancel)" "$(hive_text 好 OK)" 2>&1)
     rc=$?
     [ "$rc" != 0 ] || { printf '%s\n' "$reply"; return 0; }
     if grep -Eq '[(]-128[)]|^-128$' <<<"$reply"; then return 1; fi

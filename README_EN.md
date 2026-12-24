@@ -98,23 +98,23 @@ Open that Codex chat in Orca (can't find it? Click **+** in the top tab bar, the
 Install HiveLAN, connect one computer, then walk me through a practice run: https://github.com/chenccc1001/HiveLAN
 ```
 
-The first time, Codex needs a Tailscale key so it can create invitations. Open the [Tailscale keys page](https://login.tailscale.com/admin/settings/keys), find “API access tokens” and click “Generate access token”, leaving the other options at their defaults. Copy the key and paste it only into the window that pops up on your main computer,「请先点一下下面的框，再把刚生成的管理钥匙粘贴进去，不要发到聊天里。」(Click the box below first, then paste the new key into it, not into the chat).
+The first time, Codex needs a Tailscale key so it can create invitations. Open the [Tailscale keys page](https://login.tailscale.com/admin/settings/keys), find “API access tokens” and click “Generate access token”, leaving the other options at their defaults. Copy the key. In the window that pops up on your main computer, click the box first, then paste the key there. Don't paste it into the chat.
 
 Codex then asks whether the other computer is a Mac or a Windows PC. If you're asked for approval along the way, allow it.
 
 When the invitation window opens:
 
-- **Both are Macs signed in to the same Apple Account (Apple ID):** first go to the other Mac, press <kbd>⌘</kbd> + <kbd>Space</kbd>, search for `Terminal` and open it. Then come back, click「复制邀请」(Copy invitation), and paste it over there within two minutes.
-- **Anything else:** click「复制邀请」(Copy invitation), then take it with you as shown in “The two computers can't share a clipboard” below.
+- **Both are Macs signed in to the same Apple Account (Apple ID):** first go to the other Mac, press <kbd>⌘</kbd> + <kbd>Space</kbd>, search for `Terminal` and open it. Then come back, click **Copy invitation**, and paste it over there within two minutes.
+- **Anything else:** click **Copy invitation**, then take it with you as shown in “The two computers can't share a clipboard” below.
 
 The invitation works once, expires in an hour, and is only for your own computer.
 
-**You're on track when you see the「复制邀请」window.**
+**You're on track when you see the Copy invitation window.**
 
 <details>
 <summary>The two computers can't share a clipboard</summary>
 
-Once you've clicked「复制邀请」, the invitation is already copied. Paste it into a text file and carry it over on a USB drive (in TextEdit on a Mac, choose Format → Make Plain Text first), or use AirDrop between Macs. We haven't tested these yet. Keep it out of group chats and public places. On the other computer, open the file, select everything, copy it and paste it. Don't add any line breaks.
+Once you've clicked **Copy invitation**, the invitation is already copied. Paste it into a text file and carry it over on a USB drive (in TextEdit on a Mac, choose Format → Make Plain Text first), or use AirDrop between Macs. We haven't tested these yet. Keep it out of group chats and public places. On the other computer, open the file, select everything, copy it and paste it. Don't add any line breaks.
 
 If the window has already closed, ask Codex to copy the invitation again. Do the same if nothing pastes between two Macs on the same Apple Account: you probably took longer than two minutes.
 
@@ -122,14 +122,14 @@ If the window has already closed, ask Codex to copy the invitation again. Do the
 
 ### 2. Paste one line on the other computer
 
-**If it's a Mac:** press <kbd>⌘</kbd> + <kbd>Space</kbd>, search for `Terminal` and open it. Paste the invitation with <kbd>⌘</kbd> + <kbd>V</kbd>. It fills several lines, which is normal. If a “Paste Blocked” message appears, click **Paste Anyway**. Press <kbd>Return</kbd>. At「请输入这台 Mac 的开机密码：」(Enter this Mac's login password), type the password and press <kbd>Return</kbd>. Nothing shows up as you type. That's normal.
+**If it's a Mac:** press <kbd>⌘</kbd> + <kbd>Space</kbd>, search for `Terminal` and open it. Paste the invitation with <kbd>⌘</kbd> + <kbd>V</kbd>. It fills several lines, which is normal. If a “Paste Blocked” message appears, click **Paste Anyway**. Press <kbd>Return</kbd>. When it asks for the login password for this Mac, type the password and press <kbd>Return</kbd>. Nothing shows up as you type. That's normal.
 
 **If it's a Windows PC:** click Start, search for `PowerShell` and open Windows PowerShell. Paste the invitation with <kbd>Ctrl</kbd> + <kbd>V</kbd> (it fills several lines, which is normal), then press <kbd>Enter</kbd>. When Windows asks whether to allow this app to make changes to your device, click **Yes**. Don't just press <kbd>Enter</kbd>: **No** is selected by default. A second window opens and downloads about 250 MB, which can take over ten minutes on a slow connection. Leave both windows open.
 
-**You're on track when it shows「准备好了」(Ready). Then go back to your main computer.**
+**You're on track when it says Ready. Then go back to your main computer.**
 
 <details>
-<summary>Terminal asks you to turn on「远程登录」(Remote Login)</summary>
+<summary>Terminal asks you to turn on Remote Login</summary>
 
 Open System Settings → General → Sharing and turn on Remote Login. Click the ⓘ next to it and allow your current account. Go back to the same Terminal window and press <kbd>Return</kbd>.
 
@@ -139,32 +139,32 @@ Seeing a different message? Send a photo of it to Codex on your main computer, o
 
 ### 3. Watch the first task start
 
-Go back to your main computer and give it a few minutes. You'll usually click through two windows:「登录工蜂 Codex」(Sign in to worker Codex), then a small one in the top-right corner that asks you to click「连接」(Connect) in Orca. Both are explained below. If Codex says it's pausing, wait until the other computer shows「准备好了」, then tell it to continue.
+Go back to your main computer and give it a few minutes. You'll usually click through two windows: **Sign in to Codex on the worker computer**, then a small one in the top-right corner that asks you to click **Connect** in Orca. Both are explained below. If Codex says it's pausing, wait until the other computer says Ready, then tell it to continue.
 
-Codex then opens a new chat called「main-蜂王」(main queen) and starts a practice task on its own: the worker looks at a practice folder and reports the filenames inside.
+Codex then opens a new chat called **main-蜂王** (“main queen”) and starts a practice task on its own: the worker looks at a practice folder and reports the filenames inside.
 
 **You're on track when it says the first task succeeded.**
 
 <details>
-<summary>Your main computer shows「登录工蜂 Codex」(Sign in to worker Codex)</summary>
+<summary>Your main computer shows “Sign in to Codex on the worker computer”</summary>
 
 This only appears if the other computer isn't signed in to Codex yet.
 
-1. Click「打开登录网页」(Open sign-in page). Sign in with your own ChatGPT account and confirm.
+1. Click **Open sign-in page**. Sign in with your own ChatGPT account and confirm.
 2. When the page says “Signed in to Codex”, you can close it. Codex carries on from there.
 
 </details>
 
 <details>
-<summary>A small window in the top-right corner asks you to click「连接」(Connect)</summary>
+<summary>A small window in the top-right corner asks you to click Connect</summary>
 
-This is the last click. It lets Orca use the computer you just connected. The window is in Chinese, but Orca can be in English:
+This is the last click. It lets Orca use the computer you just connected. Follow these steps:
 
 1. Click the gear at the bottom left of Orca. If a menu opens, choose Settings.
 2. Click Remote hosts on the left.
 3. Scroll down to the row named hive-a and move your mouse over it. A Connect button appears on the right. Click it.
 
-When the small window closes by itself, click Back to app at the top left. Codex tells you in the chat whether it connected, then does the rest.
+If the row is missing, click **Sync ~/.ssh/config** above the list. When the small window closes by itself, click Back to app at the top left. Codex tells you in the chat whether it connected, then does the rest.
 
 </details>
 
@@ -179,10 +179,10 @@ When the small window closes by itself, click Back to app at the top left. Codex
     <source media="(max-width: 600px)" srcset="docs/assets/chat-demo-en-mobile.svg?v=2" />
     <img src="docs/assets/chat-demo-en.svg?v=2" width="100%" alt="In main-蜂王, the queen sends worker a its first task and it reports back the card name. Then you ask for the tests, and the queen reports 3 tests failed." />
   </picture><br />
-  <sub>Illustration. The real conversation happens in the「main-蜂王」chat in Orca.</sub>
+  <sub>Illustration. The real conversation happens in the main-蜂王 chat in Orca.</sub>
 </p>
 
-Just say it in「main-蜂王」(your first worker is a, the second b; you don't have to name one, the queen can decide):
+Just say it in **main-蜂王** (your first worker is a, the second b; you don't have to name one, the queen can decide):
 
 - “Run the project tests on worker a and tell me only what failed.”<br>→ The tests run on worker a's computer. The queen passes on only the failures.
 
@@ -237,7 +237,7 @@ Tell Codex on your main computer which computer and step you're on. For example,
 </details>
 
 <details>
-<summary><b>I can't find「main-蜂王」any more</b></summary>
+<summary><b>I can't find main-蜂王 any more</b></summary>
 
 Closing its tab is harmless. Under Projects on the left of Orca there are two rows named「蜂群练习」. Click the lower one and a new Codex chat opens. Tell it what you want the worker to do, and it carries on. For work you sent out earlier, just ask how it's going.
 

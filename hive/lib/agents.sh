@@ -92,8 +92,12 @@ cmd_login() (
     fi
     hive_on_exit hive_unlock "$lock"
 
-    say "主力电脑会弹出一个小窗口，请点‘打开登录网页’。"
-    hive_dialog "登录工蜂 Codex" 打开登录网页 "请在接下来打开的网页里，登录你自己的 ChatGPT 账号。工蜂 $name 干活，用的就是这个账号的额度。"
+    local sign_in
+    sign_in=$(hive_text 打开登录网页 'Open sign-in page')
+    say "主力电脑会弹出一个小窗口，请点‘${sign_in}’。"
+    hive_dialog "$(hive_text "登录工蜂 Codex" 'Sign in to Codex on the worker computer')" "$sign_in" \
+        "$(hive_text "请在接下来打开的网页里，登录你自己的 ChatGPT 账号。工蜂 $name 干活，用的就是这个账号的额度。" \
+            "Sign in with your own ChatGPT account on the page that opens. Worker computer $name will use this account.")"
     case $? in
         0) : ;;
         1) say "先不登录了。想接着登录，请告诉我‘继续登录’。"; exit 1 ;;
