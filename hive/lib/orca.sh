@@ -66,13 +66,17 @@ _orca() {
 _orca_include() {
     local file="$HOME/.ssh/config" line old
     line="Include \"$(_enroll_base)/ssh_config\""
-    ! grep -Fxq -- "$line" "$file" 2>/dev/null || return 0
-    mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh" || return 1
-    [ ! -s "$file" ] || cp "$file" "$file.hive-bak-$(date '+%Y%m%d-%H%M%S')" || return 1
-    old=$(cat "$file" 2>/dev/null; echo .)
+    mkdir -p "$HOME/.ssh" || return 1
+    old=''
+    if [ -e "$file" ] || [ -L "$file" ]; then
+        [ -f "$file" ] || return 1
+        ! grep -Fxq -e "$line" -e "$line"$'\r' "$file" || return 0
+        [ -w "$file" ] && old=$(cat "$file" && echo .) || return 1
+        [ ! -s "$file" ] || cp "$file" "$file.hive-bak-$(date '+%Y%m%d-%H%M%S')" || return 1
+    fi
     # Windows 的记事本会在开头留个标记，只有在文件最前面才认得
     old=${old#$'\357\273\277'}
-    printf '%s\n\n%s' "$line" "${old%.}" >"$file" && chmod 600 "$file"
+    printf '%s\n\n%s' "$line" "${old%.}" >"$file"
 }
 
 # 在 Orca 里找这台工蜂。H 是那一行的编号，L 是名称，S 是连接状态，E 是 Orca 在工蜂上准备好以后的编号。

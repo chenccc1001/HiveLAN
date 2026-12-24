@@ -133,6 +133,23 @@ done
 hive() { PATH="$tmp/bin:$PATH" "$root/bin/hive" "$@"; }
 reset() { rm -rf state && mkdir state; }
 
+# 配置是链接时保留链接和权限。不能写就停，不给本人改权限。
+(
+    source "$root/lib/enroll.sh"
+    export HOME="$tmp/linked"
+    mkdir -p "$HOME/.ssh"
+    cfg=$HOME/.ssh/config
+    printf '\357\273\277Host *\r\n  User me' >original
+    cp original settings && ln -s "$tmp/settings" "$cfg" || exit 1
+    chmod 400 settings
+    if _orca_include 2>/dev/null; then fail "写入了只读配置"; fi
+    cmp original settings || exit 1
+    chmod 644 settings
+    _orca_include && [ -L "$cfg" ] && mode settings 644 || fail "更改了本人链接的权限"
+    printf 'Host *\r\n  User me' | cmp - <(tail -n +3 "$cfg") || fail "没有保留原文或留下了 BOM"
+    printf 'Include "%s/ssh_config"\r\n\r\nHost *\r\n  User me' "$HIVE_HOME" >crlf
+    cp crlf settings && _orca_include && cmp crlf settings || fail "Windows 换行时重复加入配置"
+) || exit 1
 # 两台第一次同时接入。第一台查完还没写，第二台也来查。
 (
     source "$root/lib/enroll.sh"
