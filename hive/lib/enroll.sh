@@ -840,6 +840,15 @@ cmd_remove() {
     say "已移除工蜂 ${name}。那台电脑上的练习文件夹和项目文件都还在。"
 }
 
+# 工蜂的 Codex 跟着 HiveLAN 走，程序换好了接着换它。
+_enroll_upgrade() (
+    # shellcheck disable=SC2034
+    local add_stream=yes
+    exec 3>&1
+    _enroll_copy "$1" && agents_install "$1" || exit
+    say "已更新工蜂 ${1}。"
+)
+
 cmd_update() {
     [ "$#" -eq 0 ] || die "更新全部工蜂时不用指定名字。"
     load_config
@@ -848,12 +857,12 @@ cmd_update() {
         [ -f "$conf" ] || continue
         name=${conf##*/}
         name=${name%.conf}
-        if _enroll_copy "$name"; then
-            say "已更新工蜂 ${name}。"
-        else
-            warn "更新 $name 失败，请检查连接。"
-            failed=1
-        fi
+        _enroll_upgrade "$name" | _enroll_report "$name"
+        case ${PIPESTATUS[0]} in
+            0) ;;
+            2) failed=1 ;; # 原因已经说过了
+            *) warn "更新 $name 失败，请检查连接。"; failed=1 ;;
+        esac
     done
     [ "$failed" = 0 ] || die '部分工蜂未更新，请在它们上线后告诉我“重新更新工蜂”。'
 }

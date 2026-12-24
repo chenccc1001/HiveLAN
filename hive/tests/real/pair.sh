@@ -229,7 +229,7 @@ hive() { if [ -n "${WINDIR:-}" ]; then powershell.exe -NoProfile -Command "& \"\
 invite_file="$HOME/$(zh_en '工蜂的邀请/工蜂 a 的邀请' 'Worker invitations/Invitation for worker computer a').txt"
 hive_launcher() {
     hive="$HOME/.local/bin/hive"
-    [ -z "${WINDIR:-}" ] || { printf '#!/bin/bash\nMSYS2_ARG_CONV_EXCL="*" exec cmd.exe /d /c "%s" "$@"\n' "$(cygpath -w "$HOME/.local/bin/hive.cmd")" >"$out/bin/hive"; chmod +x "$out/bin/hive"; hive="$out/bin/hive"; }
+    [ -z "${WINDIR:-}" ] || { printf '#!/bin/bash\nexec cmd.exe //d //c "%s" "$@"\n' "$(cygpath -w "$HOME/.local/bin/hive.cmd")" >"$out/bin/hive"; chmod +x "$out/bin/hive"; hive="$out/bin/hive"; }
 }
 
 remove_bee() {

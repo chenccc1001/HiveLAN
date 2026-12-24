@@ -40,7 +40,7 @@ cmd_help() {
   list                        查看所有工蜂的在线和登录状态
   status [工蜂名]             查看在线、登录和程序版本
   remove <工蜂名> [--force]   移除工蜂，保留项目（加 --force 只删主力电脑上的记录）
-  update                      把本机的 hive 同步给工蜂
+  update                      把本机的 hive 和配套的 Codex 同步给工蜂
   progress <工蜂名>           查看添加进度
   help                        显示帮助
 HELP

@@ -16,7 +16,10 @@ cp "$root/bin/hive" "$tmp/app/bin/" && cp "$root/VERSION" "$tmp/app/" &&
     cp "$root"/lib/*.sh "$tmp/app/lib/" || exit 1
 ln -s ../app/bin/hive "$tmp/bin/hive" || exit 1
 cat >"$tmp/app/lib/agents.sh" <<'SH'
-agents_install() { hive_ssh "$1" 'test -x "$HOME/.hive/bin/hive" && touch "$HOME/installed"'; }
+agents_install() {
+    [ ! -e "$FIXTURE/$1/full" ] || { echo 出错了：工蜂存不下文件。 >&2; return 2; }
+    hive_ssh "$1" 'test -x "$HOME/.hive/bin/hive" && touch "$HOME/installed"'
+}
 agents_status() { hive_ssh "$1" 'test -f "$HOME/installed" && echo logged_in'; }
 SH
 cat >>"$tmp/app/lib/worker.sh" <<'SH'
@@ -649,11 +652,18 @@ contains "$tmp/log" '没能同步'
 hive add a >"$tmp/log" 2>&1 && cmp "$tmp/app/VERSION" "$remote/VERSION" || fail "前台重试更新"
 echo 0.10.2 >"$tmp/app/VERSION"
 # 一台离线时，另一台照常更新，结果不能报成全部成功。
+rm "$tmp/a/installed" "$tmp/b/installed"
 touch "$tmp/a/offline"
 if hive update >"$tmp/log" 2>&1; then fail "有一台没更新却报成功"; fi
 contains "$tmp/log" '已更新工蜂 b' && contains "$tmp/log" '更新 a 失败' && [ "$(cat "$remote/VERSION")" = 0.10.1 ] || fail "一台离线时的更新"
 rm "$tmp/a/offline"
+# 已经说清原因的，就别再让人去查网络。
+touch "$tmp/a/full"
+if hive update >"$tmp/log" 2>&1; then fail "工蜂存不下却报成功"; fi
+contains "$tmp/log" '工蜂存不下文件' && contains "$tmp/log" '部分工蜂未更新' && absent "$tmp/log" '请检查连接' || fail "存不下时的更新"
+rm "$tmp/a/full"
 hive update || fail "更新"
+[ -e "$tmp/a/installed" ] && [ -e "$tmp/b/installed" ] || fail "更新时没换工蜂的 Codex"
 for name in a b; do cmp "$tmp/app/VERSION" "$tmp/$name/.hive/VERSION" || fail "版本"; done
 say "通过：查找设备、连接失败撤回、重复认领、单向连接、状态和更新"
 

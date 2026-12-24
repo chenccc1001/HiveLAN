@@ -330,7 +330,7 @@ If you've used an older version of HiveLAN, some access it set up, such as the s
 Update HiveLAN and my workers: https://github.com/chenccc1001/HiveLAN
 ```
 
-It updates your main computer first, then each worker, and tells you when everything is done. Connected workers, keys and practice folders all stay, so there's nothing to connect again. If a worker couldn't be updated, Codex tells you which one. Once that computer is online, just ask again.
+It updates your main computer first, then each worker, and tells you when everything is done. If there's a newer Codex for the workers, that gets sent too. It's over 100 MB per worker, so give it a little time. Connected workers, keys and practice folders all stay, so there's nothing to connect again. If a worker couldn't be updated, Codex tells you which one. Once that computer is online, just ask again.
 
 Now and then, Orca says the worker's Codex can be updated, and clicking the button ends in an error. Ignore it. HiveLAN updates the worker's Codex along with itself. The exception is a Mac that uses the Codex you had installed there yourself: keep updating that one as usual.
 

@@ -225,7 +225,13 @@ if "$hive" update >"$LAB/update" 2>&1; then fail "缺少模块仍能更新"; fi
 [ -f "$b/.hive/lib/legacy.sh" ] && [ "$(cat "$b/.hive/VERSION")" = 旧版 ] || fail "损坏的包覆盖了工蜂程序"
 [ -z "$(find "$b/.hive" -name '.upgrade.*')" ] || fail "工蜂升级失败后残留暂存目录"
 mv "$LAB/worker.sh" "$q/lib/worker.sh" || exit 1
+# 换成旧版 HiveLAN 带来的那一份 Codex，更新后要跟着换新。
+codex="$b/.hive/opt/codex"
+new=$(readlink "$codex/current") && mv "$codex/$new" "$codex/0.1.0" && ln -sfn 0.1.0 "$codex/current" || exit 1
 "$hive" update >"$LAB/update" || fail update
+contains "$LAB/update" "正在给工蜂 b 传 Codex，0%"
+[ "$(readlink "$codex/current")" = "$new" ] && [ "$("$b/.local/bin/codex" --version)" = "codex-cli $new" ] ||
+    fail "工蜂的 Codex 没有跟着更新"
 [ ! -e "$b/.hive/lib/legacy.sh" ] || fail "工蜂升级后保留了旧模块"
 contains "$LAB/update" "已更新工蜂 b"
 cmp "$q/VERSION" "$b/.hive/VERSION" && cmp "$q/lib/worker.sh" "$b/.hive/lib/worker.sh" &&
