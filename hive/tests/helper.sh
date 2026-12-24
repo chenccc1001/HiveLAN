@@ -18,3 +18,5 @@ digest() { shasum -a 256 <"$1" | cut -d' ' -f1; }
 no_han() {
     perl -CSDA -ne 'exit 1 if /\p{Han}/' "$1" || fail "出现了中文：$1"
 }
+# 真机测试有中文和英文两种搭配，各认各的字。用法：zh_en 中文 English
+zh_en() { if [ "${REAL_LANG:-}" = en ]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi; }

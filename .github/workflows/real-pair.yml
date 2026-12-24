@@ -40,16 +40,18 @@ jobs:
     defaults: { run: { shell: bash } }
     env:
       PAIR: ${{ matrix.pair }}
+      REAL_LANG: ${{ matrix.lang }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - { pair: ww, role: queen, os: windows-2025 }
           - { pair: ww, role: worker, os: windows-2025 }
-          - { pair: mw, role: queen, os: macos-26-intel }
-          - { pair: mw, role: worker, os: windows-2025 }
-          - { pair: wm, role: queen, os: windows-2025 }
-          - { pair: wm, role: worker, os: macos-26-intel }
+          # 这两种搭配走英文，别的都走中文。这样每种电脑当主力、当工蜂，两种语言都走到
+          - { pair: mw, role: queen, os: macos-26-intel, lang: en }
+          - { pair: mw, role: worker, os: windows-2025, lang: en }
+          - { pair: wm, role: queen, os: windows-2025, lang: en }
+          - { pair: wm, role: worker, os: macos-26-intel, lang: en }
           - { pair: mm, role: queen, os: macos-26-intel }
           - { pair: mm, role: worker, os: macos-26-intel }
     steps:

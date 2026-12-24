@@ -14,7 +14,9 @@ repo=${here%/hive/tests/real}
 out=$RUNNER_TEMP/real
 [ -z "${WINDIR:-}" ] || out=$(cygpath -m "$out")
 mkdir -p "$out/shots" "$out/hs" "$out/pkg" "$out/ts" "$out/bin" "$out/got" || exit 1
-export out short=sk HIVE_LANG=zh
+export out short=sk
+# GitHub 的电脑都是英文系统。中文搭配强制显示中文，英文搭配什么都不设，看程序自己认不认得出来
+[ "${REAL_LANG:-}" = en ] || export HIVE_LANG=zh
 trio_seal() { "$node" "$here/trio-seal.mjs" "$@"; }
 node=$(command -v node) python=$(command -v python3 || command -v python)
 step() { printf '\n===== %s（第 %s 秒）\n' "$*" "$SECONDS"; }
@@ -224,6 +226,7 @@ SH
 export BASH_ENV="$out/shim.sh"
 hive() { if [ -n "${WINDIR:-}" ]; then powershell.exe -NoProfile -Command "& \"\$env:USERPROFILE\\.local\\bin\\hive.cmd\" $*; exit \$LASTEXITCODE"; else "$HOME/.local/bin/hive" "$@"; fi; }
 
+invite_file="$HOME/$(zh_en '工蜂的邀请/工蜂 a 的邀请' 'Worker invitations/Invitation for worker computer a').txt"
 hive_launcher() {
     hive="$HOME/.local/bin/hive"
     [ -z "${WINDIR:-}" ] || { printf '#!/bin/bash\nMSYS2_ARG_CONV_EXCL="*" exec cmd.exe /d /c "%s" "$@"\n' "$(cygpath -w "$HOME/.local/bin/hive.cmd")" >"$out/bin/hive"; chmod +x "$out/bin/hive"; hive="$out/bin/hive"; }
@@ -253,7 +256,7 @@ if [ "$1" = queen-1 ]; then
         # shellcheck disable=SC2024
         sudo "$out/ts/tailscaled" --state="$out/ts/state" >"$out/ts/log" 2>&1 &
         sleep 3; sudo cp "$out/ts/tailscale" /usr/local/bin/tailscale; login=(sudo /usr/local/bin/tailscale)
-        defaults write -g AppleLanguages -array zh-Hans-CN
+        [ "${REAL_LANG:-}" = en ] || defaults write -g AppleLanguages -array zh-Hans-CN
     fi
     bounded 120 "${login[@]}" up --login-server="$url" --auth-key="$(cat "$out/got/$PAIR-queen")" --hostname="queen-$PAIR" --timeout=90s ${WINDIR:+--unattended} || {
         if [ "$PAIR" != trio ]; then "${login[@]}" status; bounded 10 "${login[@]}" debug daemon-logs; fi
@@ -270,22 +273,22 @@ if [ "$1" = queen-1 ]; then
     [ -n "${WINDIR:-}" ] || sudo rm -rf /Applications/Tailscale.app
     step "授权，发邀请"
     export HIVE_WIN_LOG="$out/win.log"
-    if [ -n "${WINDIR:-}" ]; then click 确定 fake-token & else click 好 fake-token & fi
+    if [ -n "${WINDIR:-}" ]; then click "$(zh_en 确定 OK)" fake-token & else click "$(zh_en 好 OK)" fake-token & fi
     hive token && grep -qx fake-token "$HOME/.hive/secrets/tailscale_api_token" || { cat "$out/win.log" 2>/dev/null; fail "授权"; }
     if [ "$PAIR" = trio ]; then
         source "$here/trio.sh" invite
         exit
     fi
     # 只有两台都是 Mac 才点「复制邀请」，别的存成文件带过去
-    button=存成文件
-    [ "$PAIR" != mm ] || button=复制邀请
+    button=$(zh_en 存成文件 'Save as a file')
+    [ "$PAIR" != mm ] || button=$(zh_en 复制邀请 'Copy invitation')
     click "$button" &
     if [ "$worker" = w ]; then hive invite a --windows; else hive invite a; fi | tr -d '\r' >"$out/invite" || fail "邀请"
     grep -Ei -- '-?-queen-?key' "$out/invite" >"$out/line" || { cat "$out/invite"; fail "没有邀请"; }
     if [ "$PAIR" = mm ]; then
         grep 邀请已复制 "$out/invite" || fail "没复制"
     else
-        grep 邀请存成了文件 "$out/invite" && [ "$(cat "$HOME/工蜂的邀请/工蜂 a 的邀请.txt")" = "$(cat "$out/line")" ] || fail "没存成文件"
+        grep 邀请存成了文件 "$out/invite" && [ "$(cat "$invite_file")" = "$(cat "$out/line")" ] || fail "没存成文件"
         sleep 4; shot 存成文件
     fi
     exit
@@ -315,7 +318,7 @@ adding=$!
 source "$here/orca.sh" prepare
 wait "$adding" || exit 1
 hive list
-[ ! -e "$HOME/工蜂的邀请/工蜂 a 的邀请.txt" ] || fail "接好了还留着邀请文件"
+[ ! -e "$invite_file" ] || fail "接好了还留着邀请文件"
 # 让测试也能用蜂王连工蜂的那几个函数
 source "$HOME/.hive/lib/common.sh"; [ -z "${WINDIR:-}" ] || source "$HOME/.hive/lib/windows.sh"
 on_bee() { hive_ssh_stdin a "$1"; }
@@ -329,7 +332,7 @@ step "登录：网页真的打开，登录结果真的转给工蜂。没有真�
 [ -z "${WINDIR:-}" ] || raw reg.exe add 'HKLM\SOFTWARE\Policies\Microsoft\Edge' /v HideFirstRunExperience /t REG_DWORD /d 1 /f >/dev/null
 hive login a >"$out/hint" 2>&1 &
 logging=$!
-click 打开登录网页
+click "$(zh_en 打开登录网页 'Open sign-in page')"
 for ((i=0; i<60; i++)); do ! grep -q 登录网页已经打开 "$out/hint" && kill -0 "$logging" 2>/dev/null || break; sleep 1; done
 cat "$out/hint"; sleep 20; shot 登录网页
 # 本人登录完，浏览器会带着结果跳回本机的这个端口。编一个假的，工蜂上的 Codex 收到后应当说对不上

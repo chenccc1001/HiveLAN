@@ -23,6 +23,9 @@ const textOf = item => typeof item.content === 'string' ? item.content
 const exec = (commands, escalate = false) => ({ exec: [commands].flat().map(cmd => ({ cmd, escalate })) });
 const say = text => ({ say: text });
 
+// 程序打开 main-蜂王 时带的那句话，中文和英文各有一种。
+const practicing = users => users.some(text => /只读练习|practice task/.test(text));
+
 const outputs = items => items.filter(item => item.type === 'custom_tool_call_output')
   .map(item => typeof item.output === 'string' ? item.output : (item.output ?? []).map(part => part.text ?? '').join('\n'));
 // 每次工具输出里放一行 JSON，逐条写明命令、退出码和输出。
@@ -87,7 +90,7 @@ function trioQueen(items, users) {
   }), true), parallel: true };
 }
 
-function queen(items) {
+function queen(items, name) {
   const done = results(items);
   const users = items.filter(item => item.type === 'message' && item.role === 'user').map(textOf);
   if (users.some(text => text.includes('HiveLAN trio:'))) return trioQueen(items, users);
@@ -103,7 +106,7 @@ function queen(items) {
   }
   if (!done.length) return exec([read('入门指引.md'), read('.hive-orca-a.txt'),
     windows ? 'if ($env:ORCA_CLI_COMMAND) { $env:ORCA_CLI_COMMAND } else { (Get-Command orca).Source }' : 'printenv ORCA_CLI_COMMAND || command -v orca',
-    ...(users.some(text => text.includes('只读练习')) ? [] : [windows ? '& "$env:ORCA_CLI_COMMAND" chat rename --name main-蜂王 --json' : '"$ORCA_CLI_COMMAND" chat rename --name main-蜂王 --json'])]);
+    ...(practicing(users) ? [] : [`${windows ? '& "$env:ORCA_CLI_COMMAND"' : '"$ORCA_CLI_COMMAND"'} chat rename --name ${name} --json`])]);
   const path = at('ORCA_CLI_COMMAND')?.output.trim();
   const orca = path && (windows ? `& ${quote(path)}` : path);
   if (!orca || !folder) return say(`缺资料，停。${JSON.stringify(done).slice(0, 600)}`);
@@ -153,9 +156,9 @@ function decide(input) {
   const users = input.filter(item => item.type === 'message' && item.role === 'user').map(textOf)
     .filter(text => !/^<(environment_context|user_instructions)|^# AGENTS\.md/.test(text.trim()));
   const prompt = users.find(text => text.includes('--type worker_done') || briefing.test(text));
-  // 新开的聊天没说自己是谁，要靠 Codex 自动带上那个文件夹里的 AGENTS.md。
-  const known = input.some(item => /^# AGENTS\.md[^]*main-蜂王/.test(textOf(item).trim()));
-  const who = prompt ? '工蜂' : known || users.some(text => text.includes('只读练习')) ? '蜂王' : '其他';
+  // 新开的聊天没说自己是谁，要靠 Codex 自动带上那个文件夹里的 AGENTS.md。该叫什么名字也写在那里。
+  const name = input.map(item => /^# AGENTS\.md[^]*这个文件夹里的 Codex 就是 (\S+?)，/.exec(textOf(item).trim())?.[1]).find(Boolean);
+  const who = prompt ? '工蜂' : name || practicing(users) ? '蜂王' : '其他';
   const kept = input.filter(item => item.type !== 'message' || item.role !== 'user' || users.includes(textOf(item)));
   const seen = outputs(input).at(-1);
   if (seen && input.at(-1).type === 'custom_tool_call_output') {
@@ -163,7 +166,7 @@ function decide(input) {
       log(who, `退出 ${exit}：${cmd.slice(0, 260)}\n    ${output.trim().slice(0, cmd.startsWith('cat 入门') ? 60 : 900).replaceAll('\n', '\n    ')}`);
     }
   }
-  const step = who === '蜂王' ? queen(kept) : who === '工蜂' ? worker(kept, prompt) : say('练习');
+  const step = who === '蜂王' ? queen(kept, name) : who === '工蜂' ? worker(kept, prompt) : say('练习');
   // 真模型会先看权限说明。写着“从不询问”时不能申请批准，只能直接运行。
   const rules = input.filter(item => item.role === 'developer').map(textOf).filter(text => text.includes('sandbox_mode')).at(-1) ?? '';
   const mode = rules.match(/`sandbox_mode` is `([\w-]+)`/)?.[1] ?? '没写';

@@ -25,7 +25,8 @@ beside() {
 }
 # 替用户点弹窗里的按钮。给了第二个参数，就先填进输入框。
 click() {
-    [ "$(ps "Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    local said
+    said=$(ps "Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
         Add-Type -Name User -Namespace Win -MemberDefinition '[DllImport(\"user32.dll\", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, string l);
             [DllImport(\"user32.dll\")] public static extern bool SetCursorPos(int x, int y); [DllImport(\"user32.dll\")] public static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);'
         \$any = [Windows.Automation.Condition]::TrueCondition
@@ -34,13 +35,16 @@ click() {
                 if (\$w.Current.ClassName -notlike 'WindowsForms*') { continue }
                 \$all = @(\$w.FindAll('Descendants', \$any) | ForEach-Object Current)
                 \$b = \$all | Where-Object { \$_.Name -eq '$1' -and \$_.ClassName -like '*.BUTTON.*' }; if (!\$b) { continue }
+                # 英文搭配里，弹窗上一个中文字都不该有
+                if ('${REAL_LANG:-}' -eq 'en' -and \"\$(\$w.Current.Name) \$(\$all.Name)\" -match '[\u4e00-\u9fff]') { '弹窗里还有中文'; exit }
                 if ('${2:-}') { \$e = \$all | Where-Object ClassName -like '*.EDIT.*'; [Win.User]::SendMessage([IntPtr]\$e.NativeWindowHandle, 12, 0, '${2:-}') | Out-Null }
                 # 用鼠标点，弹窗被挡住就点不到，和真人一样
                 \$r = \$b.BoundingRectangle; [Win.User]::SetCursorPos(\$r.X + \$r.Width / 2, \$r.Y + \$r.Height / 2) | Out-Null; Start-Sleep -Milliseconds 300
                 [Win.User]::mouse_event(2, 0, 0, 0, 0); [Win.User]::mouse_event(4, 0, 0, 0, 0); 'ok'; exit
             }
             Start-Sleep 1
-        }")" = ok ] || { echo "没等到弹窗里的「$1」"; ps 'Get-Process powershell | Where-Object { $_.MainWindowTitle } | Stop-Process'; return 1; }
+        }")
+    [ "$said" = ok ] || { echo "没等到弹窗里的「$1」 $said"; ps 'Get-Process powershell | Where-Object { $_.MainWindowTitle } | Stop-Process'; return 1; }
 }
 keys() { ps "\$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.SendKeys]::SendWait('$1')" && sleep 1; }
 command_key() { keys "^$1"; }

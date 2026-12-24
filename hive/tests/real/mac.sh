@@ -28,11 +28,18 @@ beside() {
 
 # 替用户点弹窗里的按钮。给了第二个参数，就先填进输入框。
 click() {
-    local fill='' i
+    local fill='' han='' i
     [ -z "${2:-}" ] || fill="set value of text field 1 of window 1 to \"$2\""
+    # 英文搭配里，弹窗上一个中文字都不该有
+    [ "${REAL_LANG:-}" != en ] || han='if (count static texts of window 1) = 0 then error "读不到弹窗里的字"
+        get {name of window 1, value of static texts of window 1, name of buttons of window 1}
+        set said to result as text
+        repeat with c in said
+            if id of c > 19967 and id of c < 40960 then error "弹窗里还有中文：" & said
+        end repeat'
     for ((i=0; i<30; i++)); do
         ! osascript -e 'tell application "System Events"' -e 'tell (first process whose name is "osascript")' \
-            -e "$fill" -e "click button \"$1\" of window 1" -e 'end tell' -e 'end tell' >/dev/null 2>"$out/click.log" || return 0
+            -e "$han" -e "$fill" -e "click button \"$1\" of window 1" -e 'end tell' -e 'end tell' >/dev/null 2>"$out/click.log" || return 0
         sleep 1
     done
     echo "没等到弹窗里的「$1」：$(cat "$out/click.log")"
