@@ -95,7 +95,7 @@ orca agent launch --environment local --agent codex --worktree 'path:<Q>' --surf
 
 它会先让 Orca 从那台电脑退出，再收回那边的东西。那台电脑已经不在了，就不用查活和终端，在末尾加 `--force`。
 
-做完说“工蜂 a 已经移除，Orca 里的记录也删了。Tailscale 里的设备记录要你自己删，在 [Tailscale 设备页](https://login.tailscale.com/admin/machines)。”输出说 Orca 里那一行没能删掉，就照原话转告，别说删了。那台电脑还在，就接着说“那台电脑上的项目文件都还在。‘远程登录’、Codex 登录和插着电不睡的设置也还留着，不想留就到那边改回来。”已经不在了，就接着说“那台电脑上的 Codex 登录，我这边删不掉。没抹掉就给了别人的话，请对方抹掉那台电脑。”
+做完说“工蜂 a 已经移除，Orca 里的记录也删了。Tailscale 里的设备记录要你自己删，在 [Tailscale 设备页](https://login.tailscale.com/admin/machines)。”输出说 Orca 里那一行没能删掉，就照原话转告，别说删了。那台电脑还在，要说全四样：“项目文件、‘远程登录’、Codex 登录、插着电不睡的设置都还在。”已经不在了，就接着说“那台电脑上的 Codex 登录，我这边删不掉。没抹掉就给了别人的话，请对方抹掉那台电脑。”
 
 ## 更新 HiveLAN
 
