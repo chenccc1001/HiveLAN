@@ -90,6 +90,8 @@ function Run-PowerShell([string]$Name, [string]$File, [hashtable]$Extra = @{}) {
     }
 }
 
+$env:HIVE_LANG = 'zh'
+
 function Verify-Join($Result, [string]$Label, [string[]]$Before) {
     Check ($Result.Code -eq 0) "$Label 返回 0"
     Check ($Result.Lines.Count -ge 2 -and $Result.Lines[-2] -ceq '准备好了。回主力电脑看进度就行，这个窗口可以关了。' -and

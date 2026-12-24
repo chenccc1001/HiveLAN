@@ -1,6 +1,7 @@
 #!/bin/bash
 set -u
 source "$(dirname "$0")/helper.sh" || exit 1
+export HIVE_LANG=zh
 umask 077
 root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
 tmp=$(mktemp -d) || exit 1
@@ -98,8 +99,8 @@ SH
 cat >bin/osascript <<'SH'
 #!/bin/bash
 cd "$STATE" || exit 1
-title=${@: -4:1} ok=${@: -3:1} text=${@: -2:1} until=${@: -1}
-printf '%s\n%s\n%s\n' "$title" "$ok" "$text" >>window
+title=${@: -5:1} ok=${@: -4:1} text=${@: -3:1} until=${@: -2:1} cancel=${@: -1}
+printf '%s\n' "$title" "$ok" "$text" "$cancel" >>window
 row=',{"kind":"ssh","name":"hive-a","id":"h1","connectionStatus":"%s"}'
 case ${USER_DOES:-connect} in
     quit) touch dead ;;
@@ -206,6 +207,21 @@ cmp mine "$HOME"/.ssh/config.hive-bak-* && mode "$HOME/.ssh/config" 600 || fail 
 contains "$HIVE_HOME/ssh_config" 'Host hive-a'
 contains state/window '找到“hive-a”那一行，把鼠标移上去，点右边的“连接”'
 contains state/window closed
+cp state/window chinese-window
+(
+    export HIVE_LANG=en
+    rm state/window
+    (cd "$tmp" && PATH="$tmp/bin:$PATH" USER_DOES=cancel _orca_ask hive-a "$tmp")
+    contains state/window 'Click Connect in Orca'
+    contains state/window 'Settings'
+    contains state/window 'Remote hosts'
+    contains state/window 'Sync ~/.ssh/config'
+    contains state/window 'Back to app'
+    contains state/window 'Still missing hive-a'
+    contains state/window Cancel
+    no_han state/window
+)
+mv chinese-window state/window
 contains out "‘设置 → 远程主机’"
 contains out "点左上角的‘返回应用’"
 [ "$(tail -1 out)" = '工蜂 a 接好了。' ] && [ ! -s err ] || fail "接好以后说得不对"
@@ -247,7 +263,9 @@ contains err '更新 Orca'
 absent err '还没等到你点'
 reset
 # Orca 更新时会重开一下，等它回来就接着走
-USER_DOES=restart hive attach a >out 2>err && contains out '工蜂 a 接好了' || { cat out err; fail "Orca 重开一下就不等了"; }
+HIVE_LANG=en USER_DOES=restart hive attach a >out 2>err && contains out '工蜂 a 接好了' || { cat out err; fail "Orca 重开一下就不等了"; }
+contains out "点左上角的‘Back to app’"
+no_han state/window
 reset
 if USER_DOES=offline hive attach a >out 2>err; then fail "没连上也算接好"; fi
 contains err 'Orca 没能连上工蜂 a'; contains state/window closed
@@ -286,6 +304,11 @@ contains state/calls 'skills｜install｜--skill｜orchestration｜--agent｜cod
 contains state/calls "agent｜launch｜--environment｜local｜--agent｜codex｜--worktree｜path:${Q}｜--surface｜chat｜--focus｜--prompt｜本人已要求一次只读练习。工蜂 a，练习目录「${W##*/}」"
 contains state/calls 'chat｜rename｜--environment｜local｜--session｜chat-1｜--name｜main-蜂王｜'
 contains out '第一次派活成功'; absent out "$card"
+rm state/calls
+HIVE_LANG=en hive practice a >out 2>err || fail "没有打开英文练习"
+contains state/calls 'Reply in English.'
+sed -n 's/^.*｜--prompt｜\(.*\)｜$/\1/p' state/calls | sed "s@${W##*/}@worker-practice@g" >english-prompt
+no_han english-prompt
 echo 说明 >"$HOME/.agents/skills/orchestration/SKILL.md"
 printf '{"title":"main-蜂王","orcaSessionId":"chat-1"}' >state/agents; rm state/calls
 hive practice a >out 2>err && contains out '已经开着了' && absent state/calls launch && absent state/calls rename && absent state/calls skills || fail "又开了一个"

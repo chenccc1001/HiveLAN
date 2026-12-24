@@ -2,6 +2,7 @@
 # 只在临时假根目录运行。假 sudo 从不执行安装包里的代码。
 set -u -o pipefail
 source "$(dirname "$0")/helper.sh" || exit 1
+export HIVE_LANG=zh
 export LC_ALL=C HIVE_JOIN_DRYRUN=1
 here=$(cd "$(dirname "$0")/.." && pwd) || exit 1
 script=$here/join.sh
@@ -26,7 +27,9 @@ r=$HIVE_JOIN_ROOT
 cmd=${0##*/}
 if [[ $cmd == sudo ]]; then
     if [[ $1 == -v ]]; then
-        [[ $2 == -p && $3 == '请输入这台 Mac 的开机密码：'$'\n' ]] || exit 2
+        local_prompt='请输入这台 Mac 的开机密码：'
+        if [ "$HIVE_LANG" = en ]; then local_prompt='Enter the login password for this Mac:'; fi
+        [[ $2 == -p && $3 == "$local_prompt"$'\n' ]] || exit 2
         echo 'sudo -v' >>"$r/calls"
         printf '%s' "$3" >&2
         case ${PASSWORD_RESULT:-} in
@@ -446,3 +449,15 @@ for file in join.ps1 install.ps1; do
     if grep -Eq 'curl\.exe.*2>\$null' "$here/$file"; then fail "$file 下载出错时会被旧版 PowerShell 当成异常"; fi
 done
 echo "通过：Windows 脚本的编码、引号和 Git 版本"
+
+reset_root
+HIVE_LANG=en invoke "${args[@]}" || fail '英文完整演练'
+contains "$tmp/out" 'Enter the login password for this Mac:'
+contains "$tmp/out" 'Ready. Check the progress on your main computer.'
+contains "$tmp/out" 'HIVE-JOIN-OK name=a'
+no_han "$tmp/out"
+reset_root
+touch "$r/expired"
+HIVE_LANG=en reject "Couldn't join." "${args[@]}"
+no_han "$tmp/out"
+echo '通过：英文加入成功、失败和原有完成标记'

@@ -11,6 +11,19 @@ if LC_ALL=C grep -nE '\$[A-Za-z_][A-Za-z_0-9]*[^[:print:][:space:]]' "$root"/bin
     "$root"/{lib,build,tests,tests/real}/*.sh "$root"/../scripts/*.sh; then
     fail "变量名后面直接跟了中文或全角符号"
 fi
+(
+    unset HIVE_LANG
+    defaults() { printf '(\n    "%s",\n    "%s"\n)\n' "$mock_first" "$mock_second"; }
+    mock_first=zh-Hans-CN mock_second=en-US
+    [ "$(hive_text 中文 English)" = 中文 ] || fail "AppleLanguages 首项是中文"
+    mock_first=fr-FR mock_second=zh-Hans-CN
+    [ "$(hive_text 中文 English)" = English ] || fail "AppleLanguages 首项决定语言"
+    [ "$(HIVE_LANG=zh hive_text 中文 English)" = 中文 ] || fail "强制中文"
+    [ "$(hive_text 中文)" = 中文 ] || fail "没有英文时显示中文"
+    defaults() { return 1; }
+    [ "$(hive_text 中文 English)" = 中文 ] || fail "读不到语言时显示中文"
+    [ "$(HIVE_LANG=en hive_text 中文 English)" = English ] || fail "强制英文"
+) || exit 1
 export HOME="$tmp/queen home"
 unset HIVE_HOME HIVE_SSH_SHIM
 [ "$(hive_home)" = "$HOME/.hive" ] || fail "默认目录"

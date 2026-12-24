@@ -2,6 +2,7 @@
 # 登录工蜂的 Codex。只在临时 HOME 里跑，SSH、浏览器、小窗口和 Codex 都用替身。
 set -u
 source "$(dirname "$0")/helper.sh" || exit 1
+export HIVE_LANG=zh
 root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
 tmp=$(mktemp -d) || exit 1
 trap 'rm -r "$tmp"' EXIT
@@ -59,8 +60,8 @@ SH
 cat >"$tmp/bin/osascript" <<'SH'
 #!/bin/bash
 echo "$*" >>"$HOME/dialogs"
-[[ $* = *打开登录网页* ]] && [ ! -e "$HOME/blocked" ] || exit 1
-[ -e "$HOME/cancel" ] || { echo 打开登录网页; exit; }
+[[ $* = *打开登录网页* || $* = *"Open sign-in page"* ]] && [ ! -e "$HOME/blocked" ] || exit 1
+[ -e "$HOME/cancel" ] || { echo "${@: -3:1}"; exit; }
 # 中文的 Mac 上点“取消”，真的 osascript 只报 -128
 args=()
 for arg; do [[ $arg != *'display dialog'* ]] || arg='error number -128'; args+=("$arg"); done
@@ -112,6 +113,16 @@ rm "$WORKER/unreadable"
 touch "$HOME/cancel"
 if (cmd_login a) >"$tmp/error" 2>&1; then fail "没有确认却登录"; fi
 contains "$tmp/error" "先不登录了"
+(
+    export HIVE_LANG=en
+    rm "$HOME/dialogs"
+    if cmd_login a >"$tmp/error" 2>&1; then fail "没有确认却登录"; fi
+    contains "$tmp/error" "请点‘Open sign-in page’"
+    contains "$HOME/dialogs" 'Sign in to Codex on the worker computer'
+    contains "$HOME/dialogs" 'Open sign-in page'
+    contains "$HOME/dialogs" Cancel
+    no_han "$HOME/dialogs"
+)
 rm "$HOME/cancel"
 [ ! -e "$WORKER/starts" ] && [ ! -e "$HOME/browser" ] || fail "查不清或取消后仍开始登录"
 echo "通过：查不到状态和取消时，都不开始登录"
@@ -161,7 +172,7 @@ echo "通过：后台等待、换新网页时停掉旧的、失败后释放锁"
 
 rm "$WORKER/.hive/VERSION" "$WORKER/starts" && touch "$WORKER/drop-start" "$WORKER/drop-poll" || exit 1
 rm -f "$HOME/dialogs" "$WORKER/forwards"
-cmd_login a >"$tmp/login" || fail "登录失败"
+HIVE_LANG=en cmd_login a >"$tmp/login" || fail "英文登录失败"
 cmp "$root/VERSION" "$WORKER/.hive/VERSION" || fail "登录前未同步工蜂程序"
 [ ! -e "$WORKER/drop-start" ] && [ ! -e "$WORKER/drop-poll" ] || fail "丢了回复没有再问"
 [ "$(tail -1 "$tmp/login")" = '工蜂 a 的 Codex 已登录。' ] || fail "未提示登录结果"
@@ -169,7 +180,8 @@ expect logged_in "$(agents_status a)"
 expect "${AUTH}2" "$(cat "$HOME/browser")"
 expect 1455 "$(cat "$WORKER/forwards")"
 expect 1 "$(wc -l <"$HOME/dialogs" | tr -d ' ')"
-contains "$HOME/dialogs" "工蜂 a 干活，用的就是这个账号的额度"
+contains "$HOME/dialogs" "Worker computer a will use this account."
+no_han "$HOME/dialogs"
 [ ! -e "$HIVE_HOME/login.lock" ] || fail "没有释放登录锁"
 tunnel_closed
 cmd_login a >"$tmp/again" || exit 1
@@ -177,9 +189,13 @@ expect '工蜂 a 的 Codex 已登录。' "$(cat "$tmp/again")"
 expect 1 "$(wc -l <"$HOME/dialogs" | tr -d ' ')"
 expect "${AUTH}2" "$(cat "$HOME/browser")"
 # 说明书里写的按钮和网页上的字，要和程序里的一样
-for text in 打开登录网页 'Signed in to Codex'; do
-    contains "$tmp/login" "$text"
-    for file in "$root/SKILL.md" "$root/README.md" "$root/../README.md" "$root/../README_EN.md"; do contains "$file" "$text"; done
+contains "$tmp/login" 'Open sign-in page'
+contains "$root/../README_EN.md" 'Open sign-in page'
+for file in "$root/SKILL.md" "$root/README.md" "$root/../README.md"; do
+    contains "$file" 打开登录网页
+done
+for file in "$tmp/login" "$root/SKILL.md" "$root/README.md" "$root/../README.md" "$root/../README_EN.md"; do
+    contains "$file" 'Signed in to Codex'
 done
 echo "通过：打开网页、把登录结果转给工蜂、已登录就跳过"
 

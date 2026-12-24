@@ -6,6 +6,7 @@ if [ "${1:-}" != --isolated ]; then
     exec /usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C /bin/bash "$0" --isolated
 fi
 source "$(dirname "$0")/helper.sh" || exit 1
+export HIVE_LANG=zh
 check_queen() {
     cmp "$LAB/original" "$HOME/.ssh/authorized_keys" && [ ! -e "$HOME/.ssh/config" ] ||
         fail "蜂王的 SSH 设置被修改"

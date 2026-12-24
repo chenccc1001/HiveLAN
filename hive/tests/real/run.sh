@@ -11,7 +11,7 @@ source "$here/../helper.sh" || exit 1
 repo=$(cd "$here/../../.." && pwd) || exit 1
 out=$RUNNER_TEMP/real
 mkdir -p "$out/bin" "$out/ts" "$out/hs" "$out/pkg" "$out/old" "$out/mnt" || exit 1
-export out LC_ALL=en_US.UTF-8
+export out LC_ALL=en_US.UTF-8 HIVE_LANG=zh
 # 拆开写，免得测试用的假钥匙被当成真的。
 prefix=tskey short=sk
 # 测试自己要用的，先记下位置。

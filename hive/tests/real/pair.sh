@@ -14,7 +14,7 @@ repo=${here%/hive/tests/real}
 out=$RUNNER_TEMP/real
 [ -z "${WINDIR:-}" ] || out=$(cygpath -m "$out")
 mkdir -p "$out/shots" "$out/hs" "$out/pkg" "$out/ts" "$out/bin" "$out/got" || exit 1
-export out short=sk
+export out short=sk HIVE_LANG=zh
 trio_seal() { "$node" "$here/trio-seal.mjs" "$@"; }
 node=$(command -v node) python=$(command -v python3 || command -v python)
 step() { printf '\n===== %s（第 %s 秒）\n' "$*" "$SECONDS"; }

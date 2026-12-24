@@ -14,3 +14,7 @@ absent() {
 }
 mode() { [ "$(stat -f %Lp "$1")" = "$2" ] || fail "权限不对 $1"; }
 digest() { shasum -a 256 <"$1" | cut -d' ' -f1; }
+
+no_han() {
+    perl -CSDA -ne 'exit 1 if /\p{Han}/' "$1" || fail "出现了中文：$1"
+}

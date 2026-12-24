@@ -1,6 +1,7 @@
 #!/bin/bash
 set -u
 source "$(dirname "$0")/helper.sh" || exit 1
+export HIVE_LANG=zh
 umask 077
 
 root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
@@ -57,16 +58,18 @@ SH
 printf '#!/bin/bash\necho '"'"'{"result":{"hosts":[]}}'"'"'\n' >"$tmp/bin/orca"
 cat >"$tmp/bin/osascript" <<'SH'
 #!/bin/bash
-if [[ $* = *复制邀请* ]]; then
+if [[ $* = *复制邀请* || $* = *"Copy invitation"* ]]; then
+    ok=${@: -3:1}
     echo "$*" >"$FIXTURE/dialog"
     case ${DIALOG:-} in
         cancel) echo 取消 ;;
         blocked) exit 1 ;;
-        *) echo 复制邀请 ;;
+        *) echo "$ok" ;;
     esac
     exit
 fi
 [[ $* = *'with hidden answer'* ]] || exit 2
+echo "$*" >"$FIXTURE/key-dialog"
 case ${DIALOG:-} in
     cancel) echo 'User canceled. (-128)' >&2; exit 1 ;;
     blocked) echo 'Not allowed (-1743)' >&2; exit 1 ;;
@@ -224,6 +227,25 @@ contains "$tmp/win" '$f="$env:TEMP\hive-join.ps1"'
 contains "$tmp/dialog" 'Ctrl+V'
 contains "$tmp/dialog" '打开“Windows PowerShell”'
 hive invite a >"$tmp/log" 2>&1 && cmp "$tmp/log" "$tmp/invite" || fail "两种邀请串了"
+for system in mac windows; do
+    options=()
+    [ "$system" = mac ] || options=(--windows)
+    HIVE_LANG=en API_RESULT=offline hive invite a ${options[@]+"${options[@]}"} >"$tmp/english" || fail "英文邀请"
+    line=$(cat "$tmp/clipboard")
+    printf '%s\n' "$line" >"$tmp/english-invite"
+    contains "$tmp/english-invite" 'Getting ready to connect. Keep this window open.'
+    contains "$tmp/english-invite" 'The invitation did not download.'
+    contains "$tmp/english-invite" 'fake-join-key'
+    contains "$tmp/dialog" 'Copy invitation'
+    contains "$tmp/dialog" 'Cancel'
+    no_han "$tmp/english-invite"
+    no_han "$tmp/dialog"
+done
+HIVE_LANG=en hive token </dev/null || fail "英文授权"
+contains "$tmp/key-dialog" 'Click the box below'
+contains "$tmp/key-dialog" 'Cancel OK'
+no_han "$tmp/key-dialog"
+hive invite a >/dev/null || fail "恢复中文邀请"
 rm "$cache-windows"
 line=$(grep -F -- '--queen-key' "$tmp/invite")
 [ "$line" = "$(cat "$tmp/clipboard")" ] || fail "复制的邀请不完整"
