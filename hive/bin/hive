@@ -36,7 +36,7 @@ cmd_help() {
   add <工蜂名>                等新电脑上线，连接并安装 Codex
   login <工蜂名>              登录工蜂上的 Codex
   attach <工蜂名>             接到 Orca，备好练习文件夹
-  practice <工蜂名>           打开 main-蜂王，请它派一次练习
+  practice <工蜂名> [聊天语言] 打开 main-蜂王，请它派一次练习
   list                        查看所有工蜂的在线和登录状态
   status [工蜂名]             查看在线、登录和程序版本
   remove <工蜂名> [--force]   移除工蜂，保留项目（加 --force 只删主力电脑上的记录）
