@@ -163,10 +163,13 @@ cmd_invite() (
     fi
     say '邀请从首次生成起一小时内有效，只能用一次，请勿转发。'
     say "$line"
+    text='复制后，把邀请私下传到另一台电脑，比如存成文本文件，用 U 盘带过去，在那边再复制一次。'
     if [ "$system" = windows ]; then
-        text='复制后，先把邀请私下传到另一台 Windows 电脑，在那边再复制一次。然后点“开始”，搜 PowerShell，打开“Windows PowerShell”。按 Ctrl+V 粘贴，再按回车。'
+        text="$text"'然后点“开始”，搜 PowerShell，打开“Windows PowerShell”。按 Ctrl+V 粘贴，再按回车。'
+    elif hive_on_windows; then
+        text="$text"'然后按 ⌘ 空格，搜“终端”并打开。按 ⌘V 粘贴，再按回车。'
     else
-        text='复制后去另一台 Mac，按 ⌘ 空格搜“终端”。打开后按 ⌘V 粘贴，再按回车。粘贴不出来，就把邀请私下传过去，在那边再复制。'
+        text='先去另一台 Mac，按 ⌘ 空格，搜“终端”并打开。再回来点“复制邀请”，两分钟内过去按 ⌘V 粘贴，再按回车。粘贴不出来，就把邀请私下传过去，在那边再复制。'
     fi
     hive_dialog "复制邀请：工蜂 $1" 复制邀请 "$text" && hive_copy "$line" && { say "邀请已复制。"; return 0; }
     say "没有自动复制，请复制上面一整行。"

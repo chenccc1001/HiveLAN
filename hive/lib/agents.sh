@@ -105,7 +105,7 @@ cmd_login() (
         unknown) die "暂时查不到工蜂 $name 的登录状态，请稍后重试。" ;;
     esac
     port=$(_login_port "$url") && _login_tunnel "$name" "$port" "$lock" ||
-        die "这次没能在主力电脑上登录，可以告诉我‘重试’。还不行，就到工蜂 $name 那台电脑，打开‘终端’（Windows 是 PowerShell），输入 codex login 按回车，在弹出的网页里登录，再告诉我‘继续’。"
+        die "这次没能在主力电脑上登录，可以告诉我‘重试’。还不行，就到工蜂 $name 那台电脑，打开‘终端’（Windows 先重启，再打开 PowerShell），输入 codex login 按回车，在弹出的网页里登录，再告诉我‘继续’。"
     hive_open_url "$url" || say "网页没能自动打开，请在主力电脑的浏览器里打开这个网址：$url"
     say "登录网页已经打开。请照网页提示登录并确认，看到 Signed in to Codex（已登录 Codex）就可以关掉它。最多等 10 分钟。"
     started=$SECONDS next=$((SECONDS + 30))

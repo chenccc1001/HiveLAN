@@ -206,7 +206,7 @@ cache="$HIVE_HOME/secrets/invite-a"
 mode "$cache" 600
 for path in "$HIVE_HOME"/secrets/*; do [ "$path" = "$token" ] || [ "$path" = "$cache" ] || fail "留下临时凭据"; done
 contains "$tmp/dialog" '另一台 Mac'
-contains "$tmp/dialog" '⌘ 空格搜“终端”'
+contains "$tmp/dialog" '搜“终端”并打开'
 contains "$tmp/dialog" '⌘V'
 contains "$tmp/dialog" '再按回车'
 # Windows 的邀请是另一行，和 Mac 的分开存。

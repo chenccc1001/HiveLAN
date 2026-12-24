@@ -11,7 +11,7 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $system = "$env:SystemRoot\System32"
 $tailscale = "$env:ProgramFiles\Tailscale\tailscale.exe"
-$failed = '没能接好这台电脑。请回主力电脑，把下面这段话发给 Codex，拍张照也行。'
+$failed = '没能接好这台电脑。请先把邀请再粘贴一次。还是这样，就给下面这段话拍张照，发给主力电脑上的 Codex。'
 
 # 能给用户看的话。其他异常只记下来，另给一句中文。
 class HiveStop : Exception { HiveStop([string]$text) : base($text) {} }
@@ -240,7 +240,7 @@ if ($Elevated) {
 $report = ''
 try {
     $me = [Security.Principal.WindowsIdentity]::GetCurrent()
-    if ($me.Name -like 'AzureAD\*') { Stop-Hive '这台电脑登录的是公司或学校账号，Windows 不允许这种账号远程登录。请换用这台电脑上的本地账号。' }
+    if ($me.Name -like 'AzureAD\*') { Stop-Hive '这台电脑登录的是公司或学校账号，Windows 不允许这种账号远程登录。请换用这台电脑上的本地管理员账号。' }
     # 普通账号远程登录后，系统不许它在后台启动程序，登录 ChatGPT 那一步走不下去
     if ($me.Claims.Value -notcontains 'S-1-5-32-544') { Stop-Hive '这个账号不是管理员。请换成管理员账号登录这台电脑，再粘贴一次邀请。' }
     $Login = $me.Name.Split('\')[-1]

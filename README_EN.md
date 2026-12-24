@@ -69,23 +69,30 @@ https://github.com/user-attachments/assets/73b24490-56d0-468c-b76d-c425997f7335
 
 **Before you start:**
 
-- [ ] Both computers are online. Macs need macOS 13.5 or later. Windows 11 is best; if you're still on Windows 10, update it to 22H2 first. If one is a laptop, plug it in and keep the lid open.
-- [ ] On your main computer, install Tailscale ([Mac](https://tailscale.com/download/mac) · [Windows](https://tailscale.com/download/windows)), sign in and connect. It's free for personal use and lets your computers find each other across routers. You don't need to install it on the other one.
+- [ ] Both computers are online. Macs need macOS 13.5 or later. Windows 11 is best; if you're still on Windows 10, install all its updates first. If one is a laptop, plug it in and keep the lid open.
+- [ ] On your main computer, install Tailscale ([Mac](https://tailscale.com/download/mac) · [Windows](https://tailscale.com/download/windows)), sign in with an Apple, Microsoft or Google account, and connect. If your Mac asks to allow an extension or a VPN, allow both. It's free for personal use and lets your computers find each other across routers. Don't install it on the other one: that happens by itself when you connect it.
 - [ ] On your main computer, install Orca. It's a free, open-source app that runs several AI chats in one window.
   - Mac: download it for [Apple silicon](https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg) or [Intel](https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg) (Apple menu → About This Mac shows your chip), open the download, drag Orca to Applications, then open it.
   - Windows: download the [installer](https://github.com/stablyai/orca/releases/latest/download/orca-windows-setup.exe) and double-click it. After a few minutes, Orca opens by itself.
   - If GitHub is slow or won't open, get the same files from Orca's own site: [Apple silicon](https://downloads.orca.dev/latest/orca-macos-arm64.dmg) · [Intel](https://downloads.orca.dev/latest/orca-macos-x64.dmg) · [Windows](https://downloads.orca.dev/latest/orca-windows-setup.exe).
 - [ ] Open Orca for the first time: choose **Chat UI**, pick **Codex** as the default agent, and click **Continue** on the other pages. Then click **Install Codex**. When it's done, click **Sign in** and use your ChatGPT account on the page that opens (on Windows, if you don't see it, click the browser icon highlighted on the taskbar). If it says “Couldn't install Codex” and **Try again** doesn't help, follow the macOS or Windows steps in [OpenAI's own instructions](https://developers.openai.com/codex/cli), then quit Orca, open it again and sign in.
-- [ ] Back in Orca, click the **Codex Chat** tab at the top, say “hi” to Codex and get a reply.
-- [ ] On the other computer, you're signed in as an administrator, and chatgpt.com opens in the browser. If it's a Mac, that account needs a login password. Never set one? Do it in System Settings → Users & Groups.
+- [ ] Back in Orca, click the **Codex Chat** tab at the top and close the intro card with ×. Say “hi” to Codex and get a reply.
+- [ ] On the other computer, you're signed in with the account you normally install apps with (an administrator), and chatgpt.com opens in the browser. If it's a Mac, that account needs a login password. Never set one? Do it in System Settings → Users & Groups.
 - [ ] If the other computer goes online through a proxy app, turn on the app's TUN mode (also called enhanced mode). With only the system proxy on, web pages open but the worker's Codex can't connect.
+
+<details>
+<summary>A window offers to install the “command line developer tools”</summary>
+
+This can appear on either Mac if it's brand new. It's Apple's own prompt, because Orca uses one of these tools. Click **Install**, then **Agree**. It all downloads in the background: you don't need to wait, and the practice run works without it.
+
+</details>
 
 > [!IMPORTANT]
 > **Only connect computers you control and trust.** Setup turns on remote login (SSH) on the other computer so your main one can control it, and AI working there may read and change files without asking you each time. [What changes on the other computer (Chinese)](hive/README.md#接入后另一台电脑会开放什么)
 
 ### 1. Send a message on your main computer
 
-Open that Codex chat in Orca (can't find it? Click **+** in the top tab bar → Codex and pick the chat, not the one marked “(CLI)”), then send:
+Open that Codex chat in Orca (can't find it? Click **+** in the top tab bar, then **Codex**, to open a new one), then send:
 
 ```text
 Install HiveLAN, connect one computer, then walk me through a practice run: https://github.com/chenccc1001/HiveLAN
@@ -95,26 +102,31 @@ The first time, Codex needs a Tailscale key so it can create invitations. Open t
 
 Codex then asks whether the other computer is a Mac or a Windows PC. If you're asked for approval along the way, allow it.
 
-When the invitation window opens, click「复制邀请」(Copy invitation). If both are Macs signed in to the same Apple Account (Apple ID), go to the other one and paste it within about two minutes. Otherwise, don't walk over yet: “Nothing pastes” in the next step shows how to take the invitation with you. The invitation works once, expires in an hour, and is only for your own computer.
+When the invitation window opens:
+
+- **Both are Macs signed in to the same Apple Account (Apple ID):** first go to the other Mac, press <kbd>⌘</kbd> + <kbd>Space</kbd>, search for `Terminal` and open it. Then come back, click「复制邀请」(Copy invitation), and paste it over there within two minutes.
+- **Anything else:** click「复制邀请」(Copy invitation), then take it with you as shown in “The two computers can't share a clipboard” below.
+
+The invitation works once, expires in an hour, and is only for your own computer.
 
 **You're on track when you see the「复制邀请」window.**
 
-### 2. Paste one line on the other computer
-
-**If it's a Mac:** press <kbd>⌘</kbd> + <kbd>Space</kbd>, search for `Terminal` and open it. Paste the invitation with <kbd>⌘</kbd> + <kbd>V</kbd>. If a “Paste Blocked” message appears, click **Paste Anyway**. Press <kbd>Return</kbd>. At「请输入这台 Mac 的开机密码：」(Enter this Mac's login password), type the password and press <kbd>Return</kbd>. Nothing shows up as you type. That's normal.
-
-**If it's a Windows PC:** click Start, search for `PowerShell` and open Windows PowerShell. Paste the invitation with <kbd>Ctrl</kbd> + <kbd>V</kbd>, then press <kbd>Enter</kbd>. When Windows asks whether to allow this app to make changes to your device, click **Yes**. Don't just press <kbd>Enter</kbd>: **No** is selected by default. A second window opens and downloads about 250 MB, which can take over ten minutes on a slow connection. Leave both windows open.
-
-**You're on track when it shows「准备好了」(Ready). Then go back to your main computer.**
-
 <details>
-<summary>Nothing pastes</summary>
+<summary>The two computers can't share a clipboard</summary>
 
-Between two Macs on the same Apple Account, copied text only lasts about two minutes. Open Terminal on the other Mac first. Then go back to your main computer, ask Codex to copy the invitation again, click「复制邀请」and paste it right away.
+Once you've clicked「复制邀请」, the invitation is already copied. Paste it into a text file and carry it over on a USB drive (in TextEdit on a Mac, choose Format → Make Plain Text first), or use AirDrop between Macs. We haven't tested these yet. Keep it out of group chats and public places. On the other computer, open the file, select everything, copy it and paste it. Don't add any line breaks.
 
-In every other case, the two computers don't share a clipboard. The chat on your main computer shows the full invitation line; if it doesn't, tell Codex you can't paste between the two. Move that whole line to the other computer privately, for example as a text file on a USB drive (in TextEdit on a Mac, choose Format → Make Plain Text first), or with AirDrop between Macs. We haven't tested these yet. Keep it out of group chats and public places. Then copy the whole line there, with no line breaks in it, and paste it.
+If the window has already closed, ask Codex to copy the invitation again. Do the same if nothing pastes between two Macs on the same Apple Account: you probably took longer than two minutes.
 
 </details>
+
+### 2. Paste one line on the other computer
+
+**If it's a Mac:** press <kbd>⌘</kbd> + <kbd>Space</kbd>, search for `Terminal` and open it. Paste the invitation with <kbd>⌘</kbd> + <kbd>V</kbd>. It fills several lines, which is normal. If a “Paste Blocked” message appears, click **Paste Anyway**. Press <kbd>Return</kbd>. At「请输入这台 Mac 的开机密码：」(Enter this Mac's login password), type the password and press <kbd>Return</kbd>. Nothing shows up as you type. That's normal.
+
+**If it's a Windows PC:** click Start, search for `PowerShell` and open Windows PowerShell. Paste the invitation with <kbd>Ctrl</kbd> + <kbd>V</kbd> (it fills several lines, which is normal), then press <kbd>Enter</kbd>. When Windows asks whether to allow this app to make changes to your device, click **Yes**. Don't just press <kbd>Enter</kbd>: **No** is selected by default. A second window opens and downloads about 250 MB, which can take over ten minutes on a slow connection. Leave both windows open.
+
+**You're on track when it shows「准备好了」(Ready). Then go back to your main computer.**
 
 <details>
 <summary>Terminal asks you to turn on「远程登录」(Remote Login)</summary>
@@ -127,7 +139,7 @@ Seeing a different message? Send a photo of it to Codex on your main computer, o
 
 ### 3. Watch the first task start
 
-Go back to your main computer. If Codex says it's pausing, wait until the other computer shows「准备好了」, then come back and tell it to continue. The first time, you'll usually click through two windows:「登录工蜂 Codex」(Sign in to worker Codex), then a small one in the top-right corner that asks you to click「连接」(Connect) in Orca. Both are explained below.
+Go back to your main computer and give it a few minutes. You'll usually click through two windows:「登录工蜂 Codex」(Sign in to worker Codex), then a small one in the top-right corner that asks you to click「连接」(Connect) in Orca. Both are explained below. If Codex says it's pausing, wait until the other computer shows「准备好了」, then tell it to continue.
 
 Codex then opens a new chat called「main-蜂王」(main queen) and starts a practice task on its own: the worker looks at a practice folder and reports the filenames inside.
 
@@ -153,13 +165,6 @@ This is the last click. It lets Orca use the computer you just connected. The wi
 3. Scroll down to the row named hive-a and move your mouse over it. A Connect button appears on the right. Click it.
 
 When the small window closes by itself, you're connected. Click Back to app at the top left to return to the chat. Codex does the rest.
-
-</details>
-
-<details>
-<summary>A window offers to install the “command line developer tools”</summary>
-
-This can appear on either Mac if it's brand new. It's Apple's own prompt, because Orca uses one of these tools. Click **Install**, then **Agree**. It all downloads in the background: you don't need to wait, and the practice run works without it.
 
 </details>
 
