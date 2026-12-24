@@ -100,6 +100,7 @@ cd "$STATE" || exit 1
 title=${@: -4:1} ok=${@: -3:1} text=${@: -2:1} until=${@: -1}
 printf '%s\n%s\n%s\n' "$title" "$ok" "$text" >>window
 case ${USER_DOES:-connect} in
+    quit) touch dead ;;
     none) echo "$ok"; exit ;;
     cancel) echo; exit ;;
     blocked) ( /bin/sleep 0.3; "$CONNECT" ) >/dev/null 2>&1 & exit 1 ;;
@@ -215,6 +216,14 @@ wait
 reset; touch state/dead
 if hive attach a >out 2>err; then fail "Orca 没开也算接好"; fi
 contains err '请在主力电脑上打开 Orca'
+reset
+# 等待中途 Orca 退出了。让测试里的时间快走，避免真的等半小时。
+echo 'sleep() { /bin/sleep 0.1; SECONDS=$((SECONDS + 600)); }' >fast
+if USER_DOES=quit BASH_ENV="$tmp/fast" hive attach a >out 2>err; then fail "Orca 退出仍说接好了"; fi
+contains state/window closed
+contains err 'Orca 没有回应'
+contains err '更新 Orca'
+absent err '还没等到你点'
 reset
 if USER_DOES=offline hive attach a >out 2>err; then fail "没连上也算接好"; fi
 contains err 'Orca 没能连上工蜂 a'; contains state/window closed

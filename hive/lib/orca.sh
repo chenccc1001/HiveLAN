@@ -62,6 +62,10 @@ _orca() {
     MSYS2_ARG_CONV_EXCL='*' "$cli" "$@" 2>>"$(hive_home)/connection.log"
 }
 
+_orca_unavailable() {
+    die 'Orca 没有回应。请在主力电脑上打开 Orca，再告诉我“重试”。已经开着却反复这样，请更新 Orca 后再试。'
+}
+
 # Orca 会自己读 ~/.ssh/config，把里面的电脑列在设置里。只在最上面加一行，别的原样留着。
 _orca_include() {
     local file="$HOME/.ssh/config" line old
@@ -132,7 +136,7 @@ cmd_attach() (
     tmp=$(mktemp -d "$home/attach.XXXXXXXX") || die "创建临时文件夹失败。"
     hive_on_exit _orca_done "$tmp"
     _enroll_ssh_config "$home/ssh_config" include || die '没能写入 ~/.ssh/config，请看看它是不是锁住了，再告诉我“重试”。'
-    _orca_look "$name" "$tmp/list" || die 'Orca 没有回应。请在主力电脑上打开 Orca，再告诉我“重试”。'
+    _orca_look "$name" "$tmp/list" || _orca_unavailable
     deadline=$((SECONDS + 1800)) next=$((SECONDS + 30)) patience=$((SECONDS + 60)) was=$S
     until _orca_ready; do
         if [ -e "$tmp/done" ]; then
@@ -170,7 +174,7 @@ cmd_attach() (
             next=$((SECONDS + 30))
         fi
         sleep 2
-        _orca_look "$name" "$tmp/list"
+        _orca_look "$name" "$tmp/list" || _orca_unavailable
     done
     : >"$tmp/done"
     _orca_folders "$name" "$H" "$E" || exit 1
@@ -240,7 +244,7 @@ cmd_practice() (
     [ -s "$HOME/.agents/skills/orchestration/SKILL.md" ] ||
         _orca skills install --skill orchestration --agent codex >/dev/null || die "没能装上 Orca 的派活说明，请重试。"
     list=$(_orca agent list --environment local --worktree "path:$q" --json) && count=$(json_get - result.agents <<<"$list") ||
-        die 'Orca 没有回应。请在主力电脑上打开 Orca，再告诉我“重试”。'
+        _orca_unavailable
     if [ "$count" != 0 ]; then
         # 上次来不及改名，这里补上
         [ "$(json_get - result.agents.0.title <<<"$list")" = main-蜂王 ] ||
