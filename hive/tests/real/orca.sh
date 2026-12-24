@@ -178,8 +178,13 @@ row=hive-a
 if [ "${UPGRADE:-}" = 1 ]; then
     # 0.4 版是手工填表加的，那一行叫“工蜂 a”。升级后要接着用它，不多出一行
     row='工蜂 a'
-    ui eval "window.api.ssh.addTarget({ target: { label: '$row', port: 22, username: 'bee', host: '$(sed -n 's/^HOST=//p' "$HOME/.hive/workers/a.conf")',
-        identityFile: '$HOME/.hive/keys/queen_ed25519' } }).then(() => '有了旧版加的那一行')" || fail "没能加上旧版的那一行"
+    # Orca 可能刚重新打开，窗口还没画好
+    for ((i=0; i<30; i++)); do
+        ! ui eval "window.api.ssh.addTarget({ target: { label: '$row', port: 22, username: 'bee', host: '$(sed -n 's/^HOST=//p' "$HOME/.hive/workers/a.conf")',
+            identityFile: '$HOME/.hive/keys/queen_ed25519' } }).then(() => '有了旧版加的那一行')" 2>"$out/ui.log" || break
+        sleep 1
+    done
+    [ "$i" -lt 30 ] || { cat "$out/ui.log"; fail "没能加上旧版的那一行"; }
 fi
 orca_attach a "$row"
 orca_practice a
