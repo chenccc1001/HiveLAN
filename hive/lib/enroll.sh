@@ -182,7 +182,7 @@ cmd_invite() (
         [ "$rc" != 0 ] || choice=copy
     fi
     if [ "$rc" = 1 ]; then
-        die '邀请还没发。想接着来，请说“继续”。'
+        die '邀请窗口关掉了。还没把邀请带过去，就说“继续”，会再弹一次。已经带过去了，等那台显示“准备好了”再说“继续”。'
     elif [ "$rc" = 2 ]; then
         say '弹窗没能打开。请把下面一整行单独发给本人。'
     elif [ "$choice" = copy ]; then
@@ -285,6 +285,30 @@ _enroll_find_peer() {
 # 主力电脑自己的 Tailscale 断开时，status 照样成功，只是看不到别人。- 表示从标准输入读。
 _enroll_tailnet_off() {
     [ "$(json_get "$1" BackendState)" != Running ]
+}
+
+# 连不上工蜂时，先看是不是主力电脑自己的事
+_enroll_reach() {
+    local peers
+    # 应用退出后，这条命令直接失败，不会给出状态
+    if ! peers=$(TAILSCALE_BE_CLI=1 hive_before "$((SECONDS + 10))" "$(tailscale_cli 2>/dev/null)" status --json 2>/dev/null) ||
+        _enroll_tailnet_off - <<<"$peers"; then
+        echo off
+    elif [[ $peers != *"\"$1\""* ]]; then
+        echo missing
+    else
+        echo asleep
+    fi
+}
+
+_enroll_unreachable() {
+    local HOST USER OS ARCH ADDED
+    worker_conf "$1"
+    case $(_enroll_reach "$HOST") in
+        off) die '主力电脑的 Tailscale 没连上。请打开它，登录并连接，再告诉我“继续”。' ;;
+        missing) die "主力电脑的 Tailscale 里没有工蜂 $1。请先看看登录的是不是原来的账号，好了告诉我‘继续’。${2:-}" ;;
+    esac
+    die "工蜂 $1 现在连不上。请看看那台电脑是不是睡着了、断网了，或者重启后停在登录画面。好了告诉我‘继续’。${2:-}"
 }
 
 _enroll_peer() {
@@ -634,8 +658,7 @@ cmd_connect() (
     elif [ -f "$conf" ]; then
         say "工蜂 $1 以前接过，这次只检查一遍。要接的是另一台电脑，就换个名字。"
         # 睡着的刚叫醒时，要过一会儿才连得上
-        hive_ssh "$1" true || hive_ssh "$1" true ||
-            die "工蜂 $1 现在连不上。请看看那台电脑是不是睡着了、断网了，或者重启后停在登录画面。好了告诉我‘继续’。重装过系统的话，就说‘工蜂 $1 重装过系统’。"
+        hive_ssh "$1" true || hive_ssh "$1" true || _enroll_unreachable "$1" "重装过系统的话，就说‘工蜂 $1 重装过系统’。"
     else
         _enroll_joined "$1"
         case $? in
@@ -733,18 +756,14 @@ _enroll_add() (
 )
 
 _enroll_show() {
-    local mode=$1 name=$2 HOST USER OS ARCH ADDED login peers
+    local mode=$1 name=$2 HOST USER OS ARCH ADDED login
     worker_conf "$name"
     if ! hive_ssh "$name" true >/dev/null 2>&1; then
-        # 应用退出后，这条命令直接失败，不会给出状态
-        if ! peers=$(TAILSCALE_BE_CLI=1 hive_before "$((SECONDS + 10))" "$(tailscale_cli 2>/dev/null)" status --json 2>/dev/null) ||
-            _enroll_tailnet_off - <<<"$peers"; then
-            say "$name  查不到，主力电脑的 Tailscale 没连上，请先打开它并连接"
-        elif [[ $peers != *"\"$HOST\""* ]]; then
-            say "$name  查不到，主力电脑的 Tailscale 里没有这台电脑，请先看看登录的是不是原来的账号"
-        else
-            say "$name  离线或无法连接  $OS/$ARCH"
-        fi
+        case $(_enroll_reach "$HOST") in
+            off) say "$name  查不到，主力电脑的 Tailscale 没连上，请先打开它并连接" ;;
+            missing) say "$name  查不到，主力电脑的 Tailscale 里没有这台电脑，请先看看登录的是不是原来的账号" ;;
+            *) say "$name  离线或无法连接  $OS/$ARCH" ;;
+        esac
         return 0
     fi
     login=$(agents_status "$name") || login=

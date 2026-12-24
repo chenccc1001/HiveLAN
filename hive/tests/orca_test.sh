@@ -93,6 +93,7 @@ case "$1 $2" in
     'agent launch') echo '{"result":{"outcome":{"kind":"structured","sessionId":"chat-1"}}}' ;;
     'chat rename') echo "{\"result\":{\"applied\":${APPLIED:-true}}}" ;;
     'terminal list') echo '{"result":{"terminals":[{"handle":"t1"},{"handle":"t2"}]}}' ;;
+    'host rm') sed "s/,{[^}]*\"id\":\"${4#ssh:}\"[^}]*}//" rows >rows.new && mv rows.new rows; echo '{"result":{}}' ;;
     *) echo '{"result":{}}' ;;
 esac
 SH
@@ -127,6 +128,7 @@ printf ',{"id":"e1","orcadDeployment":{"sshTargetId":"h1"}},{"id":"e9","orcadDep
 echo true >reach-e1
 SH
 printf '#!/bin/bash\nexec /bin/sleep 0.05\n' >bin/sleep
+printf '#!/bin/bash\necho "{\\"BackendState\\":\\"${NET:-Running}\\",\\"Peer\\":{\\"one\\":{\\"TailscaleIPs\\":[\\"100.x.y.z\\"]}}}"\n' >bin/tailscale
 export STATE="$tmp/state" CONNECT="$tmp/bin/connected" ORCA_CLI_COMMAND="$tmp/bin/orca" HIVE_SSH_SHIM="$tmp/shim"
 cat >"$HIVE_SSH_SHIM" <<'SH'
 #!/bin/bash
@@ -248,6 +250,8 @@ contains err '请告诉我“继续”'
 reset
 if DROP=1 hive attach a >out 2>err; then fail "那台睡着了也算接好"; fi
 contains err '工蜂 a 现在连不上'; [ ! -e state/window ] || fail "那台睡着了还请本人去点"
+if DROP=1 NET=Stopped hive attach a >out 2>err; then fail "主力电脑没联网也算接好"; fi
+contains err '主力电脑的 Tailscale 没连上'; absent err 睡着
 printf ',{"kind":"ssh","name":"hive-a","id":"h1","connected":false,"connectionStatus":"reconnecting"}' >state/rows
 ( /bin/sleep 0.5; "$CONNECT" ) &
 hive attach a >out 2>err && [ ! -e state/window ] || fail "Orca 正在自己连，还弹了小窗口"
@@ -385,6 +389,14 @@ grep -E '^(terminal|environment.stop|host.rm)' state/calls | cut -d｜ -f1-6 >st
 printf '%s\n' 'terminal｜list｜--environment｜e1｜--json｜' 'terminal｜close｜--environment｜e1｜--terminal｜t1' 'terminal｜close｜--environment｜e1｜--terminal｜t2' \
     'environment｜stop｜--environment｜e1｜--yes｜--json' 'host｜rm｜--host｜ssh:h1｜--json｜' | cmp - steps || { cat steps; fail "移除的顺序"; }
 [ "$(cat "$HIVE_HOME/retired")" = a ] && [ ! -e "$Q/.hive-orca-a.txt" ] && [ -e "$Q/.hive-orca-b.txt" ] && [ ! -e "$HOME/a/.hive" ] || fail "移除后的记录"
+# “还是没有”点早了，Orca 里新旧两行都在，两行都删，名字只往后排一次
+cp record "$Q/.hive-orca-a.txt"
+printf 'HOST=100.x.y.z\nUSER=worker-a\nOS=darwin\n' >"$HIVE_HOME/workers/a.conf"
+mkdir -p "$HOME/a/.hive" && echo worker >"$HOME/a/.hive/role" || exit 1
+printf ',{"kind":"ssh","name":"hive-a","id":"h1"},{"kind":"ssh","name":"my-server","id":"h7"},{"kind":"ssh","name":"hive-a-2","id":"h2"}' >state/rows; rm state/calls
+hive remove a >out 2>err || { cat out err; fail "有两行时移除"; }
+[ "$(cat state/rows)" = ',{"kind":"ssh","name":"my-server","id":"h7"}' ] || { cat state/rows; fail "旧的那一行还留在 Orca 里"; }
+[ "$(grep -c 'environment｜stop' state/calls)" = 1 ] && [ "$(cat "$HIVE_HOME/retired")" = $'a\na' ] || fail "删两行时多做了事"
 printf ',{"kind":"ssh","name":"hive-b","id":"h1"}' >state/rows; rm state/calls
 DROP=1 hive remove b --force >out 2>err && contains state/calls 'environment｜forget｜--environment｜e1｜--yes｜' && absent state/calls terminal && contains state/calls 'host｜rm｜' || fail "那台电脑不在了，没能只在这边忘掉"
 # Orca 没开时强制移除也必须收回派活记录，否则蜂王仍能从旧记录找到它。

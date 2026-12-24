@@ -92,7 +92,7 @@ _orca_look() {
     _orca host list --json >"$file" && count=$(json_get "$file" result.hosts) || return 1
     for ((i=0; i<count; i++)); do
         label=$(json_get "$file" "result.hosts.$i.name")
-        [ "$label" = "$alias" ] || [ "$label" = "工蜂 $1" ] || continue
+        [ "$label" = "$alias" ] || [ "$label" = "hive-$1" ] || [ "$label" = "工蜂 $1" ] || continue
         [ "$(json_get "$file" "result.hosts.$i.kind")" = ssh ] && [ "$S" != connected ] || continue
         L=$label
         H=$(json_get "$file" "result.hosts.$i.id")
@@ -136,7 +136,7 @@ cmd_attach() (
     worker_conf "$name"
     _enroll_name "$name"
     # 那台睡着了的话，Orca 也连不上，别让本人白点
-    hive_ssh "$name" true || die "工蜂 $name 现在连不上。请看看那台电脑是不是睡着了、断网了，或者重启后停在登录画面。好了告诉我‘继续’。"
+    hive_ssh "$name" true || _enroll_unreachable "$name"
     home=$(hive_home)
     tmp=$(mktemp -d "$home/attach.XXXXXXXX") || die "创建临时文件夹失败。"
     hive_on_exit _orca_done "$tmp"
@@ -302,23 +302,26 @@ cmd_practice() (
 
 # 移除工蜂前，先让 Orca 从那台电脑退出，再删掉它那一行。那台电脑不在了，就只在这边忘掉它。
 _orca_drop() (
-    local name=$1 stop=${2:-stop} home tmp handles count i H L S E
+    local name=$1 stop=${2:-stop} home tmp handles count i H L S E gone='' retire=no
     home=$(hive_home)
     tmp=$(mktemp -d "$home/drop.XXXXXXXX") || return 1
     hive_on_exit rm -rf "$tmp"
-    _orca_look "$name" "$tmp/list" || return 1
-    if [ -n "$E" ]; then
-        # 还有终端开着，Orca 不肯退出
-        if [ "$stop" = stop ] && _orca terminal list --environment "$E" --json >"$tmp/list"; then
-            count=$(json_get "$tmp/list" result.terminals) || count=0
-            handles=$(for ((i=0; i<count; i++)); do json_get "$tmp/list" "result.terminals.$i.handle"; done)
-            for i in $handles; do _orca terminal close --environment "$E" --terminal "$i" --json >/dev/null; done
+    # “还是没有”点早了，Orca 里会留下新旧两行，都要删
+    for _ in 1 2; do
+        _orca_look "$name" "$tmp/list" || return 1
+        [[ -n $H && $H != "$gone" ]] || break
+        if [ -n "$E" ]; then
+            # 还有终端开着，Orca 不肯退出
+            if [ "$stop" = stop ] && _orca terminal list --environment "$E" --json >"$tmp/list"; then
+                count=$(json_get "$tmp/list" result.terminals) || count=0
+                handles=$(for ((i=0; i<count; i++)); do json_get "$tmp/list" "result.terminals.$i.handle"; done)
+                for i in $handles; do _orca terminal close --environment "$E" --terminal "$i" --json >/dev/null; done
+            fi
+            _orca environment "$stop" --environment "$E" --yes --json >/dev/null || return 1
         fi
-        _orca environment "$stop" --environment "$E" --yes --json >/dev/null || return 1
-    fi
-    if [ -n "$H" ]; then
         _orca host rm --host "ssh:$H" --json >/dev/null || return 1
-        [ "$L" = "工蜂 $name" ] || _orca_retire "$name" || return 1
-    fi
-    return 0
+        gone=$H
+        [ "$L" = "工蜂 $name" ] || retire=yes
+    done
+    [ "$retire" = no ] || _orca_retire "$name"
 )

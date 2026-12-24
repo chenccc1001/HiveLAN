@@ -313,7 +313,8 @@ for system in mac windows; do
     options=()
     [ "$system" = mac ] || options=(--windows)
     if DIALOG=cancel BASH_ENV="$tmp/fast" hive connect c ${options[@]+"${options[@]}"} >"$tmp/reuse" 2>&1; then fail "取消没有停"; fi
-    contains "$tmp/reuse" '邀请还没发'
+    contains "$tmp/reuse" '还没把邀请带过去'
+    contains "$tmp/reuse" '已经带过去了'
     contains "$tmp/reuse" '继续'
     absent "$tmp/reuse" '正在等另一台'
     absent "$tmp/reuse" 'fake-join-key'
@@ -428,7 +429,7 @@ source "$root/lib/common.sh" || exit 1
         contains "$tmp/steps" '接到 Orca a' || fail "加入过的还要再粘贴一次"
     if JOINED_RC=1 cmd_connect a >"$tmp/steps"; then fail "主力电脑断网了还往下做"; fi
     [ ! -s "$tmp/steps" ] || fail "主力电脑断网了还发邀请"
-    printf 'HOST=hive-a\nUSER=worker-a\nOS=darwin\nARCH=arm64\n' >"$HIVE_HOME/workers/a.conf"
+    printf 'HOST=100.x.y.z\nUSER=worker-a\nOS=darwin\nARCH=arm64\n' >"$HIVE_HOME/workers/a.conf"
     hive_ssh() { return "${SSH_RC:-0}"; }
     if SSH_RC=255 cmd_connect a >"$tmp/steps" 2>&1; then fail "那台睡着了还往下做"; fi
     contains "$tmp/steps" '工蜂 a 现在连不上' && absent "$tmp/steps" '接入 a' || fail "那台睡着了，没说清楚"
@@ -526,6 +527,23 @@ printf 'alias b=1\n%s\n' "$path_line" | cmp - "$tmp/b/.profile" && [ ! -e "$tmp/
     [ ! -e "$tmp/b/.zprofile" ] || fail "Bash 的登录设置"
 hive list >"$tmp/list" && contains "$tmp/list" '已登录' || fail "登录状态"
 hive status a >"$tmp/status" && contains "$tmp/status" 'a  在线' || fail "状态"
+# 连不上时，先分清是主力电脑自己的事，还是那台电脑的事
+touch "$tmp/b/offline"
+if hive connect b >"$tmp/log" 2>&1; then fail "那台连不上也接着做"; fi
+contains "$tmp/log" '工蜂 b 现在连不上'
+contains "$tmp/log" '工蜂 b 重装过系统'
+touch "$tmp/stopped"
+if hive connect b >"$tmp/log" 2>&1; then fail "主力电脑没联网也接着做"; fi
+contains "$tmp/log" '主力电脑的 Tailscale 没连上'
+absent "$tmp/log" '睡着'
+hive status b >"$tmp/log" && contains "$tmp/log" '主力电脑的 Tailscale 没连上' || fail "查状态时没说主力电脑没联网"
+rm "$tmp/stopped" && sed -i.bak 's/^HOST=.*/HOST=hive-gone/' "$HIVE_HOME/workers/b.conf" || exit 1
+if hive connect b >"$tmp/log" 2>&1; then fail "账号不对也接着做"; fi
+contains "$tmp/log" '里没有工蜂 b'
+contains "$tmp/log" '登录的是不是原来的账号'
+contains "$tmp/log" '工蜂 b 重装过系统'
+mv "$HIVE_HOME/workers/b.conf.bak" "$HIVE_HOME/workers/b.conf" && rm "$tmp/b/offline" || exit 1
+say "通过：主力电脑没联网、换了账号、那台睡着了，各说各的"
 
 # 上次停在半路的，再接时先看那台电脑是不是加入了、进不进得去。只是试一试，不留记录。
 (
