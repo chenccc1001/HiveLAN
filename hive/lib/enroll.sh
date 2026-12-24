@@ -338,9 +338,9 @@ _enroll_ssh_config() (
     done
     hive_on_exit hive_unlock "$lock"
     tmp=$(mktemp "$1.XXXXXXXX") || return 1
-    _enroll_hosts >"$tmp" && mv -f "$tmp" "$1" && return 0
-    rm -f "$tmp"
-    return 1
+    _enroll_hosts >"$tmp" && mv -f "$tmp" "$1" || { rm -f "$tmp"; return 1; }
+    # 第一次接入时，检查和写入 Include 也要在同一把锁里完成。
+    [ "${2:-}" != include ] || _orca_include
 )
 
 _enroll_copy() (

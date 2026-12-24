@@ -133,6 +133,33 @@ done
 hive() { PATH="$tmp/bin:$PATH" "$root/bin/hive" "$@"; }
 reset() { rm -rf state && mkdir state; }
 
+# 两台第一次同时接入。第一台查完还没写，第二台也来查。
+(
+    source "$root/lib/enroll.sh"
+    touch state/dead
+    export HOME="$tmp/parallel"
+    mkdir -p "$HOME/.ssh"
+    printf 'Host *\n  User me' >original
+    cp original "$HOME/.ssh/config"
+    grep() {
+        local rc
+        command grep "$@"; rc=$?
+        if [ "${!#}" = "$HOME/.ssh/config" ] && [ ! -e checked ]; then
+            touch checked
+            /bin/sleep 0.5
+        fi
+        return "$rc"
+    }
+    cp "$HIVE_HOME/workers/"{a,b}.conf
+    cmd_attach a >/dev/null 2>&1 &
+    first=$!
+    for ((i=0; i<100; i++)); do [ ! -e checked ] || break; /bin/sleep 0.02; done
+    cmd_attach b >/dev/null 2>&1
+    wait "$first"
+    rm state/dead "$HIVE_HOME/workers/b.conf"
+    [ "$(grep -c '^Include ' "$HOME/.ssh/config")" = 1 ] &&
+        tail -n +3 "$HOME/.ssh/config" | cmp - original && cmp original "$HOME"/.ssh/config.hive-bak-*
+) || fail "同时接入重复写了 Include 或覆盖原始备份"
 printf 'Host my-server\n  User me\n' >"$HOME/.ssh/config" && cp "$HOME/.ssh/config" mine || exit 1
 hive attach a >out 2>err || { cat out err; fail "没接到 Orca"; }
 [ "$(head -1 "$HOME/.ssh/config")" = "Include \"$HIVE_HOME/ssh_config\"" ] && tail -n +3 "$HOME/.ssh/config" | cmp - mine || fail "动了本人原来的连接设置"
