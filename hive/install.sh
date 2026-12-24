@@ -54,6 +54,15 @@ if [ "$action" = uninstall ]; then
         fi
     done
     rmdir "${skill%/*}" 2>/dev/null || :
+    # 接工蜂时在 ~/.ssh/config 最上面加过一行，只拿掉它和下面的空行。
+    config=$HOME/.ssh/config
+    # shellcheck disable=SC2088
+    [ "$root" = "$HOME/.hive" ] && line='Include "~/.hive/ssh_config"' || line="Include \"$root/ssh_config\""
+    if grep -Fxq -- "$line" "$config" 2>/dev/null; then
+        rest=$(awk -v line="$line" '$0 == line { skip = 1; next } skip && $0 == "" { skip = 0; next } { skip = 0; print }' "$config"; echo .)
+        rest=${rest%.}
+        if [ -n "$rest" ]; then printf '%s' "$rest" >"$config"; else rm "$config"; fi || die "未能改回：$config"
+    fi
     # 仅删除带安装标记的专用目录。~/hive/ 是独立的项目目录。
     [[ $root != / && $root != "$HOME" && $root != "$HOME/hive" ]] || die "安装目录有误，已停止。"
     find "$root" -depth -delete || die "未能完全移除蜂王文件。"

@@ -241,7 +241,10 @@ fi
 # Windows 上直接用 Git Bash 卸载，它认的个人文件夹可能在别处。
 mv "$entry" "$entry.cmd"
 personal=$HOME
+mkdir -p "$HOME/.ssh" && printf 'Host my-server\n\n  User me' >"$work/mine" || fail "准备本人的连接设置"
+{ printf 'Include "%s/ssh_config"\n\n' "$root"; cat "$work/mine"; echo; } | sed "s#$HOME/.hive#~/.hive#" >"$HOME/.ssh/config"
 USERPROFILE=$personal HOME=$work/elsewhere BASH_ENV="$work/mock-windows" run_install --uninstall >"$work/uninstalled" && run_install --uninstall || fail "卸载"
+echo >>"$work/mine"; cmp "$work/mine" "$HOME/.ssh/config" || fail "没改回本人的连接设置"
 [ ! -e "$entry.cmd" ] || fail "Windows 的入口没删掉"
 contains "$work/uninstalled" '请重启 Codex，并到 Tailscale 后台撤销不用的令牌'
 for file in "$entry" "$root" "$skill" "$rule"; do [ ! -e "$file" ] || fail "卸载残留 $file"; done
