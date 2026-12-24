@@ -36,7 +36,7 @@
     <source media="(max-width: 600px)" srcset="docs/assets/who-for-en-mobile.svg?v=2" />
     <img src="docs/assets/who-for-en.svg?v=2" width="100%" alt="Split work across computers, give an idle laptop a job, or take some load off your main one." />
   </picture><br />
-  <sub>Runs on macOS and Windows, only with Codex for now, and its pop-up windows are still in Chinese. Other AI icons are illustrative.</sub>
+  <sub>Runs on macOS and Windows, only with Codex for now. Other AI icons are illustrative.</sub>
 </p>
 
 - Split the work across your computers and get every result back in one chat.
@@ -56,7 +56,7 @@ https://github.com/user-attachments/assets/73b24490-56d0-468c-b76d-c425997f7335
 ## Start
 
 > [!NOTE]
-> Beta: the whole flow passes automated runs on temporary Macs and Windows machines, including mixed pairs, with stand-ins for the AI and the Tailscale account. Not yet tested end to end on real home computers. Codex replies in your language; HiveLAN's pop-up windows and the other computer's terminal are still in Chinese, so the steps below translate what you'll see.
+> Beta: the whole flow passes automated runs on temporary Macs and Windows machines, including mixed pairs, with stand-ins for the AI and the Tailscale account. Not yet tested end to end on real home computers. Codex replies in your language, and HiveLAN's windows and terminal messages follow each computer's display language.
 
 <p align="center">
   <picture>
