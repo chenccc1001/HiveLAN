@@ -279,6 +279,9 @@ try {
             Stop-Hive $(if ($text) { $text } else { (Hive-Text "安装窗口被关掉了。请再粘贴一次邀请，等它自己关。" "The installation window closed early. Paste the invitation again and wait for the window to close on its own.") })
         }
     }
+    # 工蜂多半没人看着，睡着了就派不了活。没设成也照样算加入
+    & "$system\cmd.exe" /c 'powercfg /change hibernate-timeout-ac 0 >nul 2>&1 & powercfg /change standby-timeout-ac 0 >nul 2>&1'
+    if ($LASTEXITCODE -eq 0) { Write-Host (Hive-Text '插着电时，这台电脑不会自己睡着，屏幕照样会关。' "While plugged in, this computer won't go to sleep on its own. The screen still turns off.") }
     Write-Host (Hive-Text '准备好了。回主力电脑看进度就行，这个窗口可以关了。' 'Ready. Check the progress on your main computer. You can close this window.') -ForegroundColor Green
     if ([Console]::IsOutputRedirected) { Write-Output "HIVE-JOIN-OK name=$Name" }
 } catch {

@@ -179,6 +179,8 @@ for a in "\$@"; do case \$a in --hostname=*) echo "\${a#*=}" >/var/tmp/hive-join
 exec /usr/local/bin/tailscale.real up --login-server=http://127.0.0.1:8080 "\${@:2}" <"$hs/bee-key"
 SH
 sudo install -m 755 "$out/tailscale-worker" /usr/local/bin/tailscale || exit 1
+# 临时 Mac 从不睡着，先改成和家里的 Mac 一样
+sudo pmset -c sleep 10
 paste_invite join2 "$out/line2"
 [ "$rc" = 0 ] && nc -z 127.0.0.1 22 || fail "没能加入，实际 $rc"
 
@@ -186,6 +188,8 @@ step "主力电脑接入"
 "$hive" add a || fail "接入"
 "$hive" list | tee "$out/list" && contains "$out/list" '在线'
 pgrep -u bee -lf 'caffeinate -i -t 7200' || fail "没让工蜂保持清醒"
+contains "$out/join2.log" '插着电时，这台 Mac 不会自己睡着'
+pmset -g custom | sed -n '/^AC Power/,/^[A-Z]/p' | grep -E '^ sleep +0$' || { pmset -g custom; fail "插着电还会自己睡着"; }
 
 step "登录：这台临时 Mac 一机两用，登录要用的端口撞在一起，正好走一遍‘到那台电脑上登录’"
 "$hive" login a >"$out/hint" 2>&1 &

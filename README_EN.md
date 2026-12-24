@@ -192,7 +192,7 @@ You can also pick the model and reasoning effort, for example “Ask worker a to
 
 **Files don't sync between your computers.** If a file is on your main computer, tell the queen where it is. It sends the worker a copy and brings the finished result back to your main computer's desktop. If the files are already on the worker and it's a Mac, keep them out of Desktop, Documents and Downloads, where macOS may hide them from the worker. A new folder in your home folder (in Finder, Go → Home) is the safest place. Any tools your tests need must already be installed on the worker.
 
-**A sleeping computer can't take work.** For the first two hours after connecting, the worker won't fall asleep on its own; after that its own settings apply. To hand it work at any time, change its sleep setting. On a Mac, open System Settings → Energy (Battery → Options… on a laptop) and turn on “Prevent automatic sleeping when the display is off”. The screen still turns off. On a PC, open Settings → System, then Power (Power & battery on a laptop) on Windows 11 or Power & sleep on Windows 10, and set sleep to Never when plugged in.
+**A sleeping computer can't take work.** So joining sets the worker to stay awake while it's plugged in. Its screen still turns off. Keep a laptop plugged in, with the lid open.
 
 <br>
 

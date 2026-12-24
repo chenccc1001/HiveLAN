@@ -89,7 +89,7 @@ case $cmd in
         r=$HIVE_JOIN_ROOT
         [[ $r == "$LAB"/[ab] ]] || exit 2
         case "$*" in
-            '-v -p 请输入这台 Mac 的开机密码：'$'\n'|'-n -v'|'-n true'|'-n mkdir -p '*|'-n install -m 755 '*|'-n '*' install-system-daemon') : ;;
+            '-v -p 请输入这台 Mac 的开机密码：'$'\n'|'-n -v'|'-n true'|'-n pmset -c sleep 0'|'-n mkdir -p '*|'-n install -m 755 '*|'-n '*' install-system-daemon') : ;;
             '-n systemsetup -getremotelogin') echo 'Remote Login: On' ;;
             "-n $r/usr/local/bin/tailscale status --json --peers=false")
                 [ -s "$r/joined" ] || { echo '{"BackendState":"NeedsLogin"}'; exit 0; }

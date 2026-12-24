@@ -139,6 +139,7 @@ case $cmd in
             *) exit 2 ;;
         esac ;;
     open) [[ ! -f $r/blocked ]] && touch "$r/remote" ;;
+    pmset) [[ $* == '-c sleep 0' && ! -f $r/blocked ]] ;;
     *) exit 2 ;;
 esac
 MOCK
@@ -342,9 +343,10 @@ cat "$tmp/out"
 [[ $(grep -cx 'tailscale status --json --peers=false' "$log") == 3 ]] || fail '应等到 Running'
 grep -Eq '^tailscale up .* --timeout=90s$' "$log" || fail '首次入网等待时间不对'
 [[ $(awk '/^curl / {print $NF}' "$log") == "https://gh-proxy.com/$url" ]] || fail '首源成功时多余下载'
+awake='插着电时，这台 Mac 不会自己睡着，屏幕照样会关。'
 finish='准备好了。回主力电脑看进度就行，这个窗口可以关了。'
-printf '%s\n' '正在下载连接程序，可能要几分钟……' '正在加入网络……' '正在打开远程登录……' "$finish" >"$tmp/stages"
-grep -E '^(正在|准备好了)' "$tmp/out" | cmp "$tmp/stages" - || fail '进度顺序或收尾'
+printf '%s\n' '正在下载连接程序，可能要几分钟……' '正在加入网络……' '正在打开远程登录……' "$awake" "$finish" >"$tmp/stages"
+grep -E '^(正在|插着电|准备好了)' "$tmp/out" | cmp "$tmp/stages" - || fail '进度顺序或收尾'
 absent "$tmp/out" '系统设置'
 contains "$tmp/out" '输入时屏幕不会显示字符'
 [[ $(grep -cx 'sudo -v' "$log") == 1 && -f $r/remote ]] || fail '密码或远程登录'
@@ -431,7 +433,8 @@ reject '再粘贴一次邀请' "${args[@]}"
 touch "$r/bootstrap"
 invoke "${args[@]}" || fail 'launchctl 回退'
 grep -q '^launchctl bootstrap' "$log" || fail '未尝试 bootstrap'
-echo '通过：已有其他设备名、launchctl、手动打开共享与复查'
+contains "$tmp/out" "$finish"; absent "$tmp/out" "$awake"
+echo '通过：已有其他设备名、launchctl、手动打开共享与复查，防睡眠没设成也能加入'
 
 # PowerShell 把中文弯引号也当引号。单弯引号一律不用，双弯引号只能放在单引号里面。
 export LC_ALL=en_US.UTF-8

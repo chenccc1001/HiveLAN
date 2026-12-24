@@ -94,8 +94,9 @@ $env:HIVE_LANG = 'zh'
 
 function Verify-Join($Result, [string]$Label, [string[]]$Before) {
     Check ($Result.Code -eq 0) "$Label 返回 0"
-    Check ($Result.Lines.Count -ge 2 -and $Result.Lines[-2] -ceq '准备好了。回主力电脑看进度就行，这个窗口可以关了。' -and
-        $Result.Lines[-1] -ceq 'HIVE-JOIN-OK name=a') "$Label 显示成功的最后一句及完成标记"
+    Check ($Result.Lines.Count -ge 3 -and $Result.Lines[-3] -ceq '插着电时，这台电脑不会自己睡着，屏幕照样会关。' -and
+        $Result.Lines[-2] -ceq '准备好了。回主力电脑看进度就行，这个窗口可以关了。' -and
+        $Result.Lines[-1] -ceq 'HIVE-JOIN-OK name=a') "$Label 显示成功的最后两句及完成标记"
     Check (@(Join-TempDirs | Where-Object { $_ -notin $Before }).Count -eq 0) "$Label 清理系统临时工作目录"
     Check (!(Test-Path -LiteralPath "$env:TEMP\hive-join.ps1")) "$Label 清理邀请下载的临时脚本"
 }
@@ -217,9 +218,17 @@ try {
         if ((Test-Path $tailscale) -or (Get-Service Tailscale -ErrorAction SilentlyContinue)) { throw '运行器已有 Tailscale' }
         Write-Host '未发现 sshd 或 Tailscale'
     }
+    # 临时电脑从不睡着，先改成和家里的电脑一样
+    powercfg /change standby-timeout-ac 30
+    powercfg /change hibernate-timeout-ac 180
     $before = @(Join-TempDirs)
     $first = Timed '第一次原样执行邀请' { Run-PowerShell first "$root\paste.ps1" }
     Verify-Join $first '第一次接入' $before
+    foreach ($what in 'STANDBYIDLE', 'HIBERNATEIDLE') {
+        # 倒数第二个数是插电时的，最后一个是用电池时的
+        $index = @([regex]::Matches((powercfg /query SCHEME_CURRENT SUB_SLEEP $what | Out-String), '0x[0-9a-f]{8}') | ForEach-Object Value)
+        Check ($index[-2] -eq '0x00000000') "插着电时不会自己睡着：$what 是 $($index[-2])"
+    }
     Check ((Test-Path "$git\bin\bash.exe") -and (Test-Path "$git\cmd\git.exe")) 'Git 和 Bash 装在 Program Files 的预定位置'
     Check (Test-Path $tailscale) 'Tailscale 装在 Program Files 的预定位置'
     Check ((Test-Path "$env:USERPROFILE\.hive\role") -and (Get-Content "$env:USERPROFILE\.hive\role") -eq 'worker') '工蜂身份已写入真实个人目录'

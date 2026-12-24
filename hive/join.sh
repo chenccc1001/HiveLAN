@@ -359,6 +359,10 @@ main() {
     say "正在打开远程登录……" "Turning on Remote Login…"
     enable_remote
     authorize
+    # 工蜂多半没人看着，睡着了就派不了活。没设成也照样算加入。
+    if admin pmset -c sleep 0 >/dev/null; then
+        say "插着电时，这台 Mac 不会自己睡着，屏幕照样会关。" "While plugged in, this Mac won't go to sleep on its own. The screen still turns off."
+    fi
     say "准备好了。回主力电脑看进度就行，这个窗口可以关了。" "Ready. Check the progress on your main computer. You can close this window."
     # 供自动验收读取，终端里只显示上面的中文提示。
     if [[ ! -t 1 ]]; then say "HIVE-JOIN-OK name=$name"; fi
