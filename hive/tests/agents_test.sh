@@ -108,6 +108,19 @@ for arch in arm64 x86_64; do
         [ "$?" = 2 ] && [ ! -e "$HOME/downloads" ] || fail "工蜂上有别的 Codex，应当先说明，不下载也不传"
         contains "$tmp/error" 'mv -n ~/.local/bin/codex ~/.local/bin/codex-old'
         expect keep "$(cat "$entry")"
+        # 自己装的太旧，先请本人更新，更新不了才改名
+        own() { printf '#!/bin/bash\necho "codex-cli %s"\n' "$1" >"$entry" && chmod +x "$entry" && cp "$entry" "$tmp/own"; }
+        own 0.178.0 && (agents_install a) 2>"$tmp/error"
+        [ "$?" = 2 ] && [ ! -e "$HOME/downloads" ] && cmp "$entry" "$tmp/own" || fail "旧的 Codex 没有先说明"
+        contains "$tmp/error" '是 0.178.0 版，太旧了'
+        contains "$tmp/error" '运行 codex update ，'
+        contains "$tmp/error" 'mv -n ~/.local/bin/codex ~/.local/bin/codex-old '
+        # 够新就直接用，不下载、不传，也不改它
+        for version in 0.179.0 0.181.2 1.0.0; do
+            own "$version" && agents_install a && cmp "$entry" "$tmp/own" && [ ! -e "$dir" ] || fail "没有直接用本人自己的 $version"
+            absent "$HOME/downloads" codex
+        done
+        rm "$HOME/downloads" "$WORKER/node-$NODE_BIN" && echo keep >"$entry" && chmod -x "$entry" || exit 1
         echo earlier >"$entry-old"
         (agents_install a) 2>"$tmp/error"
         [ "$?" = 2 ] || fail "已有备份时仍安装"

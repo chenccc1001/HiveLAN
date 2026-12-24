@@ -6,6 +6,7 @@ worker_codex_ready() (
     asset "$1" || return 1
     dir=${2:-$root/$version}
     if [ "$#" = 1 ]; then
+        ! _codex_own_ready || return 0
         [ "$(readlink "$entry")" = "$root/current/bin/codex" ] &&
             [ "$(readlink "$root/current")" = "$version" ] || return 1
     fi
@@ -16,17 +17,36 @@ worker_codex_ready() (
         [ "$("$dir/bin/codex" --version)" = "codex-cli $version" ]
 )
 
-# 本人自己装的 Codex 不覆盖。退出码 2 的含义见 _disk_full。
+# 本人自己装的 Codex 不覆盖。够新就直接用它，0.179 是实测过的最旧一版。
+_codex_own_version() {
+    local entry="$HOME/.local/bin/codex" pattern='^codex-cli ([0-9]+\.[0-9]+\.[0-9]+)'
+    [ -e "$entry" ] && [ "$(readlink "$entry")" != "$(hive_home)/opt/codex/current/bin/codex" ] &&
+        [[ $("$entry" --version 2>/dev/null </dev/null) =~ $pattern ]] && echo "${BASH_REMATCH[1]}"
+}
+
+_codex_own_ready() {
+    local version minor
+    version=$(_codex_own_version) || return 1
+    minor=${version#*.}
+    (( 10#${version%%.*} > 0 || 10#${minor%%.*} >= 179 ))
+}
+
+# 太旧或打不开的，请本人处理。退出码 2 的含义见 _disk_full。
 worker_codex_own() {
-    local entry="$HOME/.local/bin/codex" backup=codex-old i=0
+    local entry="$HOME/.local/bin/codex" backup=codex-old i=0 move version
     [ -e "$entry" ] || [ -L "$entry" ] || return 0
     [ "$(readlink "$entry")" != "$(hive_home)/opt/codex/current/bin/codex" ] || return 0
+    ! _codex_own_ready || return 0
     while [ -e "$HOME/.local/bin/$backup" ] || [ -L "$HOME/.local/bin/$backup" ]; do
         i=$((i+1))
         backup=codex-old-$i
     done
-    printf '出错了：工蜂上已有另一份 Codex，我没有动它。请在那台 Mac 的“终端”里运行 %s ，再告诉我“重试”。\n' \
-        "mv -n ~/.local/bin/codex ~/.local/bin/$backup" >&2
+    move="mv -n ~/.local/bin/codex ~/.local/bin/$backup"
+    if version=$(_codex_own_version); then
+        printf '出错了：工蜂上原来的 Codex 是 %s 版，太旧了，我没有动它。请在那台 Mac 的“终端”里运行 codex update ，再告诉我“重试”。更新不了，就改成运行 %s ，再告诉我“重试”。\n' "$version" "$move" >&2
+    else
+        printf '出错了：工蜂上已有另一份 Codex，我没有动它。请在那台 Mac 的“终端”里运行 %s ，再告诉我“重试”。\n' "$move" >&2
+    fi
     return 2
 }
 
